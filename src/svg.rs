@@ -19,6 +19,12 @@ use std::fmt::Write;
 
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
 const MAX_PATHS: usize = 1024;
+pub(crate) fn sample_d(a: &str, b: &str, t: f64) -> Result<String, Error> {
+    let a = Geometry::parse(a, &mut 0)?;
+    let b = Geometry::parse(b, &mut 0)?;
+    a.check(&b)?;
+    Ok(a.sample(&b, t))
+}
 type Style = BTreeMap<&'static str, String>;
 
 struct Path {

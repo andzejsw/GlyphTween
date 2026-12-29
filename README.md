@@ -102,6 +102,17 @@ glyphtween export menu-to-close.svg
 - The default project is `animation.glyphtween.json` in the working directory. Use `--project FILE` with `animate`, `frame` and `export` to isolate concurrent jobs.
 - Direct export with `animate -o FILE` skips the project. Existing files are protected unless you pass `--force`.
 
+## Check motion and generate previews
+
+```sh
+glyphtween validate docs/layers.svg --frames 13 --json
+glyphtween preview docs/layers.json --frames 12 --columns 4 --size 128 -o sheet.png
+```
+
+Both commands accept a GlyphTween project or a standalone SVG exported by GlyphTween. They sample one cycle including both endpoints. An odd sample count includes the exact midpoint. The PNG sheet reads left to right, then top to bottom. Sizes range from 16 to 1,024 pixels per square tile, with 2 to 120 frames and a 16-megapixel sheet limit.
+
+Validation reports likely viewport clipping, transparent frames and crossings within individual outlines. These are review hints. A deliberate fade, overshoot or self-crossing can trigger them. Use `--allow-empty-ends` for intentional fades to or from a transparent endpoint. Intermediate frames are still checked. The default exit status indicates whether analysis ran. Check `valid` in JSON or add `--strict` to return exit 3 for findings. A clean sample cannot rule out problems between frames. The offline sampler supports the animation subset emitted by GlyphTween.
+
 ## A repair loop for agents
 
 Run `check --json` before generating an asset. For example, an ordinary play triangle has one outline, while a pause icon has two.
@@ -135,7 +146,7 @@ Use the exit status to decide what to do next. Branch on `code` for specific rep
 |---|---|---|
 | 0 | Compatible or successfully written | Export the icon or inspect frames. |
 | 2 | Bad arguments, malformed input or invalid project | Correct the command or source file. |
-| 3 | Unsupported feature or incompatible paths | Simplify the SVG or match its structure, then recheck. |
+| 3 | Unsupported feature, incompatible paths or strict validation findings | Review the flagged frames or adjust the input and recheck. |
 | 4 | File error or existing destination | Check the path, permissions and overwrite policy. |
 
 With `check --json`, stdout carries one JSON object. Other commands write files and report status on stderr.
@@ -161,7 +172,7 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-The tests run the CLI in temporary directories, parse exported XML and render static samples with [resvg](https://github.com/linebender/resvg). The renderer is a test dependency. Normalization fixtures use 192 × 192 raster comparisons with a 1.5% error budget, measured as the sum of absolute premultiplied RGBA channel differences divided by four times the reference alpha sum. To contribute a fix, include a small SVG pair that reproduces the problem and a regression test.
+The tests run the CLI in temporary directories, parse exported XML and render static samples with [resvg](https://github.com/linebender/resvg). Normalization fixtures use 192 × 192 raster comparisons with a 1.5% error budget, measured as the sum of absolute premultiplied RGBA channel differences divided by four times the reference alpha sum. To contribute a fix, include a small SVG pair that reproduces the problem and a regression test.
 
 Inspired by [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter). GlyphTween is an independent Rust implementation of a command-line workflow based on [SVG path interpolation](https://www.w3.org/TR/SVG2/paths.html#TheDProperty).
 

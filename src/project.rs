@@ -46,6 +46,10 @@ pub fn svg(path: &Path) -> Result<String, Error> {
     read(path, SVG_LIMIT)
 }
 
+pub fn asset(path: &Path) -> Result<String, Error> {
+    read(path, PROJECT_LIMIT)
+}
+
 pub fn frames(files: &[std::path::PathBuf]) -> Result<Vec<String>, Error> {
     let mut remaining = PROJECT_LIMIT;
     files
@@ -164,13 +168,16 @@ pub fn load(path: &Path) -> Result<Animation, Error> {
 }
 
 pub fn write(path: &Path, contents: &str, force: bool) -> Result<(), Error> {
+    write_bytes(path, contents.as_bytes(), force)
+}
+
+pub fn write_bytes(path: &Path, contents: &[u8], force: bool) -> Result<(), Error> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut temp = NamedTempFile::new_in(dir).map_err(|e| Error::file(path, e))?;
-    temp.write_all(contents.as_bytes())
-        .map_err(|e| Error::file(path, e))?;
+    temp.write_all(contents).map_err(|e| Error::file(path, e))?;
     let result = if force {
         temp.persist(path)
     } else {

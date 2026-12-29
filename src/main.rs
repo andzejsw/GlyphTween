@@ -1,6 +1,9 @@
+mod analysis;
 mod edits;
 mod error;
 mod project;
+mod quality;
+mod sampling;
 mod svg;
 mod timing;
 
@@ -26,6 +29,8 @@ Usage:
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
   glyphtween export OUT.svg [--project FILE]
   glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
+  glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends]
+  glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
 
 Options:
   -o, --output FILE   Write an SVG directly
@@ -37,7 +42,7 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Machine-readable inspect or check result on stdout
+  --json              Machine-readable inspection, check or validation result
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
   --auto              Try to match and align input geometry before animation
@@ -116,6 +121,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if matches!(command, "validate" | "preview") {
+        return quality::run(command, args);
+    }
     if matches!(command, "inspect" | "normalize") {
         return prepare(command, args);
     }
@@ -273,11 +281,17 @@ fn run() -> Result<(), Error> {
 fn main() -> ExitCode {
     // Even argument and file failures must honor check --json.
     let mut args = std::env::args_os().skip(1);
-    let machine = args.next().is_some_and(|s| s == "check" || s == "inspect")
+    let machine = args
+        .next()
+        .is_some_and(|s| s == "check" || s == "inspect" || s == "validate")
         && args.take_while(|s| s != "--").any(|s| s == "--json");
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
+            if err.code == "QUALITY_WARNINGS" {
+                // Validation already emitted its complete structured report.
+                return ExitCode::from(err.exit);
+            }
             if machine {
                 let mut report = json!(err);
                 report["version"] = json!(1);

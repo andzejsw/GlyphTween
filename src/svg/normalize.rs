@@ -1,0 +1,243 @@
+//! Opt-in shape conversion. The strict input path in check and animate stays separate.
+use super::{
+    Error, Geometry, MAX_PATHS, Path, Style, document, header, number, property, shapes,
+    valid_number, view_box, write_path,
+};
+use roxmltree::Node;
+use svgtypes::Transform;
+
+pub struct Icon {
+    pub(super) viewport: [f64; 4],
+    pub(super) paths: Vec<Path>,
+}
+
+impl Icon {
+    pub fn normalize(input: &str, target: Option<[f64; 4]>, cubic: bool) -> Result<Self, Error> {
+        let doc = document(input)?;
+        let root = doc.root_element();
+        if doc.descendants().any(|n| n.is_pi()) {
+            return Err(Error::unsupported(
+                "UNSUPPORTED_CONTENT",
+                "Remove XML processing instructions.",
+            ));
+        }
+        let source = if let Some(value) = root.attribute("viewBox") {
+            view_box(value)?
+        } else {
+            let dimension = |name| {
+                root.attribute(name)
+                    .map(|s| s.strip_suffix("px").unwrap_or(s))
+                    .and_then(|s| s.parse::<f64>().ok())
+                    .filter(|&v| valid_number(v) && v > 0.0)
+                    .ok_or_else(|| {
+                        Error::invalid(
+                            "INVALID_VIEWBOX",
+                            "Supply a viewBox or positive pixel dimensions.",
+                        )
+                    })
+            };
+            [0., 0., dimension("width")?, dimension("height")?]
+        };
+        let viewport = target.unwrap_or(source);
+        let mut builder = Builder {
+            paths: Vec::new(),
+            count: 0,
+            cubic,
+        };
+        builder.visit(root, &Style::new(), fit(source, viewport), 0)?;
+        if builder.paths.is_empty() {
+            return Err(Error::invalid(
+                "NO_PATHS",
+                "Add at least one path or shape.",
+            ));
+        }
+        Ok(Self {
+            viewport,
+            paths: builder.paths,
+        })
+    }
+
+    pub fn render(&self) -> String {
+        let mut svg = header(self.viewport);
+        for path in &self.paths {
+            write_path(&mut svg, &path.data.sample(&path.data, 0.0), &path.style);
+            svg.push_str("/>\n");
+        }
+        svg.push_str("</svg>\n");
+        svg
+    }
+
+    pub fn inspect(&self) -> serde_json::Value {
+        let (commands, subpaths) = self
+            .paths
+            .iter()
+            .map(|p| p.data.stats())
+            .fold((0, 0), |(a, b), (c, d)| (a + c, b + d));
+        serde_json::json!({"version":1,"ok":true,"viewBox":self.viewport,"paths":self.paths.len(),"commands":commands,"subpaths":subpaths})
+    }
+}
+
+fn fit([x, y, w, h]: [f64; 4], [tx, ty, tw, th]: [f64; 4]) -> Transform {
+    let k = (tw / w).min(th / h);
+    Transform::new(
+        k,
+        0.,
+        0.,
+        k,
+        tx + (tw - w * k) * 0.5 - k * x,
+        ty + (th - h * k) * 0.5 - k * y,
+    )
+}
+
+fn compose(p: Transform, s: Transform) -> Result<Transform, Error> {
+    let t = Transform::new(
+        p.a * s.a + p.c * s.b,
+        p.b * s.a + p.d * s.b,
+        p.a * s.c + p.c * s.d,
+        p.b * s.c + p.d * s.d,
+        p.a * s.e + p.c * s.f + p.e,
+        p.b * s.e + p.d * s.f + p.f,
+    );
+    if ![t.a, t.b, t.c, t.d, t.e, t.f].into_iter().all(valid_number) || t.a * t.d == t.b * t.c {
+        return Err(Error::invalid(
+            "INVALID_TRANSFORM",
+            "Use a finite, non-singular transform.",
+        ));
+    }
+    Ok(t)
+}
+
+fn scale_stroke(style: &mut Style, t: Transform) -> Result<(), Error> {
+    if style.get("stroke").is_none_or(|s| s == "none") {
+        return Ok(());
+    }
+    let sx = t.a.hypot(t.b);
+    let sy = t.c.hypot(t.d);
+    if (sx - sy).abs() > 1e-9 * sx || (t.a * t.c + t.b * t.d).abs() > 1e-9 * sx * sy {
+        return Err(Error::unsupported(
+            "NONUNIFORM_STROKE",
+            "Outline the stroke before applying non-uniform scaling or skew.",
+        ));
+    }
+    let width = style
+        .get("stroke-width")
+        .map_or(1., |s| s.parse::<f64>().unwrap())
+        * sx;
+    if !valid_number(width) {
+        return Err(Error::invalid(
+            "INVALID_STROKE_WIDTH",
+            "Reduce the stroke width or scale.",
+        ));
+    }
+    if width == 1.0 {
+        style.remove("stroke-width");
+    } else {
+        let mut value = String::new();
+        number(&mut value, width);
+        style.insert("stroke-width", value);
+    }
+    Ok(())
+}
+
+struct Builder {
+    paths: Vec<Path>,
+    count: usize,
+    cubic: bool,
+}
+
+impl Builder {
+    fn visit(
+        &mut self,
+        node: Node<'_, '_>,
+        inherited: &Style,
+        parent: Transform,
+        depth: usize,
+    ) -> Result<(), Error> {
+        let tag = node.tag_name().name();
+        if depth > 64 {
+            return Err(Error::unsupported(
+                "GROUP_DEPTH",
+                "Flatten nested groups to at most 64 levels.",
+            ));
+        }
+        if node.tag_name().namespace() != node.document().root_element().tag_name().namespace() {
+            return Err(Error::unsupported(
+                "UNSUPPORTED_ELEMENT",
+                "Remove foreign namespaces.",
+            ));
+        }
+        if matches!(tag, "title" | "desc") && !node.children().any(|n| n.is_element()) {
+            return Ok(());
+        }
+        if node
+            .children()
+            .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
+        {
+            return Err(Error::unsupported(
+                "UNSUPPORTED_CONTENT",
+                "Convert text to paths and inline styles.",
+            ));
+        }
+        let transform = node
+            .attribute("transform")
+            .unwrap_or("")
+            .parse::<Transform>()
+            .map_err(|_| Error::invalid("INVALID_TRANSFORM", "Check transform syntax."))?;
+        let matrix = compose(parent, transform)?;
+        let mut style = inherited.clone();
+        for attr in node.attributes() {
+            let name = attr.name();
+            if attr.namespace().is_some() {
+                return Err(Error::unsupported(
+                    "UNSUPPORTED_ATTRIBUTE",
+                    format!("Remove namespaced attribute {name}."),
+                ));
+            }
+            if matches!(name, "id" | "transform" | "style")
+                || (depth == 0 && matches!(name, "width" | "height" | "viewBox"))
+                || shapes::is_geometry_attribute(tag, name)
+            {
+                continue;
+            }
+            property(&mut style, tag, name, attr.value().trim())?;
+        }
+        // Inline CSS declarations take precedence over presentation attributes.
+        for rule in node
+            .attribute("style")
+            .unwrap_or("")
+            .split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let (key, value) = rule.split_once(':').ok_or_else(|| {
+                Error::invalid("INVALID_STYLE", "Use name: value pairs in style.")
+            })?;
+            property(&mut style, tag, key.trim(), value.trim())?;
+        }
+        if depth == 0 || tag == "g" {
+            for child in node.children().filter(Node::is_element) {
+                self.visit(child, &style, matrix, depth + 1)?;
+            }
+        } else {
+            if node.children().any(|n| n.is_element()) {
+                return Err(Error::unsupported(
+                    "UNSUPPORTED_ELEMENT",
+                    "Remove nested elements within shapes.",
+                ));
+            }
+            let index = self.paths.len() + 1;
+            if index > MAX_PATHS {
+                return Err(Error::unsupported(
+                    "TOO_MANY_PATHS",
+                    format!("Use at most {MAX_PATHS} paths."),
+                ));
+            }
+            scale_stroke(&mut style, matrix).map_err(|e| e.at_path(index))?;
+            let d = shapes::path_data(node).map_err(|e| e.at_path(index))?;
+            let data = Geometry::parse_normalized(&d, &mut self.count, matrix, self.cubic)
+                .map_err(|e| e.at_path(index))?;
+            self.paths.push(Path { style, data });
+        }
+        Ok(())
+    }
+}

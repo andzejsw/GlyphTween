@@ -33,6 +33,19 @@ You can also run `cargo run --locked --` in place of `glyphtween` from the check
 | Menu → close | [menu.svg](examples/menu.svg) | [close.svg](examples/close.svg) | [menu-close.svg](docs/menu-close.svg) |
 | Plus → minus | [plus.svg](examples/plus.svg) | [minus.svg](examples/minus.svg) | [plus-minus.svg](docs/plus-minus.svg) |
 
+## Prepare ordinary SVG icons
+
+```sh
+glyphtween inspect examples/pin.svg --json
+glyphtween normalize examples/pin.svg --view-box "0 0 24 24" --cubic -o pin-24.svg
+```
+
+`inspect` counts paths, subpaths and commands after conversion without writing a file. `normalize` converts circles, ellipses, rectangles including rounded corners, lines, polygons, polylines and paths into absolute path data. It flattens nested groups, inherited presentation attributes, simple inline styles and affine transforms.
+
+The optional viewBox centers the artwork and fits it uniformly. Use the same target on both inputs to align different canvases. Arcs are approximated with cubic Bézier segments. Add `--cubic` to elevate lines and quadratic curves as well. A normalized pair can still need different point counts or ordering corrected.
+
+Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
+
 ## Inspect a transition without a browser
 
 Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.
@@ -90,12 +103,12 @@ With `check --json`, stdout carries one JSON object. Other commands write files 
 
 GlyphTween pairs paths in document order and normalizes relative coordinates, repeated arguments and shorthand commands before comparing them. It never guesses which point should become another. Even compatible shapes can twist if their start points or winding directions differ. Inspect the midpoint to catch this.
 
-| Feature | v0.1 behavior |
+| Feature | Strict check and animation inputs |
 |---|---|
 | Document | Matching numeric `viewBox` values and direct `<path>` children. Output uses the viewBox. Dimensions and IDs are omitted. |
 | Path data | Absolute or relative `M L H V Q T C S Z`. After normalization each pair must have the same sequence of `M L Q C Z` commands. |
-| Appearance | Matching fill, stroke, unitless stroke width, line caps, line joins and fill rule. Supports named colors, hex colors, `none` and `currentColor`. Root presentation attributes are inherited. |
-| Prepare first | Flatten transforms and groups, convert primitives and arcs into paths, and replace CSS with supported presentation attributes. Scripts, external references and embedded animations are rejected. |
+| Appearance | Matching fill, stroke, stroke width, line caps and joins, fill rule and path, fill or stroke opacity. Supports named, RGB and hex colors, `none` and `currentColor`. Root presentation attributes are inherited. |
+| Prepare first | Use `normalize` to flatten transforms, groups, primitives, arcs and inline styles. Scripts, external references and embedded animations are rejected. |
 | Limits | UTF-8, 1 MiB per SVG, 16 MiB per project, 1,024 paths and 16,384 normalized commands per icon. |
 
 ## Development
@@ -107,7 +120,7 @@ cargo test --locked
 cargo build --release --locked
 ```
 
-The tests run the CLI in temporary directories, parse exported XML and render static samples with [resvg](https://github.com/linebender/resvg). The renderer is a test dependency. To contribute a fix, include a small SVG pair that reproduces the problem and a regression test.
+The tests run the CLI in temporary directories, parse exported XML and render static samples with [resvg](https://github.com/linebender/resvg). The renderer is a test dependency. Normalization fixtures use 192 × 192 raster comparisons with a 1.5% error budget, measured as the sum of absolute premultiplied RGBA channel differences divided by four times the reference alpha sum. To contribute a fix, include a small SVG pair that reproduces the problem and a regression test.
 
 Inspired by [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter). GlyphTween is an independent Rust implementation of a command-line workflow based on [SVG path interpolation](https://www.w3.org/TR/SVG2/paths.html#TheDProperty).
 

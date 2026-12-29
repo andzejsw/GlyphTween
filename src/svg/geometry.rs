@@ -1,7 +1,10 @@
 use super::{Error, number, valid_number};
-use svgtypes::{PathParser, PathSegment};
+use svgtypes::{PathParser, PathSegment, Transform};
 
-const MAX_COMMANDS: usize = 16_384;
+#[cfg(test)]
+mod tests;
+
+pub(super) const MAX_COMMANDS: usize = 16_384;
 
 #[derive(Debug)]
 enum Segment {
@@ -22,20 +25,163 @@ impl Segment {
             Self::Close => ('Z', &[]),
         }
     }
+
+    fn validate(&self, index: usize) -> Result<(), Error> {
+        if self.parts().1.iter().copied().all(valid_number) {
+            Ok(())
+        } else {
+            Err(Error::invalid(
+                "INVALID_COORDINATE",
+                "Use finite absolute coordinates between -1e12 and 1e12.",
+            )
+            .at_command(index))
+        }
+    }
+
+    fn elevate(&mut self, [cx, cy]: [f64; 2]) {
+        let controls = match *self {
+            Self::Line([x, y]) => {
+                let (dx, dy) = ((x - cx) / 3.0, (y - cy) / 3.0);
+                [cx + dx, cy + dy, x - dx, y - dy, x, y]
+            }
+            Self::Quad([u, v, x, y]) => [
+                (cx + 2.0 * u) / 3.0,
+                (cy + 2.0 * v) / 3.0,
+                (x + 2.0 * u) / 3.0,
+                (y + 2.0 * v) / 3.0,
+                x,
+                y,
+            ],
+            _ => return,
+        };
+        *self = Self::Cubic(controls);
+    }
+
+    fn transform(&mut self, t: Transform) {
+        let coords: &mut [f64] = match self {
+            Self::Move(p) | Self::Line(p) => p,
+            Self::Quad(p) => p,
+            Self::Cubic(p) => p,
+            Self::Close => return,
+        };
+        for pair in coords.as_chunks_mut::<2>().0 {
+            let [x, y] = *pair;
+            *pair = [t.a * x + t.c * y + t.e, t.b * x + t.d * y + t.f];
+        }
+    }
 }
 
 #[derive(Debug)]
 pub(super) struct Geometry(Vec<Segment>);
 
+fn append_arc(
+    segments: &mut Vec<Segment>,
+    mut arc: kurbo::SvgArc,
+    previous_count: usize,
+) -> Result<(), Error> {
+    let index = segments.len() + 1;
+    let end = [arc.to.x, arc.to.y];
+    let invalid = || {
+        Error::invalid(
+            "INVALID_ARC",
+            "Use finite arc radii and endpoints with magnitudes up to 1e12.",
+        )
+        .at_command(index)
+    };
+    if ![arc.radii.x, arc.radii.y, end[0], end[1]]
+        .into_iter()
+        .all(valid_number)
+    {
+        return Err(invalid());
+    }
+    let radius = arc.radii.x.min(arc.radii.y);
+    if radius == 0.0 || arc.from == arc.to {
+        segments.push(Segment::Line(end));
+        return Ok(());
+    }
+
+    // kurbo treats very small radii as lines. Enlarge the coordinate
+    // system for those arcs, without letting intermediate squares underflow.
+    let scale = if radius <= 1e-5 { 1.0 / radius } else { 1.0 };
+    if scale > 1e16 || (arc.to - arc.from).hypot() < 1e-100 {
+        return Err(invalid());
+    }
+    arc.from = (arc.from.x * scale, arc.from.y * scale).into();
+    arc.to = (arc.to.x * scale, arc.to.y * scale).into();
+    arc.radii *= scale;
+    let curve = kurbo::Arc::from_svg_arc(&arc).ok_or_else(invalid)?;
+    // Scale tolerance with radius to produce the same number of segments
+    // for equivalent shapes at different sizes, up to four per revolution.
+    let tolerance = curve.radii.x.max(curve.radii.y) / 1000.0;
+    curve.to_cubic_beziers(tolerance, |a, b, p| {
+        segments.push(Segment::Cubic([
+            a.x / scale,
+            a.y / scale,
+            b.x / scale,
+            b.y / scale,
+            p.x / scale,
+            p.y / scale,
+        ]));
+    });
+    if previous_count + segments.len() > MAX_COMMANDS {
+        return Err(Error::unsupported(
+            "TOO_MANY_COMMANDS",
+            format!("Simplify the SVG to at most {MAX_COMMANDS} normalized commands."),
+        )
+        .at_command(index));
+    }
+    let added = &mut segments[index - 1..];
+    // Preserve the exact endpoint for the join to the next segment.
+    let Some(Segment::Cubic([_, _, _, _, x, y])) = added.last_mut() else {
+        return Err(invalid());
+    };
+    [*x, *y] = end;
+    for (offset, segment) in added.iter().enumerate() {
+        segment.validate(index + offset)?;
+    }
+    Ok(())
+}
+
 impl Geometry {
-    // Work on raw commands so that we can reject arcs before approximation
-    // and retain coincident vertices and repeated closes used for alignment.
     pub(super) fn parse(data: &str, count: &mut usize) -> Result<Self, Error> {
+        Self::parse_impl(data, count, false)
+    }
+
+    pub(super) fn parse_normalized(
+        data: &str,
+        count: &mut usize,
+        transform: Transform,
+        cubic: bool,
+    ) -> Result<Self, Error> {
+        // Resolve shorthand in the original coordinate system and curve
+        // degree. In particular, a T must still reflect an earlier Q.
+        let mut total = *count;
+        let mut geometry = Self::parse_impl(data, &mut total, true)?;
+        let mut current = [0.0, 0.0];
+        for (i, segment) in geometry.0.iter_mut().enumerate() {
+            if cubic {
+                segment.elevate(current);
+            }
+            if let [.., x, y] = segment.parts().1 {
+                current = [*x, *y];
+            }
+            // After a close, parse_impl emits an explicit move before
+            // the next drawing command, so it resets the current point.
+            segment.transform(transform);
+            segment.validate(i + 1)?;
+        }
+        *count = total;
+        Ok(geometry)
+    }
+
+    // Work on raw commands to preserve coincident vertices and repeated Z.
+    fn parse_impl(data: &str, count: &mut usize, allow_arcs: bool) -> Result<Self, Error> {
         use PathSegment::*;
 
         let mut segments = Vec::new();
         let mut start = [0.0, 0.0];
         let mut current = start;
+        let mut after_arc = false;
         for parsed in PathParser::from(data) {
             let raw = parsed.map_err(|e| {
                 Error::invalid("INVALID_PATH", format!("Check the path data. {e}"))
@@ -94,7 +240,9 @@ impl Geometry {
                 }
                 SmoothCurveTo { abs, x2, y2, x, y } => {
                     let [u, v] = match segments.last() {
-                        Some(Segment::Cubic([_, _, s, r, ..])) => [2.0 * cx - s, 2.0 * cy - r],
+                        Some(Segment::Cubic([_, _, s, r, ..])) if !after_arc => {
+                            [2.0 * cx - s, 2.0 * cy - r]
+                        }
                         _ => current,
                     };
                     let [s, r] = point(abs, x2, y2);
@@ -102,6 +250,32 @@ impl Geometry {
                     Segment::Cubic([u, v, s, r, x, y])
                 }
                 ClosePath { .. } => Segment::Close,
+                EllipticalArc {
+                    abs,
+                    rx,
+                    ry,
+                    x_axis_rotation,
+                    large_arc,
+                    sweep,
+                    x,
+                    y,
+                } if allow_arcs => {
+                    let [x, y] = point(abs, x, y);
+                    let arc = kurbo::SvgArc {
+                        from: (cx, cy).into(),
+                        to: (x, y).into(),
+                        radii: (rx.abs(), ry.abs()).into(),
+                        x_rotation: (x_axis_rotation % 360.0).to_radians(),
+                        large_arc,
+                        sweep,
+                    };
+                    append_arc(&mut segments, arc, *count)?;
+                    current = [x, y];
+                    // A following S reflects a C or S in the input, never
+                    // the cubic produced here to approximate the arc.
+                    after_arc = true;
+                    continue;
+                }
                 EllipticalArc { .. } => {
                     return Err(Error::unsupported(
                         "UNSUPPORTED_ARC",
@@ -110,14 +284,9 @@ impl Geometry {
                     .at_command(index));
                 }
             };
+            after_arc = false;
+            segment.validate(index)?;
             let (_, coords) = segment.parts();
-            if !coords.iter().copied().all(valid_number) {
-                return Err(Error::invalid(
-                    "INVALID_COORDINATE",
-                    "Use finite absolute coordinates between -1e12 and 1e12.",
-                )
-                .at_command(index));
-            }
             current = match coords {
                 [.., x, y] => [*x, *y],
                 _ => start,
@@ -151,6 +320,10 @@ impl Geometry {
             .iter()
             .filter(|s| matches!(s, Segment::Move(_)))
             .count()
+    }
+
+    pub(super) fn stats(&self) -> (usize, usize) {
+        (self.0.len(), self.subpaths())
     }
 
     pub(super) fn check(&self, other: &Self) -> Result<(), Error> {

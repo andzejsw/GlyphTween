@@ -14,6 +14,8 @@ const HELP: &str = "\
 GlyphTween — Animate compatible SVG icons offline
 
 Usage:
+  glyphtween inspect INPUT.svg [--json]
+  glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [--duration MS] [-o OUT.svg | --project FILE]
   glyphtween export OUT.svg [--project FILE]
@@ -25,7 +27,9 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Write a machine-readable check result to stdout
+  --json              Machine-readable inspect or check result on stdout
+  --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
+  --cubic             Convert line and quadratic segments to cubic curves
   -h, --help          Show this help
   -V, --version       Show the version
 
@@ -36,6 +40,53 @@ fn usage(message: &str) -> Error {
         "USAGE",
         format!("{message} Run glyphtween --help for usage."),
     )
+}
+
+fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
+    let inspect = command == "inspect";
+    let mut input = None;
+    let mut out = None;
+    let mut json = false;
+    let mut force = false;
+    let mut cubic = false;
+    let mut target = None;
+    while let Some(arg) = args.next()? {
+        match arg {
+            Value(s) if input.is_none() => input = Some(PathBuf::from(s)),
+            Long("json") if inspect && !json => json = true,
+            Long("cubic") if !inspect && !cubic => cubic = true,
+            Long("view-box") if !inspect && target.is_none() => {
+                target = Some(svg::view_box(&args.value()?.string()?)?)
+            }
+            Long("force") if !inspect && !force => force = true,
+            Short('o') | Long("output") if !inspect && out.is_none() => {
+                out = Some(PathBuf::from(args.value()?))
+            }
+            Short('h') | Long("help") => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+    let file = input.ok_or_else(|| usage("Missing SVG input."))?;
+    let icon = svg::Icon::normalize(&project::svg(&file)?, target, cubic)?;
+    if inspect {
+        let report = icon.inspect();
+        if json {
+            println!("{report}");
+        } else {
+            println!(
+                "{} paths, {} subpaths, {} commands, viewBox {}",
+                report["paths"], report["subpaths"], report["commands"], report["viewBox"]
+            );
+        }
+    } else {
+        let output = out.ok_or_else(|| usage("Missing --output."))?;
+        project::write(&output, &icon.render(), force)?;
+        eprintln!("Wrote {}", output.display());
+    }
+    Ok(())
 }
 
 fn run() -> Result<(), Error> {
@@ -53,6 +104,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if matches!(command, "inspect" | "normalize") {
+        return prepare(command, args);
+    }
     if !matches!(command, "check" | "animate" | "export" | "frame") {
         return Err(usage("Unknown command."));
     }
@@ -144,7 +198,7 @@ fn run() -> Result<(), Error> {
 fn main() -> ExitCode {
     // Even argument and file failures must honor check --json.
     let mut args = std::env::args_os().skip(1);
-    let machine = args.next().is_some_and(|s| s == "check")
+    let machine = args.next().is_some_and(|s| s == "check" || s == "inspect")
         && args.take_while(|s| s != "--").any(|s| s == "--json");
     match run() {
         Ok(()) => ExitCode::SUCCESS,

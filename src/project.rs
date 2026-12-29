@@ -36,6 +36,10 @@ fn read(path: &Path, limit: u64) -> Result<String, Error> {
         .map_err(|_| Error::invalid("INVALID_UTF8", format!("{} must be UTF-8.", path.display())))
 }
 
+pub fn svg(path: &Path) -> Result<String, Error> {
+    read(path, SVG_LIMIT)
+}
+
 pub fn inputs(from: &Path, to: &Path) -> Result<Pair, Error> {
     let a = read(from, SVG_LIMIT)?;
     let b = read(to, SVG_LIMIT)?;

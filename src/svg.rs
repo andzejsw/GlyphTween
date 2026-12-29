@@ -1,6 +1,9 @@
 //! A deliberately small SVG subset. Never copy untrusted XML into an export.
 
 mod geometry;
+mod normalize;
+mod shapes;
+pub use normalize::Icon;
 #[cfg(test)]
 mod tests;
 
@@ -86,20 +89,10 @@ impl Pair {
     }
 
     fn render(&self, t: f64, duration_ms: Option<u32>) -> String {
-        let mut out = format!("<svg xmlns=\"{SVG_NS}\" viewBox=\"");
-        for (i, &v) in self.view_box.iter().enumerate() {
-            if i != 0 {
-                out.push(' ');
-            }
-            number(&mut out, v);
-        }
-        out.push_str("\">\n");
+        let mut out = header(self.view_box);
         for path in &self.paths {
             let d = path.from.sample(&path.to, t);
-            write!(out, "  <path d=\"{d}\"").unwrap();
-            for (key, value) in &path.style {
-                write!(out, " {key}=\"{value}\"").unwrap();
-            }
+            write_path(&mut out, &d, &path.style);
             if let Some(ms) = duration_ms {
                 let to = path.from.sample(&path.to, 1.0);
                 writeln!(out, ">\n    <animate attributeName=\"d\" from=\"{d}\" to=\"{to}\" dur=\"{ms}ms\" calcMode=\"linear\" fill=\"freeze\"/>\n  </path>").unwrap();
@@ -109,6 +102,25 @@ impl Pair {
         }
         out.push_str("</svg>\n");
         out
+    }
+}
+
+fn header(viewport: [f64; 4]) -> String {
+    let mut out = format!("<svg xmlns=\"{SVG_NS}\" viewBox=\"");
+    for (i, &v) in viewport.iter().enumerate() {
+        if i != 0 {
+            out.push(' ');
+        }
+        number(&mut out, v);
+    }
+    out.push_str("\">\n");
+    out
+}
+
+fn write_path(out: &mut String, d: &str, style: &Style) {
+    write!(out, "  <path d=\"{d}\"").unwrap();
+    for (key, value) in style {
+        write!(out, " {key}=\"{value}\"").unwrap();
     }
 }
 
@@ -126,7 +138,7 @@ fn number(out: &mut String, value: f64) {
     }
 }
 
-fn view_box(value: &str) -> Result<[f64; 4], Error> {
+pub fn view_box(value: &str) -> Result<[f64; 4], Error> {
     let invalid = || {
         Error::invalid(
             "INVALID_VIEWBOX",
@@ -153,7 +165,7 @@ fn view_box(value: &str) -> Result<[f64; 4], Error> {
     Ok(box_values)
 }
 
-fn parse_svg(svg: &str) -> Result<([f64; 4], Vec<Path>), Error> {
+fn document(svg: &str) -> Result<Document<'_>, Error> {
     let options = ParsingOptions {
         nodes_limit: 8192,
         ..Default::default()
@@ -167,6 +179,12 @@ fn parse_svg(svg: &str) -> Result<([f64; 4], Vec<Path>), Error> {
             "Provide a document rooted at <svg>.",
         ));
     }
+    Ok(doc)
+}
+
+fn parse_svg(svg: &str) -> Result<([f64; 4], Vec<Path>), Error> {
+    let doc = document(svg)?;
+    let root = doc.root_element();
     if doc
         .descendants()
         .any(|n| n.is_pi() || (n.is_text() && !n.text().unwrap_or("").trim().is_empty()))
@@ -238,39 +256,72 @@ fn style(node: Node<'_, '_>, mut style: Style) -> Result<Style, Error> {
         if attr.namespace().is_some() {
             return Err(unsupported());
         }
-        let (key, default, canonical) = match name {
-            "id" => continue,
-            "viewBox" | "width" | "height" if root => continue,
-            "d" if !root => continue,
-            "fill" => ("fill", "#000000", paint(value).ok_or_else(unsupported)?),
-            "stroke" => ("stroke", "none", paint(value).ok_or_else(unsupported)?),
-            "stroke-width" => {
-                let width = value.parse::<f64>().map_err(|_| unsupported())?;
-                if !valid_number(width) || width < 0.0 {
-                    return Err(unsupported());
-                }
-                let mut normalized = String::new();
-                number(&mut normalized, width);
-                ("stroke-width", "1", normalized)
-            }
-            "stroke-linecap" if matches!(value, "butt" | "round" | "square") => {
-                ("stroke-linecap", "butt", value.to_owned())
-            }
-            "stroke-linejoin" if matches!(value, "miter" | "round" | "bevel") => {
-                ("stroke-linejoin", "miter", value.to_owned())
-            }
-            "fill-rule" if matches!(value, "nonzero" | "evenodd") => {
-                ("fill-rule", "nonzero", value.to_owned())
-            }
-            _ => return Err(unsupported()),
-        };
-        if canonical == default {
-            style.remove(key);
-        } else {
-            style.insert(key, canonical);
+
+        if matches!(name, "id")
+            || (root && matches!(name, "viewBox" | "width" | "height"))
+            || (!root && name == "d")
+        {
+            continue;
         }
+        property(&mut style, node.tag_name().name(), name, value)?;
     }
     Ok(style)
+}
+
+fn property(style: &mut Style, tag: &str, name: &str, value: &str) -> Result<(), Error> {
+    let unsupported = || {
+        Error::unsupported(
+            "UNSUPPORTED_ATTRIBUTE",
+            format!("Remove or simplify the {name} property on <{tag}>."),
+        )
+    };
+    let (key, default, canonical) = match name {
+        "opacity" | "stroke-opacity" | "fill-opacity" => {
+            let key = match name {
+                "stroke-opacity" => "stroke-opacity",
+                "fill-opacity" => "fill-opacity",
+                _ if tag != "svg" && tag != "g" => "opacity",
+                _ if value == "1" => return Ok(()),
+                _ => return Err(unsupported()),
+            };
+            let n = value.parse::<f64>().map_err(|_| unsupported())?;
+            if !(0.0..=1.0).contains(&n) {
+                return Err(unsupported());
+            }
+            (key, "1", n.to_string())
+        }
+        "fill" => ("fill", "#000000", paint(value).ok_or_else(unsupported)?),
+        "stroke" => ("stroke", "none", paint(value).ok_or_else(unsupported)?),
+        "stroke-width" => {
+            let width = value
+                .strip_suffix("px")
+                .unwrap_or(value)
+                .parse::<f64>()
+                .map_err(|_| unsupported())?;
+            if !valid_number(width) || width < 0.0 {
+                return Err(unsupported());
+            }
+            let mut normalized = String::new();
+            number(&mut normalized, width);
+            ("stroke-width", "1", normalized)
+        }
+        "stroke-linecap" if matches!(value, "butt" | "round" | "square") => {
+            ("stroke-linecap", "butt", value.to_owned())
+        }
+        "stroke-linejoin" if matches!(value, "miter" | "round" | "bevel") => {
+            ("stroke-linejoin", "miter", value.to_owned())
+        }
+        "fill-rule" if matches!(value, "nonzero" | "evenodd") => {
+            ("fill-rule", "nonzero", value.to_owned())
+        }
+        _ => return Err(unsupported()),
+    };
+    if canonical == default {
+        style.remove(key);
+    } else {
+        style.insert(key, canonical);
+    }
+    Ok(())
 }
 
 fn paint(value: &str) -> Option<String> {
@@ -280,7 +331,11 @@ fn paint(value: &str) -> Option<String> {
     if value.eq_ignore_ascii_case("currentColor") {
         return Some("currentColor".to_owned());
     }
-    if !value.starts_with('#') && !value.bytes().all(|c| c.is_ascii_alphabetic()) {
+    if !value.starts_with('#')
+        && !value.starts_with("rgb(")
+        && !value.starts_with("rgba(")
+        && !value.bytes().all(|c| c.is_ascii_alphabetic())
+    {
         return None;
     }
     let c = value.parse::<svgtypes::Color>().ok()?;

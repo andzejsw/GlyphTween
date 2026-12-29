@@ -128,6 +128,15 @@ fn rasterize(svg: &str) -> Vec<u8> {
 fn samples_match_input_pixels_and_show_motion_at_every_quarter() {
     for (from, to) in [("play", "pause"), ("menu", "close"), ("plus", "minus")] {
         let dir = example(from, to);
+        run(&dir, &["animate", "a.svg", "b.svg", "-o", "demo.svg"], 0);
+        let published = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("docs")
+            .join(format!("{from}-{to}.svg"));
+        assert_eq!(
+            fs::read_to_string(dir.path().join("demo.svg")).unwrap(),
+            fs::read_to_string(published).unwrap(),
+            "The README example for {from} must match CLI output"
+        );
         run(
             &dir,
             &["animate", "a.svg", "b.svg", "--project", "test.json"],

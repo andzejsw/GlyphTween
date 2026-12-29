@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="282" viewBox="0 0 960 282" role="img" aria-labelledby="title description">
+  <title id="title">Three 300 ms icon transitions</title>
+  <desc id="description">Play to pause, menu to close and plus to minus. A looping preview sits next to five static samples of each transition.</desc>
+  <rect width="960" height="282" fill="#f7f8fc" rx="20"/>
+  <rect width="166" height="262" x="10" y="10" rx="14" fill="#151a32"/>
+  <g font-family="Consolas, monospace" font-size="16" text-anchor="middle" fill="#485374">
+    <circle cx="58" cy="36" r="4" fill="#62e0c3"/>
+    <text x="104" y="41" fill="#e1e7ff" font-weight="bold" letter-spacing="2">LOOP</text>
+    <text x="264" y="41">0 ms</text>
+    <text x="416" y="41">75 ms</text>
+    <text x="568" y="41">150 ms</text>
+    <text x="720" y="41">225 ms</text>
+    <text x="872" y="41">300 ms</text>
+  </g>
+  <path d="M264 57 H872" stroke="#cdd4e5"/>
+  <circle cx="264" cy="57" r="3" fill="#94a1bf"/>
+  <circle cx="416" cy="57" r="3" fill="#94a1bf"/>
+  <circle cx="568" cy="57" r="3" fill="#94a1bf"/>
+  <circle cx="720" cy="57" r="3" fill="#94a1bf"/>
+  <circle cx="872" cy="57" r="3" fill="#94a1bf"/>
+  <g transform="translate(69 72) scale(2)">
+    <path d="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z" fill="#b1acff">
+      <animate attributeName="d" calcMode="linear" dur="2s" repeatCount="indefinite" keyTimes="0;0.2;0.35;0.7;0.85;1"
+               values="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z;M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z;M6 4 L10 4 L10 20 L6 20 Z M14 4 L18 4 L18 20 L14 20 Z;M6 4 L10 4 L10 20 L6 20 Z M14 4 L18 4 L18 20 L14 20 Z;M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z;M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z"/>
+    </path>
+  </g>
+  <g transform="translate(243 75) scale(1.75)">
+    <path d="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z" fill="#4f46e5"/>
+  </g>
+  <g transform="translate(395 75) scale(1.75)">
+    <path d="M6 4 L11.5 7 L11.5 17 L6 20 Z M12.5 7 L18 10 L18 14 L12.5 17 Z" fill="#4f46e5"/>
+  </g>
+  <g transform="translate(547 75) scale(1.75)">
+    <path d="M6 4 L11 6 L11 18 L6 20 Z M13 6 L18 8 L18 16 L13 18 Z" fill="#4f46e5"/>
+  </g>
+  <g transform="translate(699 75) scale(1.75)">
+    <path d="M6 4 L10.5 5 L10.5 19 L6 20 Z M13.5 5 L18 6 L18 18 L13.5 19 Z" fill="#4f46e5"/>
+  </g>
+  <g transform="translate(851 75) scale(1.75)">
+    <path d="M6 4 L10 4 L10 20 L6 20 Z M14 4 L18 4 L18 20 L14 20 Z" fill="#4f46e5"/>
+  </g>
+  <g transform="translate(69 142) scale(2)">
+    <path d="M4 5 L20 5" fill="none" stroke="#5de4cb" stroke-linecap="round" stroke-width="2.5">
+      <animate attributeName="d" calcMode="linear" dur="2s" repeatCount="indefinite" keyTimes="0;0.2;0.35;0.7;0.85;1"
+               values="M4 5 L20 5;M4 5 L20 5;M5 5 L19 19;M5 5 L19 19;M4 5 L20 5;M4 5 L20 5"/>
+    </path>
+    <path d="M4 12 L20 12" fill="none" stroke="#5de4cb" stroke-linecap="round" stroke-width="2.5">
+      <animate attributeName="d" calcMode="linear" dur="2s" repeatCount="indefinite" keyTimes="0;0.2;0.35;0.7;0.85;1"
+               values="M4 12 L20 12;M4 12 L20 12;M12 12 L12 12;M12 12 L12 12;M4 12 L20 12;M4 12 L20 12"/>
+    </path>
+    <path d="M4 19 L20 19" fill="none" stroke="#5de4cb" stroke-linecap="round" stroke-width="2.5">
+      <animate attributeName="d" calcMode="linear" dur="2s" repeatCount="indefinite" keyTimes="0;0.2;0.35;0.7;0.85;1"
+               values="M4 19 L20 19;M4 19 L20 19;M5 19 L19 5;M5 19 L19 5;M4 19 L20 19;M4 19 L20 19"/>
+    </path>
+  </g>
+  <g transform="translate(243 145) scale(1.75)">
+    <path d="M4 5 L20 5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M4 12 L20 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M4 19 L20 19" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(395 145) scale(1.75)">
+    <path d="M4.25 5 L19.75 8.5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M6 12 L18 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M4.25 19 L19.75 15.5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(547 145) scale(1.75)">
+    <path d="M4.5 5 L19.5 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M8 12 L16 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M4.5 19 L19.5 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(699 145) scale(1.75)">
+    <path d="M4.75 5 L19.25 15.5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M10 12 L14 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M4.75 19 L19.25 8.5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(851 145) scale(1.75)">
+    <path d="M5 5 L19 19" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M12 12 L12 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+    <path d="M5 19 L19 5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(69 212) scale(2)">
+    <path d="M4 12 L20 12 M12 4 L12 20" fill="none" stroke="#ffad75" stroke-linecap="round" stroke-width="2.5">
+      <animate attributeName="d" calcMode="linear" dur="2s" repeatCount="indefinite" keyTimes="0;0.2;0.35;0.7;0.85;1"
+               values="M4 12 L20 12 M12 4 L12 20;M4 12 L20 12 M12 4 L12 20;M4 12 L20 12 M12 12 L12 12;M4 12 L20 12 M12 12 L12 12;M4 12 L20 12 M12 4 L12 20;M4 12 L20 12 M12 4 L12 20"/>
+    </path>
+  </g>
+  <g transform="translate(243 215) scale(1.75)">
+    <path d="M4 12 L20 12 M12 4 L12 20" fill="none" stroke="#ea580c" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(395 215) scale(1.75)">
+    <path d="M4 12 L20 12 M12 6 L12 18" fill="none" stroke="#ea580c" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(547 215) scale(1.75)">
+    <path d="M4 12 L20 12 M12 8 L12 16" fill="none" stroke="#ea580c" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(699 215) scale(1.75)">
+    <path d="M4 12 L20 12 M12 10 L12 14" fill="none" stroke="#ea580c" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+  <g transform="translate(851 215) scale(1.75)">
+    <path d="M4 12 L20 12 M12 12 L12 12" fill="none" stroke="#ea580c" stroke-linecap="round" stroke-width="2.5"/>
+  </g>
+</svg>

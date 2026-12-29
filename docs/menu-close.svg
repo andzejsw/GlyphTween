@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M4 5 L20 5" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5">
+    <animate attributeName="d" from="M4 5 L20 5" to="M5 5 L19 19" dur="300ms" calcMode="linear" fill="freeze"/>
+  </path>
+  <path d="M4 12 L20 12" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5">
+    <animate attributeName="d" from="M4 12 L20 12" to="M12 12 L12 12" dur="300ms" calcMode="linear" fill="freeze"/>
+  </path>
+  <path d="M4 19 L20 19" fill="none" stroke="#0d9488" stroke-linecap="round" stroke-width="2.5">
+    <animate attributeName="d" from="M4 19 L20 19" to="M5 19 L19 5" dur="300ms" calcMode="linear" fill="freeze"/>
+  </path>
+</svg>

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <path d="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z" fill="#4f46e5">
+    <animate attributeName="d" from="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z" to="M6 4 L10 4 L10 20 L6 20 Z M14 4 L18 4 L18 20 L14 20 Z" dur="300ms" calcMode="linear" fill="freeze"/>
+  </path>
+</svg>

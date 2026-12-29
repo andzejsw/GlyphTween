@@ -1,0 +1,114 @@
+# GlyphTween
+
+[![Build and test](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml/badge.svg)](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
+
+Turn two compatible SVG icons into one animated SVG. GlyphTween runs offline as a single Rust executable. Use it from a terminal, a coding agent, or a build script.
+
+![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
+```
+
+The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
+
+## Try it locally
+
+With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
+
+```sh
+git clone https://github.com/andzejsw/GlyphTween.git
+cd GlyphTween
+cargo install --path . --locked
+glyphtween check examples/play.svg examples/pause.svg --json
+glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
+```
+
+You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) builds binaries for Windows, Linux and macOS. Each successful job uploads the executable, examples and a SHA-256 checksum. CI checks the **uncompressed executable is under 2,000,000 bytes** on each platform.
+
+| Transition | Source | Target | 300 ms export |
+|---|---|---|---|
+| Play → pause | [play.svg](examples/play.svg) | [pause.svg](examples/pause.svg) | [play-pause.svg](docs/play-pause.svg) |
+| Menu → close | [menu.svg](examples/menu.svg) | [close.svg](examples/close.svg) | [menu-close.svg](docs/menu-close.svg) |
+| Plus → minus | [plus.svg](examples/plus.svg) | [minus.svg](examples/minus.svg) | [plus-minus.svg](docs/plus-minus.svg) |
+
+## Inspect a transition without a browser
+
+Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.
+
+```sh
+glyphtween animate examples/menu.svg examples/close.svg --duration 300
+glyphtween frame --at 0.5 -o halfway.svg
+glyphtween export menu-to-close.svg
+```
+
+- `--at` is a fraction from 0 to 1. At 0.5 each coordinate and curve control point is halfway between its two values.
+- `--duration` takes a positive whole number of milliseconds and defaults to 300.
+- The default project is `animation.glyphtween.json` in the working directory. Use `--project FILE` with `animate`, `frame` and `export` to isolate concurrent jobs.
+- Direct export with `animate -o FILE` skips the project. Existing files are protected unless you pass `--force`.
+
+## A repair loop for agents
+
+Run `check --json` before generating an asset. For example, an ordinary play triangle has one outline, while a pause icon has two.
+
+```sh
+glyphtween check examples/play-unsplit.svg examples/pause.svg --json
+```
+
+```json
+{
+  "version": 1,
+  "ok": false,
+  "code": "SUBPATH_COUNT_MISMATCH",
+  "path": 1,
+  "from": 1,
+  "to": 2,
+  "hint": "examples/play-unsplit.svg -> examples/pause.svg: Found 1 versus 2 subpaths. Split or combine outlines to match the number and order of M commands."
+}
+```
+
+Split the triangle into two touching pieces, one for each bar. Repeat the triangle tip to give the right piece four vertices. Compare [the original triangle](examples/play-unsplit.svg) with [the compatible version](examples/play.svg). The two look identical at the start.
+
+```sh
+glyphtween check examples/play.svg examples/pause.svg --json
+# {"ok":true,"paths":1,"version":1}
+```
+
+Use the exit status to decide what to do next. Branch on `code` for specific repairs. The hint is for readers and may change. Path and command indices start at 1 and refer to normalized paths.
+
+| Exit | Meaning | Next action |
+|---|---|---|
+| 0 | Compatible or successfully written | Export the icon or inspect frames. |
+| 2 | Bad arguments, malformed input or invalid project | Correct the command or source file. |
+| 3 | Unsupported feature or incompatible paths | Simplify the SVG or match its structure, then recheck. |
+| 4 | File error or existing destination | Check the path, permissions and overwrite policy. |
+
+With `check --json`, stdout carries one JSON object. Other commands write files and report status on stderr.
+
+## Which SVGs work?
+
+GlyphTween pairs paths in document order and normalizes relative coordinates, repeated arguments and shorthand commands before comparing them. It never guesses which point should become another. Even compatible shapes can twist if their start points or winding directions differ. Inspect the midpoint to catch this.
+
+| Feature | v0.1 behavior |
+|---|---|
+| Document | Matching numeric `viewBox` values and direct `<path>` children. Output uses the viewBox. Dimensions and IDs are omitted. |
+| Path data | Absolute or relative `M L H V Q T C S Z`. After normalization each pair must have the same sequence of `M L Q C Z` commands. |
+| Appearance | Matching fill, stroke, unitless stroke width, line caps, line joins and fill rule. Supports named colors, hex colors, `none` and `currentColor`. Root presentation attributes are inherited. |
+| Prepare first | Flatten transforms and groups, convert primitives and arcs into paths, and replace CSS with supported presentation attributes. Scripts, external references and embedded animations are rejected. |
+| Limits | UTF-8, 1 MiB per SVG, 16 MiB per project, 1,024 paths and 16,384 normalized commands per icon. |
+
+## Development
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo build --release --locked
+```
+
+The tests run the CLI in temporary directories, parse exported XML and render static samples with [resvg](https://github.com/linebender/resvg). The renderer is a test dependency. To contribute a fix, include a small SVG pair that reproduces the problem and a regression test.
+
+Inspired by [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter). GlyphTween is an independent Rust implementation of a command-line workflow based on [SVG path interpolation](https://www.w3.org/TR/SVG2/paths.html#TheDProperty).
+
+[MIT license](LICENSE)

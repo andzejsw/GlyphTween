@@ -67,6 +67,15 @@ glyphtween shift examples/pause.svg --path 1 --subpath 2 --points 2 -o shifted.s
 
 Edits address one path and one subpath, both indexed from 1. The default subpath is 1. Shifting rotates the starting vertex of a closed outline. Reversing changes direction and can change which regions are holes under the nonzero fill rule.
 
+## Build a timeline
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg examples/play.svg --duration 600 --easing ease-in-out --loop -o loop.svg
+glyphtween export chevrons.svg --project docs/two-tracks.json
+```
+
+Provide 2 to 256 compatible icons for an evenly spaced sequence. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](docs/timeline.md). The `--auto` flag operates on a pair. Prepare longer sequences with compatible paths first.
+
 ## Inspect a transition without a browser
 
 Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.

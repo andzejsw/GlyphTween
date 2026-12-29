@@ -4,6 +4,7 @@ mod geometry;
 mod normalize;
 mod repair;
 mod shapes;
+pub mod timeline;
 pub use normalize::Icon;
 #[cfg(test)]
 mod tests;

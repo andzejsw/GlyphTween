@@ -6,7 +6,13 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use tempfile::NamedTempFile;
 
-use crate::{Error, svg::Pair};
+use crate::{
+    Error,
+    svg::{
+        Pair,
+        timeline::{Spec, Timeline},
+    },
+};
 
 const SVG_LIMIT: u64 = 1024 * 1024;
 // Relative commands and shorthand can grow when normalized to absolute paths.
@@ -40,6 +46,18 @@ pub fn svg(path: &Path) -> Result<String, Error> {
     read(path, SVG_LIMIT)
 }
 
+pub fn frames(files: &[std::path::PathBuf]) -> Result<Vec<String>, Error> {
+    let mut remaining = PROJECT_LIMIT;
+    files
+        .iter()
+        .map(|file| {
+            let frame = read(file, SVG_LIMIT.min(remaining))?;
+            remaining -= frame.len() as u64;
+            Ok(frame)
+        })
+        .collect()
+}
+
 pub fn inputs(from: &Path, to: &Path) -> Result<Pair, Error> {
     let a = read(from, SVG_LIMIT)?;
     let b = read(to, SVG_LIMIT)?;
@@ -61,7 +79,11 @@ pub fn snapshot(pair: &Pair, duration_ms: NonZeroU32) -> Result<String, Error> {
         from: pair.frame(0.0),
         to: pair.frame(1.0),
     };
-    let mut text = serde_json::to_string_pretty(&project)
+    encode(&project)
+}
+
+pub fn encode(project: &impl Serialize) -> Result<String, Error> {
+    let mut text = serde_json::to_string_pretty(project)
         .map_err(|e| Error::invalid("INVALID_PROJECT", e.to_string()))?;
     text.push('\n');
     if text.len() as u64 > PROJECT_LIMIT {
@@ -73,8 +95,59 @@ pub fn snapshot(pair: &Pair, duration_ms: NonZeroU32) -> Result<String, Error> {
     Ok(text)
 }
 
-pub fn load(path: &Path) -> Result<(Pair, NonZeroU32), Error> {
+pub enum Animation {
+    Simple(Pair, NonZeroU32),
+    Multi(Timeline),
+}
+
+impl Animation {
+    pub fn frame(&self, t: f64) -> String {
+        match self {
+            Self::Simple(pair, _) => pair.frame(t),
+            Self::Multi(m) => m.frame(t),
+        }
+    }
+    pub fn animate(&self) -> String {
+        match self {
+            Self::Simple(pair, duration) => pair.animate(duration.get()),
+            Self::Multi(m) => m.animate(),
+        }
+    }
+    pub fn migrate(&self) -> Result<String, Error> {
+        match self {
+            Self::Simple(pair, duration) => encode(&Spec::sequence(
+                vec![pair.frame(0.), pair.frame(1.)],
+                duration.get(),
+                0,
+                false,
+                false,
+                None,
+            )),
+            _ => Err(Error::invalid(
+                "PROJECT_VERSION",
+                "Migration requires a version 1 input.",
+            )),
+        }
+    }
+}
+
+pub fn load(path: &Path) -> Result<Animation, Error> {
     let data = read(path, PROJECT_LIMIT)?;
+    #[derive(Deserialize)]
+    struct Header {
+        version: u32,
+    }
+    let invalid = |e: serde_json::Error| {
+        Error::invalid("INVALID_PROJECT", format!("{}: {e}", path.display()))
+    };
+    if serde_json::from_str::<Header>(&data)
+        .map_err(invalid)?
+        .version
+        == 2
+    {
+        let tracks: Spec = serde_json::from_str(&data).map_err(invalid)?;
+        return tracks.compile().map(Animation::Multi);
+    }
     let project: Project = serde_json::from_str(&data)
         .map_err(|e| Error::invalid("INVALID_PROJECT", format!("{}: {e}", path.display())))?;
     if project.version != 1 {
@@ -84,7 +157,7 @@ pub fn load(path: &Path) -> Result<(Pair, NonZeroU32), Error> {
         ));
     }
     // Project files are editable. Apply exactly the same validation as for SVG inputs.
-    Ok((
+    Ok(Animation::Simple(
         Pair::parse(&project.from, &project.to)?,
         project.duration_ms,
     ))

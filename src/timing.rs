@@ -1,0 +1,160 @@
+//! Shared timing curves for sampled frames and SVG keySplines.
+use crate::Error;
+
+#[derive(Clone, Debug, Copy, PartialEq, Default)]
+pub struct Easing(Option<[f64; 4]>);
+
+impl Easing {
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let invalid = || {
+            Error::invalid(
+                "INVALID_EASING",
+                "Use linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(x1,y1,x2,y2) with four numbers between 0 and 1.",
+            )
+        };
+        let points = match s.trim() {
+            "linear" => return Ok(Self::default()),
+            "ease" => [0.25, 0.1, 0.25, 1.0],
+            "ease-in" => [0.42, 0.0, 1.0, 1.0],
+            "ease-out" => [0.0, 0.0, 0.58, 1.0],
+            "ease-in-out" => [0.42, 0.0, 0.58, 1.0],
+            custom => {
+                let args = custom
+                    .strip_prefix("cubic-bezier(")
+                    .and_then(|s| s.strip_suffix(')'))
+                    .ok_or_else(invalid)?;
+                let mut values = args.split(',');
+                let mut points = [0.0; 4];
+                for p in &mut points {
+                    let value = values
+                        .next()
+                        .ok_or_else(invalid)?
+                        .trim()
+                        .parse::<f64>()
+                        .map_err(|_| invalid())?;
+                    if !(0.0..=1.0).contains(&value) {
+                        return Err(invalid());
+                    }
+                    *p = value.abs(); // Canonicalize negative zero.
+                }
+                if values.next().is_some() {
+                    return Err(invalid());
+                }
+                points
+            }
+        };
+        Ok(Self(Some(points)))
+    }
+
+    pub fn spline(&self) -> String {
+        let [x1, y1, x2, y2] = self.0.unwrap_or([0., 0., 1., 1.]);
+        format!("{x1} {y1} {x2} {y2}")
+    }
+
+    pub fn reversed(&self) -> Self {
+        // Keep decimal presets exact, e.g. 1 - 0.42 should print as 0.58.
+        fn flip(v: f64) -> f64 {
+            let percent = (100. * v).round();
+            if percent / 100. == v {
+                (100. - percent) / 100.
+            } else {
+                1. - v
+            }
+        }
+        Self(
+            self.0
+                .map(|[a, b, c, d]| [flip(c), flip(d), flip(a), flip(b)]),
+        )
+    }
+
+    pub fn sample(&self, t: f64) -> f64 {
+        let Some([x1, y1, x2, y2]) = self.0 else {
+            return t;
+        };
+        if t == 0. || t == 1. || (x1 == y1 && x2 == y2) {
+            return t;
+        }
+
+        // Bisect in parameter space. A small x residual alone isn't enough
+        // near a vertical tangent, where y can still change appreciably.
+        let (mut lo, mut hi) = (0., 1.);
+        for _ in 0..48 {
+            let u = (lo + hi) * 0.5;
+            let v = 1. - u;
+            // Evaluate from the nearest endpoint, or around the flat point
+            // of x1=1, x2=0, to avoid subtracting almost equal coordinates.
+            let residual = if t > 0.75 {
+                (1. - t) - bezier(v, 1. - x2, 1. - x1)
+            } else if t >= 0.25 && x1 > 0.9 && x2 < 0.1 {
+                4. * (u - 0.5).powi(3) + 3. * u * v * ((x1 - 1.) * v + x2 * u) - (t - 0.5)
+            } else {
+                bezier(u, x1, x2) - t
+            };
+            if residual == 0.0 {
+                return bezier(u, y1, y2).clamp(0., 1.);
+            }
+            if residual < 0. {
+                lo = u;
+            } else {
+                hi = u;
+            }
+        }
+        bezier((lo + hi) * 0.5, y1, y2).clamp(0., 1.)
+    }
+}
+
+fn bezier(u: f64, a: f64, b: f64) -> f64 {
+    let v = 1. - u;
+    3. * u * v * (v * a + u * b) + u * u * u
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_match_svg_and_reverse_in_time() {
+        assert_eq!(Easing::default().spline(), "0 0 1 1");
+        assert_eq!(Easing::parse("ease-in-out").unwrap().sample(0.5), 0.5);
+        assert_eq!(
+            Easing::parse("ease-in").unwrap().reversed().spline(),
+            "0 0 0.58 1"
+        );
+        for name in [
+            "linear",
+            "ease",
+            "ease-in",
+            "ease-out",
+            "ease-in-out",
+            "cubic-bezier(.08, .3, 0.7, 1)",
+        ] {
+            let easing = Easing::parse(name).unwrap();
+            for t in [0., 0.2, 0.5, 0.83, 1.] {
+                assert!((easing.sample(t) + easing.reversed().sample(1. - t) - 1.).abs() < 1e-8);
+            }
+        }
+    }
+
+    #[test]
+    fn inverts_x_even_at_vertical_tangents() {
+        let ease = Easing::parse("ease").unwrap();
+        assert!((ease.sample(0.5) - 0.802403388).abs() < 1e-8);
+        let flat = Easing::parse("cubic-bezier(1,0,0,1)").unwrap();
+        assert!((flat.sample(0.5) - 0.5).abs() < 1e-8);
+        let cube = Easing::parse("cubic-bezier(0,1,0,1)").unwrap();
+        assert!((cube.sample(1e-12) - (1. - 0.9999_f64.powi(3))).abs() < 1e-8);
+    }
+
+    #[test]
+    fn rejects_unknown_nonfinite_and_malformed_curves() {
+        for s in [
+            "bounce",
+            "cubic-bezier(0,NaN,0,1)",
+            "cubic-bezier(0,1.1,0,1)",
+            "cubic-bezier(0,1,0)",
+            "cubic-bezier(0,1,0,1,0)",
+        ] {
+            assert_eq!(Easing::parse(s).unwrap_err().code, "INVALID_EASING");
+        }
+    }
+}

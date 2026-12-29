@@ -1,0 +1,37 @@
+# Animate a sequence
+
+Run this command from the repository root to make a looping play → pause → play icon.
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg examples/play.svg --duration 600 --delay 100 --easing ease-in-out --loop -o out.svg
+```
+
+Playback waits 100 ms, then runs a 600 ms cycle. GlyphTween spaces the inputs evenly at 0, 0.5 and 1, so each transition lasts 300 ms. Easing applies separately to each transition. Repeat the first icon at the end for a seamless loop.
+
+Use `--reverse` to start at the last input and finish at the first. A sequence of A → B → C becomes C → B → A, with each easing curve reversed too.
+
+Omit `-o out.svg` to save this sequence as a self-contained version 2 project in `animation.glyphtween.json`. Use `--project FILE` to choose another name.
+
+## Run two tracks together
+
+[two-tracks.json](two-tracks.json) animates two chevrons. Each rises and returns over 800 ms. The lower chevron starts 200 ms later.
+
+```sh
+glyphtween export chevrons.svg --project docs/two-tracks.json
+glyphtween frame --project docs/two-tracks.json --at 0.4 -o upper-peak.svg
+glyphtween frame --project docs/two-tracks.json --at 0.6 -o lower-peak.svg
+```
+
+`--at` is a fraction of the full project duration, excluding the initial delay. In this 1,000 ms project, `0.4` samples 400 ms into the motion. The upper chevron has reached its peak and the lower one is still rising. Even with looping enabled, `--at 1` returns the final frame.
+
+## Edit the project
+
+- Give each track a unique `id`. Set its optional `start_ms` and `duration_ms` within the project duration. A track holds its first frame before it starts and its last frame after it ends.
+- Within each track, list keyframes in increasing order from `"at": 0` to `"at": 1`. These fractions refer to **that track's duration**. Set `svg` to the complete SVG string. Use the same `viewBox` throughout and keep path order, command structure and styles consistent within each track.
+- Set `easing` on the keyframe that starts each interval. Choose `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` or `cubic-bezier(x1,y1,x2,y2)`. Keep all four control values between 0 and 1. Quote the Bézier expression when passing it to `--easing` in a shell.
+
+Version 1 projects still work. To edit an older project as a timeline, save a version 2 copy.
+
+```sh
+glyphtween migrate v1.json -o v2.json
+```

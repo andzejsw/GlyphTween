@@ -47,6 +47,31 @@ fn migration_preserves_samples_and_original_project() {
     }
 }
 
+#[test]
+fn published_layer_examples_match_each_project() {
+    let dir = inputs();
+    for name in ["layers", "checkmark", "spinner"] {
+        let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("docs")
+            .join(name);
+        run(
+            &dir,
+            &[
+                "export",
+                "demo.svg",
+                "--project",
+                base.with_extension("json").to_str().unwrap(),
+                "--force",
+            ],
+            0,
+        );
+        assert_eq!(
+            fs::read_to_string(dir.path().join("demo.svg")).unwrap(),
+            fs::read_to_string(base.with_extension("svg")).unwrap()
+        );
+    }
+}
+
 fn run(dir: &TempDir, args: &[&str], exit: i32) {
     let out = Command::new(env!("CARGO_BIN_EXE_glyphtween"))
         .current_dir(dir.path())

@@ -1,9 +1,9 @@
 //! Version two uses one timeline for both SMIL output and offline sampling.
-use super::{Error, Pair, header, write_path};
+use super::{Error, Pair, header, parse_svg, pose::Pose, trim, write_path};
+mod render;
 use crate::timing::Easing;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::fmt::Write;
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -21,6 +21,10 @@ pub struct Spec {
 #[serde(deny_unknown_fields)]
 pub struct Track {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip_svg: Option<String>,
     #[serde(default)]
     pub start_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,6 +39,8 @@ pub struct Track {
 pub struct Keyframe {
     pub at: f64,
     pub svg: String,
+    #[serde(default, skip_serializing_if = "Pose::is_default")]
+    pub pose: Pose,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub easing: Option<String>,
 }
@@ -59,6 +65,7 @@ impl Spec {
             .map(|(i, svg)| Keyframe {
                 at: i as f64 / intervals as f64,
                 svg,
+                pose: Pose::default(),
                 easing: if i < intervals { easing.clone() } else { None },
             })
             .collect();
@@ -69,6 +76,8 @@ impl Spec {
             repeat,
             tracks: vec![Track {
                 id: "icon".into(),
+                parent: None,
+                clip_svg: None,
                 start_ms: 0,
                 duration_ms: None,
                 reverse,
@@ -115,7 +124,33 @@ impl Spec {
             }
             tracks.push(t);
         }
+        let mut roots = Vec::new();
+        for (i, spec) in self.tracks.iter().enumerate() {
+            if let Some(parent) = &spec.parent {
+                let j = self
+                    .tracks
+                    .iter()
+                    .position(|t| t.id == *parent)
+                    .ok_or_else(|| invalid("Parent must refer to an existing track id."))?;
+                tracks[j].children.push(i);
+            } else {
+                roots.push(i);
+            }
+        }
+        let mut reached = 0;
+        let mut level = roots.clone();
+        while !level.is_empty() {
+            reached += level.len();
+            level = level
+                .into_iter()
+                .flat_map(|i| tracks[i].children.iter().copied())
+                .collect();
+        }
+        if reached != tracks.len() {
+            return Err(invalid("Remove cycles from the parent relationships."));
+        }
         Ok(Timeline {
+            roots,
             tracks,
             viewport: view.unwrap(),
             duration: self.duration_ms,
@@ -129,6 +164,10 @@ struct Motion {
     times: Vec<f64>,
     easings: Vec<Easing>,
     intervals: Vec<Pair>,
+    poses: Vec<Pose>,
+    clip: Option<String>,
+    lengths: Vec<f64>,
+    children: Vec<usize>,
 }
 
 impl Track {
@@ -175,7 +214,57 @@ impl Track {
             easings.push(if self.reverse { ease.reversed() } else { ease });
             intervals.push(Pair::parse(&pair[0].svg, &pair[1].svg)?);
         }
+        let poses: Vec<_> = ordered.iter().map(|f| f.pose.clone()).collect();
+        for p in &poses {
+            p.validate()?;
+            p.compatible(&poses[0])?;
+        }
+        let first = &intervals[0];
+        let mut lengths = Vec::new();
+        if poses
+            .iter()
+            .any(|p| p.trim_start != 0.0 || p.trim_end != 1.0 || p.trim_offset != 0.0)
+        {
+            for (i, path) in first.paths.iter().enumerate() {
+                if poses[0].stroke.is_none() && !path.style.contains_key("stroke") {
+                    return Err(invalid(
+                        "Path trimming needs a visible stroke on every path of the track.",
+                    ));
+                }
+                let d = path.from.sample(&path.to, 0.);
+                if intervals.iter().any(|pair| {
+                    let p = &pair.paths[i];
+                    p.from.sample(&p.to, 1.) != d
+                }) {
+                    return Err(invalid(
+                        "Use a separate track for trimming. The underlying stroke must remain the same shape.",
+                    ));
+                }
+                lengths.push(trim::length(&d)?);
+            }
+        }
+        let clip = if let Some(source) = &self.clip_svg {
+            let (viewport, paths) = parse_svg(source)?;
+            if viewport != first.view_box {
+                return Err(invalid("Clip and track must share a viewBox."));
+            }
+            let mut xml = String::new();
+            for p in paths {
+                let rule = p.style.get("fill-rule").map_or("nonzero", String::as_str);
+                xml.push_str(&format!(
+                    r#"<path d="{}" clip-rule="{rule}"/>"#,
+                    p.data.sample(&p.data, 0.)
+                ));
+            }
+            Some(xml)
+        } else {
+            None
+        };
         Ok(Motion {
+            poses,
+            lengths,
+            clip,
+            children: Vec::new(),
             times,
             easings,
             intervals,
@@ -183,101 +272,11 @@ impl Track {
     }
 }
 
-impl Motion {
-    fn sample(&self, t: f64) -> (&Pair, f64) {
-        let i = self
-            .times
-            .partition_point(|&s| s <= t)
-            .saturating_sub(1)
-            .min(self.intervals.len() - 1);
-        let x = ((t - self.times[i]) / (self.times[i + 1] - self.times[i])).clamp(0., 1.);
-        (&self.intervals[i], self.easings[i].sample(x))
-    }
-
-    fn emit(&self, out: &mut String, clock: &str) {
-        let first = &self.intervals[0];
-        let lead = self.times[0] > 0.;
-        let tail = *self.times.last().unwrap() < 1.;
-        let mut times: Vec<_> = self.times.iter().map(f64::to_string).collect();
-        let mut splines: Vec<_> = self.easings.iter().map(Easing::spline).collect();
-        if lead {
-            times.insert(0, "0".to_owned());
-            splines.insert(0, Easing::default().spline());
-        }
-        if tail {
-            times.push("1".to_owned());
-            splines.push(Easing::default().spline());
-        }
-        let mut timing = format!(r#"keyTimes="{}" "#, times.join(";"));
-        if self.easings.iter().all(|e| *e == Easing::default()) {
-            timing.push_str(r#"calcMode="linear""#);
-        } else {
-            write!(
-                timing,
-                r#"calcMode="spline" keySplines="{}""#,
-                splines.join(";")
-            )
-            .unwrap();
-        }
-        for (i, p) in first.paths.iter().enumerate() {
-            let d = p.from.sample(&p.to, 0.);
-            write_path(out, &d, &p.style);
-            let mut values = vec![d];
-            for interval in &self.intervals {
-                let q = &interval.paths[i];
-                values.push(q.from.sample(&q.to, 1.));
-            }
-            if lead {
-                values.insert(0, values[0].clone());
-            }
-            if tail {
-                values.push(values.last().unwrap().clone());
-            }
-            writeln!(
-                out,
-                ">\n    <animate attributeName=\"d\" values=\"{}\" {timing} {clock}/>\n  </path>",
-                values.join(";")
-            )
-            .unwrap();
-        }
-    }
-}
-
 pub struct Timeline {
+    roots: Vec<usize>,
     tracks: Vec<Motion>,
     viewport: [f64; 4],
     duration: u32,
     delay: u32,
     repeat: bool,
-}
-
-impl Timeline {
-    pub fn frame(&self, t: f64) -> String {
-        let mut out = header(self.viewport);
-        for track in &self.tracks {
-            let (pair, local) = track.sample(t);
-            for p in &pair.paths {
-                write_path(&mut out, &p.from.sample(&p.to, local), &p.style);
-                out.push_str("/>\n");
-            }
-        }
-        out.push_str("</svg>\n");
-        out
-    }
-
-    pub fn animate(&self) -> String {
-        let mut out = header(self.viewport);
-        let mut clock = format!(
-            r#"dur="{}ms" begin="{}ms" fill="freeze""#,
-            self.duration, self.delay
-        );
-        if self.repeat {
-            clock.push_str(r#" repeatCount="indefinite""#);
-        }
-        for track in &self.tracks {
-            track.emit(&mut out, &clock);
-        }
-        out.push_str("</svg>\n");
-        out
-    }
 }

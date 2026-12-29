@@ -35,3 +35,19 @@ Version 1 projects still work. To edit an older project as a timeline, save a ve
 ```sh
 glyphtween migrate v1.json -o v2.json
 ```
+
+## Animate a layer
+
+Add a `pose` object to each keyframe to animate the layer independently of its path. Keep the underlying SVG presentation attributes consistent across the track.
+
+| Property | Meaning |
+|---|---|
+| `translate`, `scale`, `pivot` | Numeric pairs. Scale and rotate around the pivot, then translate. The default pivot is the origin. |
+| `rotation` | Degrees. Use 0 and 360 for a complete turn, as in the [spinner](spinner.json). |
+| `opacity` | From 0 to 1. This also affects child layers. |
+| `fill`, `stroke`, `stroke_width` | Override all paths on the layer. Specify each override at every keyframe. Colors use opaque three- or six-digit hex. |
+| `trim_start`, `trim_end`, `trim_offset` | Visible fraction of a fixed, single-contour stroke. Keep the endpoints in order between 0 and 1. Offset moves the interval around the path. |
+
+Set `parent` to another track's id for nested motion. The renderer draws each parent before its children, preserving sibling order. A track's optional `clip_svg` is a static path mask with the same viewBox. It moves with the layer and clips descendants. See the [sunrise project](layers.json).
+
+Trimming uses dash lengths. A zero-length dash with rounded caps can appear as a dot in an SVG viewer. Start the layer at zero opacity to hide it, as in the [checkmark](checkmark.json).

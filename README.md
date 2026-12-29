@@ -76,6 +76,17 @@ glyphtween export chevrons.svg --project docs/two-tracks.json
 
 Provide 2 to 256 compatible icons for an evenly spaced sequence. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](docs/timeline.md). The `--auto` flag operates on a pair. Prepare longer sequences with compatible paths first.
 
+### Animate layers
+
+| [Spinner](docs/spinner.json) | [Draw a checkmark](docs/checkmark.json) | [Layered sunrise](docs/layers.json) |
+|:---:|:---:|:---:|
+| <img src="docs/spinner.svg" width="92" alt="Indigo spinner"> | <img src="docs/checkmark.svg" width="92" alt="Emerald checkmark"> | <img src="docs/layers.svg" width="92" alt="Sun rising behind the mountains"> |
+
+```sh
+glyphtween export sunrise.svg --project docs/layers.json
+glyphtween frame --project docs/checkmark.json --at 0.6 -o drawing.svg
+```
+
 ## Inspect a transition without a browser
 
 Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.

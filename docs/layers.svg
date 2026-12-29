@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+<defs><clipPath id="clip2"><path d="M6 4 L18 4 Q22 4 22 8 L22 17 Q22 21 18 21 L6 21 Q2 21 2 17 L2 8 Q2 4 6 4 Z" clip-rule="nonzero"/></clipPath></defs>
+<g transform="translate(0 0)">
+<animateTransform attributeName="transform" type="translate" values="0 0;0 -1;0 0" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" dur="2800ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  <path d="M6 4 L18 4 Q22 4 22 8 L22 17 Q22 21 18 21 L6 21 Q2 21 2 17 L2 8 Q2 4 6 4 Z" fill="#312e81">
+    <animate attributeName="fill" values="#312e81;#fb923c;#312e81" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" dur="2800ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  </path>
+<g transform="translate(0 9)">
+<animateTransform attributeName="transform" type="translate" values="0 9;0 0;0 9" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" dur="2800ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  <path d="M16 5.5 C19.33 5.5 19.33 10.5 16 10.5 C12.67 10.5 12.67 5.5 16 5.5 Z" fill="#fef3c7"/>
+</g>
+<g clip-path="url(#clip2)">
+  <path d="M0 17 L7 10 L14 16 L19 12 L24 17 L24 24 L0 24 Z" fill="#818cf8">
+    <animate attributeName="d" values="M0 17 L7 10 L14 16 L19 12 L24 17 L24 24 L0 24 Z;M0 17 L8 9 L14 15 L19 11 L24 17 L24 24 L0 24 Z;M0 17 L7 10 L14 16 L19 12 L24 17 L24 24 L0 24 Z" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" dur="2800ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+    <animate attributeName="fill" values="#818cf8;#0f766e;#818cf8" keyTimes="0;0.5;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1" dur="2800ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  </path>
+</g>
+</g>
+</svg>

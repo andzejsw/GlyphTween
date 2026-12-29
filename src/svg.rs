@@ -2,9 +2,11 @@
 
 mod geometry;
 mod normalize;
+mod pose;
 mod repair;
 mod shapes;
 pub mod timeline;
+mod trim;
 pub use normalize::Icon;
 #[cfg(test)]
 mod tests;

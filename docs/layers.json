@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "duration_ms": 2800,
+  "loop": true,
+  "tracks": [
+    {
+      "id": "sky",
+      "keyframes": [
+        {
+          "at": 0,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M6 4 H18 Q22 4 22 8 V17 Q22 21 18 21 H6 Q2 21 2 17 V8 Q2 4 6 4 Z'/></svg>",
+          "pose": { "translate": [0, 0], "fill": "#312e81" },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 0.5,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M6 4 H18 Q22 4 22 8 V17 Q22 21 18 21 H6 Q2 21 2 17 V8 Q2 4 6 4 Z'/></svg>",
+          "pose": { "translate": [0, -1], "fill": "#fb923c" },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 1,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M6 4 H18 Q22 4 22 8 V17 Q22 21 18 21 H6 Q2 21 2 17 V8 Q2 4 6 4 Z'/></svg>",
+          "pose": { "translate": [0, 0], "fill": "#312e81" }
+        }
+      ]
+    },
+    {
+      "id": "sun",
+      "parent": "sky",
+      "keyframes": [
+        {
+          "at": 0,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M16 5.5 C19.33 5.5 19.33 10.5 16 10.5 C12.67 10.5 12.67 5.5 16 5.5 Z' fill='#fef3c7'/></svg>",
+          "pose": { "translate": [0, 9] },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 0.5,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M16 5.5 C19.33 5.5 19.33 10.5 16 10.5 C12.67 10.5 12.67 5.5 16 5.5 Z' fill='#fef3c7'/></svg>",
+          "pose": { "translate": [0, 0] },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 1,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M16 5.5 C19.33 5.5 19.33 10.5 16 10.5 C12.67 10.5 12.67 5.5 16 5.5 Z' fill='#fef3c7'/></svg>",
+          "pose": { "translate": [0, 9] }
+        }
+      ]
+    },
+    {
+      "id": "ridge",
+      "parent": "sky",
+      "clip_svg": "<svg viewBox='0 0 24 24'><path d='M6 4 H18 Q22 4 22 8 V17 Q22 21 18 21 H6 Q2 21 2 17 V8 Q2 4 6 4 Z'/></svg>",
+      "keyframes": [
+        {
+          "at": 0,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M0 17 L7 10 L14 16 L19 12 L24 17 V24 H0 Z'/></svg>",
+          "pose": { "fill": "#818cf8" },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 0.5,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M0 17 L8 9 L14 15 L19 11 L24 17 V24 H0 Z'/></svg>",
+          "pose": { "fill": "#0f766e" },
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 1,
+          "svg": "<svg viewBox='0 0 24 24'><path d='M0 17 L7 10 L14 16 L19 12 L24 17 V24 H0 Z'/></svg>",
+          "pose": { "fill": "#818cf8" }
+        }
+      ]
+    }
+  ]
+}

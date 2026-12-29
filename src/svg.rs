@@ -2,6 +2,7 @@
 
 mod geometry;
 mod normalize;
+mod repair;
 mod shapes;
 pub use normalize::Icon;
 #[cfg(test)]

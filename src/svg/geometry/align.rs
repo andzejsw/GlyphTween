@@ -1,0 +1,503 @@
+//! Establish point correspondence without changing either outline.
+
+use super::{Error, Geometry, MAX_COMMANDS, Segment};
+use kurbo::{CubicBez, ParamCurveArea, ParamCurveExtrema, Point, Rect};
+
+// Bound the quadratic start-point search and cubic subpath assignment.
+const MAX_CURVES: usize = 1024;
+const MAX_SUBPATHS: usize = 128;
+
+struct Contour {
+    curves: Vec<CubicBez>,
+    closed: bool,
+}
+
+fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
+    if path.subpaths() > MAX_SUBPATHS {
+        return Err(Error::unsupported(
+            "ALIGNMENT_LIMIT",
+            format!("Separate this path into paths of at most {MAX_SUBPATHS} subpaths each."),
+        ));
+    }
+    let mut result = Vec::new();
+    let mut input = path.0.iter().peekable();
+    while let Some(segment) = input.next() {
+        let Segment::Move([x, y]) = *segment else {
+            return Err(Error::invalid("INVALID_PATH", "Start each subpath with M."));
+        };
+        let start = Point::new(x, y);
+        let mut current = start;
+        let mut curves = Vec::new();
+        let mut closed = false;
+        while let Some(s) = input.next_if(|s| !matches!(s, Segment::Move(_))) {
+            match *s {
+                Segment::Cubic([a, b, c, d, x, y]) => {
+                    curves.push(CubicBez::new(
+                        current,
+                        (a, b).into(),
+                        (c, d).into(),
+                        (x, y).into(),
+                    ));
+                    current = Point::new(x, y);
+                }
+                Segment::Close => closed = true,
+                _ => {
+                    return Err(Error::unsupported(
+                        "EXPECTED_CUBIC",
+                        "Normalize the artwork with --cubic first.",
+                    ));
+                }
+            }
+        }
+        if curves.is_empty() {
+            return Err(Error::unsupported(
+                "EMPTY_SUBPATH",
+                "Remove move-only subpaths before aligning.",
+            ));
+        }
+        // Make the straight edge implied by Z available for splitting and shifting.
+        if closed && current != start {
+            curves.push(CubicBez::new(
+                current,
+                current.lerp(start, 1. / 3.),
+                start.lerp(current, 1. / 3.),
+                start,
+            ));
+        }
+        if curves.len() > MAX_CURVES {
+            return Err(Error::unsupported(
+                "ALIGNMENT_LIMIT",
+                format!(
+                    "Simplify each subpath to at most {MAX_CURVES} curves including the closing edge."
+                ),
+            ));
+        }
+        result.push(Contour { curves, closed });
+    }
+    Ok(result)
+}
+
+impl Contour {
+    fn write(&self, out: &mut Vec<Segment>) {
+        let start = self.curves[0].p0;
+        out.push(Segment::Move([start.x, start.y]));
+        for c in &self.curves {
+            out.push(Segment::Cubic([
+                c.p1.x, c.p1.y, c.p2.x, c.p2.y, c.p3.x, c.p3.y,
+            ]));
+        }
+        if self.closed {
+            out.push(Segment::Close);
+        }
+    }
+
+    fn bounds(&self) -> Rect {
+        self.curves
+            .iter()
+            .map(ParamCurveExtrema::bounding_box)
+            .reduce(|a, b| a.union(b))
+            .unwrap()
+    }
+
+    fn reverse(&mut self) {
+        self.curves.reverse();
+        for c in &mut self.curves {
+            *c = CubicBez::new(c.p3, c.p2, c.p1, c.p0);
+        }
+    }
+
+    fn expand(&mut self, count: usize) {
+        if self.curves.len() == count {
+            return;
+        }
+        // Allocate more splits to the longer control polygons. Equal parameter
+        // steps on each original curve avoid repeatedly bisecting a tiny tail.
+        let weights: Vec<f64> = self
+            .curves
+            .iter()
+            .map(|c| c.p0.distance(c.p1) + c.p1.distance(c.p2) + c.p2.distance(c.p3))
+            .collect();
+        let mut parts = vec![1; weights.len()];
+        for _ in self.curves.len()..count {
+            let mut longest = 0;
+            for i in 1..weights.len() {
+                if weights[i] * parts[longest] as f64 > weights[longest] * parts[i] as f64 {
+                    longest = i;
+                }
+            }
+            parts[longest] += 1;
+        }
+        let mut out = Vec::with_capacity(count);
+        for (&curve, n) in self.curves.iter().zip(parts) {
+            let mut tail = curve;
+            for remaining in (2..=n).rev() {
+                // De Casteljau subdivision at the next parameter boundary.
+                let t = 1.0 / f64::from(remaining);
+                let a = tail.p0.lerp(tail.p1, t);
+                let b = tail.p1.lerp(tail.p2, t);
+                let c = tail.p2.lerp(tail.p3, t);
+                let d = a.lerp(b, t);
+                let e = b.lerp(c, t);
+                let mid = d.lerp(e, t);
+                out.push(CubicBez::new(tail.p0, a, d, mid));
+                tail = CubicBez::new(mid, e, c, tail.p3);
+            }
+            out.push(tail);
+        }
+        self.curves = out;
+    }
+}
+
+// Minimum-cost assignment (Hungarian algorithm). Each row is a source contour.
+// Column zero seeds the augmenting path and never represents real artwork.
+fn assignment(cost: &[Vec<f64>]) -> Vec<usize> {
+    let n = cost.len();
+    let mut row = vec![0; n + 1];
+    let mut prev = vec![0; n + 1];
+    let mut u = vec![0.; n + 1];
+    let mut v = vec![0.; n + 1];
+    for i in 1..=n {
+        row[0] = i;
+        let mut j = 0;
+        let mut seen = vec![false; n + 1];
+        let mut slack = vec![f64::INFINITY; n + 1];
+        loop {
+            seen[j] = true;
+            let r = row[j];
+            let mut next = 0;
+            for k in 1..=n {
+                if seen[k] {
+                    continue;
+                }
+                let reduced = cost[r - 1][k - 1] - u[r] - v[k];
+                if reduced < slack[k] {
+                    slack[k] = reduced;
+                    prev[k] = j;
+                }
+                if slack[k] < slack[next] {
+                    next = k;
+                }
+            }
+            let delta = slack[next];
+            for k in 0..=n {
+                if seen[k] {
+                    u[row[k]] += delta;
+                    v[k] -= delta;
+                } else {
+                    slack[k] -= delta;
+                }
+            }
+            j = next;
+            if row[j] == 0 {
+                break;
+            }
+        }
+        while j != 0 {
+            row[j] = row[prev[j]];
+            j = prev[j];
+        }
+    }
+    let mut order = vec![0; n];
+    for j in 1..=n {
+        order[row[j] - 1] = j - 1;
+    }
+    order
+}
+
+fn near(a: f64, b: f64) -> bool {
+    a.is_finite() && b.is_finite() && (a - b).abs() <= 0.001 * a.max(b)
+}
+
+fn pair(a: &[Contour], b: &[Contour], warnings: &mut Vec<String>) -> Result<Vec<usize>, Error> {
+    if a.len() != b.len() {
+        return Err(Error::unsupported(
+            "SUBPATH_COUNT_MISMATCH",
+            "Match the number of subpaths first.",
+        )
+        .counts(a.len(), b.len()));
+    }
+    if a.iter().filter(|p| p.closed).count() != b.iter().filter(|p| p.closed).count() {
+        return Err(Error::unsupported(
+            "CLOSURE_MISMATCH",
+            "Match open paths with open paths and closed paths with closed paths using Z.",
+        ));
+    }
+    let targets: Vec<_> = b.iter().map(Contour::bounds).collect();
+    let costs: Vec<Vec<f64>> = a
+        .iter()
+        .map(|p| {
+            let r = p.bounds();
+            targets
+                .iter()
+                .zip(b)
+                .map(|(s, q)| {
+                    if p.closed != q.closed {
+                        return f64::INFINITY;
+                    }
+                    r.center().distance_squared(s.center())
+                        + (r.width() - s.width()).powi(2)
+                        + (r.height() - s.height()).powi(2)
+                })
+                .collect()
+        })
+        .collect();
+    let order = assignment(&costs);
+    if costs.iter().zip(&order).any(|(row, &j)| {
+        row.iter()
+            .enumerate()
+            .any(|(k, &c)| k != j && near(c, row[j]))
+    }) {
+        warnings.push("Several subpaths have similar positions and sizes. Inspect the midpoint to confirm correspondence.".into());
+    }
+    Ok(order)
+}
+
+struct Fit {
+    shift: usize,
+    cost: f64,
+    ambiguous: bool,
+}
+
+fn best_shift(a: &Contour, b: &Contour) -> Fit {
+    let n = a.curves.len();
+    let mut best = Fit {
+        shift: 0,
+        cost: f64::INFINITY,
+        ambiguous: false,
+    };
+    let mut runner_up = f64::INFINITY;
+    for shift in 0..if a.closed { n } else { 1 } {
+        let mut cost = 0.;
+        for (i, p) in a.curves.iter().enumerate() {
+            let q = b.curves[(i + shift) % n];
+            cost += p.p0.distance_squared(q.p0)
+                + p.p1.distance_squared(q.p1)
+                + p.p2.distance_squared(q.p2)
+                + p.p3.distance_squared(q.p3);
+            if cost > runner_up {
+                break;
+            }
+        }
+        if cost < best.cost {
+            runner_up = best.cost;
+            best.cost = cost;
+            best.shift = shift;
+        } else {
+            runner_up = runner_up.min(cost);
+        }
+    }
+    best.ambiguous = near(best.cost, runner_up);
+    best
+}
+
+fn area(c: &Contour) -> f64 {
+    if !c.closed {
+        return 0.;
+    }
+    c.curves.iter().map(ParamCurveArea::signed_area).sum()
+}
+
+fn finish(contours: &[Contour]) -> Result<Geometry, Error> {
+    let mut out = Vec::new();
+    for c in contours {
+        c.write(&mut out);
+    }
+    if out.len() > MAX_COMMANDS {
+        return Err(Error::unsupported(
+            "TOO_MANY_COMMANDS",
+            "Simplify the outlines before adding more points.",
+        ));
+    }
+    for (i, s) in out.iter().enumerate() {
+        s.validate(i + 1)?;
+    }
+    Ok(Geometry(out))
+}
+
+impl Geometry {
+    pub(in crate::svg) fn align(
+        a: &mut Self,
+        b: &mut Self,
+        evenodd: bool,
+    ) -> Result<Vec<String>, Error> {
+        let mut left = contours(a)?;
+        let mut right = contours(b)?;
+        let mut warnings = Vec::new();
+        let order = pair(&left, &right, &mut warnings)?;
+        let mut changed = false;
+        let mut fits = Vec::new();
+        let mut vote = 0.;
+        let mut saving = 0.;
+        for (i, (p, &j)) in left.iter_mut().zip(&order).enumerate() {
+            let q = &mut right[j];
+            changed |= i != j || p.curves.len() != q.curves.len();
+            let n = p.curves.len().max(q.curves.len());
+            p.expand(n);
+            q.expand(n);
+            let forward = best_shift(p, q);
+            q.reverse();
+            let backward = best_shift(p, q);
+            q.reverse();
+            let (x, y) = (area(p), area(q));
+            let weight = x.abs().min(y.abs());
+            let reverse = if weight == 0.0 {
+                backward.cost < forward.cost
+            } else {
+                x.signum() != y.signum()
+            };
+            vote += if reverse { weight } else { -weight };
+            saving += forward.cost - backward.cost;
+            fits.push((forward, backward, reverse));
+        }
+        // Reversing just one ring under nonzero fill can turn a hole solid.
+        // Prefer the winding of the larger paired outlines, then point travel.
+        let global = vote > 0.0 || (vote == 0.0 && saving > 0.0);
+        let mut aligned = Vec::new();
+        let mut targets: Vec<_> = right.into_iter().map(Some).collect();
+        for (i, (j, (forward, backward, preferred))) in order.into_iter().zip(fits).enumerate() {
+            let mut q = targets[j].take().unwrap();
+            let reverse = if evenodd { preferred } else { global };
+            if reverse != preferred {
+                warnings.push(format!("Preserved compound winding on subpath {}. Inspect intermediate frames for twisting.",i+1));
+            }
+            let tie = near(forward.cost, backward.cost);
+            let fit = if reverse {
+                q.reverse();
+                backward
+            } else {
+                forward
+            };
+            if fit.ambiguous || (tie && fit.cost > 0.) {
+                warnings.push(format!("Subpath {} has multiple similar alignments. Check its direction and starting point.",i+1));
+            }
+            changed |= reverse || fit.shift != 0;
+            q.curves.rotate_left(fit.shift);
+            aligned.push(q);
+        }
+        if changed || a.check(b).is_err() {
+            let pair = (finish(&left)?, finish(&aligned)?);
+            (*a, *b) = pair;
+        }
+        Ok(warnings)
+    }
+
+    pub(in crate::svg) fn edit(
+        &mut self,
+        subpath: usize,
+        reverse: bool,
+        shift: usize,
+    ) -> Result<(), Error> {
+        let mut paths = contours(self)?;
+        let count = paths.len();
+        let path = subpath
+            .checked_sub(1)
+            .and_then(|i| paths.get_mut(i))
+            .ok_or_else(|| {
+                Error::invalid(
+                    "INVALID_SUBPATH",
+                    format!("Choose a subpath from 1 to {count}."),
+                )
+            })?;
+        if shift != 0 && !path.closed {
+            return Err(Error::unsupported(
+                "OPEN_SUBPATH",
+                "Only closed subpaths can shift their start point. Use reverse for an open path.",
+            ));
+        }
+        let offset = shift % path.curves.len();
+        if reverse {
+            path.reverse();
+        }
+        path.curves.rotate_left(offset);
+        if reverse || offset != 0 {
+            // Leave all other subpaths untouched, including their implicit Z edges.
+            let mut moves = self
+                .0
+                .iter()
+                .enumerate()
+                .filter_map(|(i, s)| matches!(s, Segment::Move(_)).then_some(i));
+            let start = moves.nth(subpath - 1).unwrap();
+            let end = moves.next().unwrap_or(self.0.len());
+            let replacement = finish(std::slice::from_ref(path))?;
+            if self.0.len() - (end - start) + replacement.0.len() > MAX_COMMANDS {
+                return Err(Error::unsupported(
+                    "TOO_MANY_COMMANDS",
+                    "Simplify the outline before editing.",
+                ));
+            }
+            self.0.splice(start..end, replacement.0);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kurbo::ParamCurve;
+
+    fn path(d: &str) -> Geometry {
+        Geometry::parse_normalized(d, &mut 0, svgtypes::Transform::default(), true).unwrap()
+    }
+
+    #[test]
+    fn subdivision_keeps_the_entire_original_curve() {
+        let mut a = path("M0 0 C0 12 12 12 12 0");
+        let mut b = path("M0 0 L4 3 L8 3 L12 0");
+        let original = contours(&a).unwrap()[0].curves[0];
+        Geometry::align(&mut a, &mut b, false).unwrap();
+        a.check(&b).unwrap();
+        for (i, c) in contours(&a).unwrap()[0].curves.iter().enumerate() {
+            for t in [0., 0.3, 0.7, 1.] {
+                assert!(original.eval((i as f64 + t) / 3.).distance(c.eval(t)) < 1e-12);
+            }
+        }
+    }
+
+    #[test]
+    fn subpaths_follow_nearest_outline_with_matching_closure() {
+        let mut a = path("M0 0 H6 M20 0 H26 V6 H20 Z M8 0 H14");
+        let mut b = path("M14 0 H8 M6 0 H0 M26 6 V0 H20 V6 Z");
+        Geometry::align(&mut a, &mut b, true).unwrap();
+        assert_eq!(a.sample(&a, 0.), b.sample(&b, 0.));
+        let d = a.sample(&a, 0.);
+        Geometry::align(&mut a, &mut b, true).unwrap();
+        assert_eq!(d, a.sample(&a, 0.));
+    }
+
+    #[test]
+    fn nonzero_preserves_relative_winding_even_when_one_ring_wants_to_flip() {
+        let mut a = path("M0 0 H12 V12 H0 Z M3 3 H9 V9 H3 Z");
+        let mut b = path("M0 0 H12 V12 H0 Z M3 3 V9 H9 V3 Z");
+        let warnings = Geometry::align(&mut a, &mut b, false).unwrap();
+        assert!(!warnings.is_empty());
+        let rings = contours(&b).unwrap();
+        assert!(area(&rings[0]) * area(&rings[1]) < 0.);
+        Geometry::align(&mut a, &mut b, true).unwrap();
+        assert_eq!(a.sample(&a, 0.), b.sample(&b, 0.));
+    }
+
+    #[test]
+    fn manual_edits_preserve_unselected_contours_and_validate_bounds() {
+        let mut a = path("M1 0 H4 V3 Z M12 0 H18");
+        a.edit(2, true, 0).unwrap();
+        assert_eq!(
+            a.sample(&a, 0.),
+            "M1 0 C2 0 3 0 4 0 C4 1 4 2 4 3 Z M18 0 C16 0 14 0 12 0"
+        );
+        assert_eq!(a.edit(2, false, 1).unwrap_err().code, "OPEN_SUBPATH");
+        assert_eq!(a.edit(0, false, 1).unwrap_err().code, "INVALID_SUBPATH");
+        assert_eq!(a.edit(3, false, 1).unwrap_err().code, "INVALID_SUBPATH");
+        a.edit(1, false, 4).unwrap();
+        assert!(a.sample(&a, 0.).starts_with("M4 0 "));
+    }
+
+    #[test]
+    fn uncertain_pairings_warn_and_excessive_work_is_rejected() {
+        let mut a = path("M0 0 H6 M0 6 H6");
+        let mut b = path("M0 3 H6 M0 3 H6");
+        assert!(!Geometry::align(&mut a, &mut b, false).unwrap().is_empty());
+        let mut large = path(&format!("M0 0 {}", "h1 ".repeat(MAX_CURVES + 1)));
+        assert_eq!(large.edit(1, true, 0).unwrap_err().code, "ALIGNMENT_LIMIT");
+    }
+}

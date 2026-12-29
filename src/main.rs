@@ -1,3 +1,4 @@
+mod edits;
 mod error;
 mod project;
 mod svg;
@@ -17,7 +18,10 @@ Usage:
   glyphtween inspect INPUT.svg [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
-  glyphtween animate FROM.svg TO.svg [--duration MS] [-o OUT.svg | --project FILE]
+  glyphtween animate FROM.svg TO.svg [--auto] [--duration MS] [-o OUT.svg | --project FILE]
+  glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
+  glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
+  glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
   glyphtween export OUT.svg [--project FILE]
   glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
 
@@ -30,6 +34,8 @@ Options:
   --json              Machine-readable inspect or check result on stdout
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
+  --auto              Try to match and align input geometry before animation
+  --map ORDER         Target path order (1-based, with fix or animate --auto)
   -h, --help          Show this help
   -V, --version       Show the version
 
@@ -107,6 +113,9 @@ fn run() -> Result<(), Error> {
     if matches!(command, "inspect" | "normalize") {
         return prepare(command, args);
     }
+    if matches!(command, "fix" | "reverse" | "shift") {
+        return edits::run(command, args);
+    }
     if !matches!(command, "check" | "animate" | "export" | "frame") {
         return Err(usage("Unknown command."));
     }
@@ -118,10 +127,16 @@ fn run() -> Result<(), Error> {
     let mut at = None;
     let mut force = false;
     let mut json_flag = false;
+    let mut auto = false;
+    let mut map = None;
 
     while let Some(arg) = args.next()? {
         match arg {
             Value(file) => files.push(file.into()),
+            Long("auto") if command == "animate" && !auto => auto = true,
+            Long("map") if command == "animate" && map.is_none() => {
+                map = Some(edits::mapping(args.value()?.string()?)?)
+            }
             Long("json") if command == "check" && !json_flag => json_flag = true,
             Long("force") if command != "check" && !force => force = true,
             Long("project") if command != "check" && project.is_none() => {
@@ -172,7 +187,13 @@ fn run() -> Result<(), Error> {
             return Ok(());
         }
         ("animate", [a, b]) => {
-            let pair = project::inputs(a, b)?;
+            let pair = if auto {
+                edits::repair(a, b, map.as_deref())?
+            } else if map.is_some() {
+                return Err(usage("--map requires --auto."));
+            } else {
+                project::inputs(a, b)?
+            };
             let duration = duration.unwrap_or(NonZeroU32::new(300).unwrap());
             match out {
                 Some(file) => (file, pair.animate(duration.get())),

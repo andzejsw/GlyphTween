@@ -46,6 +46,27 @@ The optional viewBox centers the artwork and fits it uniformly. Use the same tar
 
 Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
 
+## Repair mismatched paths
+
+```sh
+glyphtween animate examples/play-unsplit.svg examples/pause.svg --auto -o repaired.svg
+glyphtween fix examples/play-unsplit.svg examples/pause.svg --output-dir fixed
+glyphtween check fixed/from.svg fixed/to.svg --json
+```
+
+`--auto` fits the target to the source viewBox, converts shapes to cubic curves, pairs outlines, splits curves to equalize their counts, and selects winding and starting points. The `fix` command saves both repaired endpoints for inspection and reuse. Warnings on stderr flag ambiguous matches. Check an intermediate frame before shipping a complex morph.
+
+Automatic splitting supports a single convex filled polygon and two separated convex polygons. The play icon above is split along the gap between the pause bars. More complex topology changes need manual edits. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
+
+Disjoint filled paths can be reordered by proximity. Strokes or overlapping artwork retain document order. To specify target order, pass a 1-based permutation such as `--map 2,1` to `fix` or `animate --auto`. This can affect paint order.
+
+```sh
+glyphtween reverse examples/play.svg --path 1 --subpath 2 -o reversed.svg
+glyphtween shift examples/pause.svg --path 1 --subpath 2 --points 2 -o shifted.svg
+```
+
+Edits address one path and one subpath, both indexed from 1. The default subpath is 1. Shifting rotates the starting vertex of a closed outline. Reversing changes direction and can change which regions are holes under the nonzero fill rule.
+
 ## Inspect a transition without a browser
 
 Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.
@@ -81,7 +102,7 @@ glyphtween check examples/play-unsplit.svg examples/pause.svg --json
 }
 ```
 
-Split the triangle into two touching pieces, one for each bar. Repeat the triangle tip to give the right piece four vertices. Compare [the original triangle](examples/play-unsplit.svg) with [the compatible version](examples/play.svg). The two look identical at the start.
+Use `fix` above, or split the triangle into two touching pieces, one for each bar. Repeat the triangle tip to give the right piece four vertices. Compare [the original triangle](examples/play-unsplit.svg) with [the compatible version](examples/play.svg). The two look identical at the start.
 
 ```sh
 glyphtween check examples/play.svg examples/pause.svg --json

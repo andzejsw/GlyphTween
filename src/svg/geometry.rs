@@ -1,5 +1,7 @@
 use super::{Error, number, valid_number};
 use svgtypes::{PathParser, PathSegment, Transform};
+mod align;
+mod split;
 
 #[cfg(test)]
 mod tests;
@@ -73,6 +75,27 @@ impl Segment {
 
 #[derive(Debug)]
 pub(super) struct Geometry(Vec<Segment>);
+
+impl Geometry {
+    pub(super) fn append(&mut self, other: Self) {
+        self.0.extend(other.0);
+    }
+
+    // The control hull is a cheap, deterministic estimate of position and size.
+    pub(super) fn bounds(&self) -> [f64; 4] {
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for segment in &self.0 {
+            for &[x, y] in segment.parts().1.as_chunks::<2>().0 {
+                min[0] = min[0].min(x);
+                min[1] = min[1].min(y);
+                max[0] = max[0].max(x);
+                max[1] = max[1].max(y);
+            }
+        }
+        [min[0], min[1], max[0], max[1]]
+    }
+}
 
 fn append_arc(
     segments: &mut Vec<Segment>,

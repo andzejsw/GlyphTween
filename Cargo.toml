@@ -7,7 +7,7 @@ description = "Check SVG path compatibility and animate vector icons from the co
 repository = "https://github.com/andzejsw/GlyphTween"
 keywords = ["svg", "animation", "morphing", "icons", "cli"]
 categories = ["command-line-utilities", "graphics"]
-include = ["src/**", "examples/**", "docs/*.svg", "tests/**", "LICENSE", "README.md", "Cargo.lock"]
+include = ["/src/**", "/examples/**", "/docs/*.svg", "/tests/**", "/LICENSE", "/README.md", "/Cargo.lock"]
 
 [dependencies]
 lexopt = "0.3"

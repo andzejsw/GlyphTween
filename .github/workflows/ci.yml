@@ -59,7 +59,7 @@ jobs:
           cmp animation.svg exported.svg
           mkdir dist
           cp "$bin" LICENSE README.md dist/
-          cp -r examples dist/
+          cp -r examples docs dist/
           cd dist
           if [[ "$RUNNER_OS" == macOS ]]; then
             shasum -a 256 "$name" > SHA256SUMS

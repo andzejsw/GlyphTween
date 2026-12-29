@@ -9,6 +9,10 @@ The CLI, Rust library and optional MCP server share one JSON request format. Sup
 - Run `glyphtween batch requests.json --jobs 4` for a JSON array of 1–256 independent requests. Choose 1–16 workers. The default is 1. The `results` array preserves request order. Inspect each item's `ok` when a batch exits with status 3. Input is limited to 16 MiB and the combined batch response to 64 MiB.
 - In Rust, pass a `serde_json::Value` to `glyphtween::execute`. It returns `Result<Value, glyphtween::Error>`. Use `glyphtween::error_report(&error)` to serialize a failure.
 
+The CLI version, response version and project version are independent. In GlyphTween 1.0, responses use `"version": 1`. The library's `schema()` and the CLI's `schema --json` return the same JSON Schema (draft 2020-12) for request fields. The engine validates embedded SVG and project contents during execution. Unknown request fields are errors. Accept additional response fields and use `code` for branching because the human-readable `hint` may change.
+
+Use the [timeline guide](timeline.md) for version 2 projects. The original two-file CLI workflow still saves version 1 for a simple linear pair. Both versions can be exported directly. Use `migrate` to turn a version 1 project into an editable timeline. The JSON `animate` operation always returns version 2.
+
 Try this request with [the input file](inspect.json).
 
 ```json
@@ -51,6 +55,26 @@ For a short script, `auto` combines preparation and alignment with animation.
 | `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
 | `import` | ShapeShifter v1 object in `source` | v2 `project`, `warnings` |
+
+Use `format: "vector"` with `at` for static Android output. Use `frames` with `sheet`, `svg-frames` or `png-frames`. Only `sheet` accepts `columns` on export, and only `png-frames` accepts `size`. JSON frame exports allow up to 32 MiB of combined frame data including base64 expansion. For larger sequences, use the CLI's file exporter.
+
+## Use the Rust library
+
+Add a path dependency pointing to your local GlyphTween checkout and a dependency on `serde_json` version 1. This example returns the same serialized success or error object as `glyphtween run`.
+
+```rust
+use serde_json::json;
+
+fn main() {
+    let request = json!({
+        "command": "inspect",
+        "svg": "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='8'/></svg>"
+    });
+    let result = glyphtween::execute(request)
+        .unwrap_or_else(|error| glyphtween::error_report(&error));
+    println!("{result}");
+}
+```
 
 ## Optional MCP server
 

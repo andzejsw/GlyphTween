@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: [ubuntu-24.04, windows-2025, macos-latest]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -35,6 +35,10 @@ jobs:
 
       - name: Test
         run: cargo test --locked --all-features
+
+      - name: Verify the source package
+        if: runner.os == 'Linux'
+        run: cargo package --locked
 
       - name: Compile and link Android drawable examples
         if: runner.os == 'Linux'
@@ -78,6 +82,21 @@ jobs:
             sha256sum "$name" > SHA256SUMS
           fi
           tar -czf "../glyphtween-$host.tar.gz" .
+          cd ..
+          mkdir unpacked
+          tar -xzf "glyphtween-$host.tar.gz" -C unpacked
+          cd unpacked
+          if [[ "$RUNNER_OS" == macOS ]]; then
+            shasum -a 256 -c SHA256SUMS
+          else
+            sha256sum -c SHA256SUMS
+          fi
+          "./$name" --version
+          "./$name" run docs/inspect.json
+          "./$name" import docs/orbit.shapeshifter -o orbit.json --json
+          "./$name" validate orbit.json --frames 9 --strict --json
+          "./$name" preview orbit.json --frames 9 --columns 3 -o preview.png
+          test -s preview.png
           echo "host=$host" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

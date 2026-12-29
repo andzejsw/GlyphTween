@@ -50,6 +50,20 @@ fn animation(a: &str, b: &str) -> TempDir {
     dir
 }
 
+#[test]
+fn custom_project_extension_and_utf8_bom_work_across_commands() {
+    let dir = animation("M2 2H10V10H2Z", "M4 4H12V12H4Z");
+    let json = fs::read_to_string(dir.path().join(PROJECT)).unwrap();
+    let file = "icon.project";
+    fs::write(dir.path().join(file), format!("\u{feff}  \n{json}")).unwrap();
+    assert_eq!(validate(&dir, file, "3")["valid"], true);
+    run(&dir, &["export", "copy.svg", "--project", file], 0);
+    assert_eq!(
+        fs::read(dir.path().join("copy.svg")).unwrap(),
+        fs::read(dir.path().join("out.svg")).unwrap()
+    );
+}
+
 fn preview(dir: &TempDir, input: &str) -> Pixmap {
     let args = [
         "preview",

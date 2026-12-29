@@ -1,0 +1,60 @@
+# GlyphTween 1.0 verification
+
+## Install or check a build
+
+From a source checkout, `cargo install --path . --locked` builds the default CLI. Add `--features mcp` if you need the stdio server. Neither build needs a browser. The tool works offline once installed.
+
+The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) packages the default CLI for Windows x64, Linux x64 and macOS arm64. Choose the artifact matching your system from a successful run. Unpack the download and its `.tar.gz` archive. From the directory containing `SHA256SUMS`, check the executable before use.
+
+| Platform | Checksum command | Test command |
+|---|---|---|
+| Linux | `sha256sum -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
+| macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
+| Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe run docs/inspect.json` |
+
+Expect one path and `"ok":true`. Each platform job checks the executable is smaller than 2,000,000 bytes, extracts the archive into an empty directory, verifies its checksum and uses the packaged binary to import, validate and preview [Orbit](orbit.shapeshifter). The checksum detects corruption. Use a trusted build when installing.
+
+## Reproduce the agent workflow
+
+From a checkout with the CLI installed, choose unused output paths and run the following commands.
+
+```sh
+glyphtween check examples/play-unsplit.svg examples/pause.svg --json
+glyphtween fix examples/play-unsplit.svg examples/pause.svg --output-dir fixed
+glyphtween check fixed/from.svg fixed/to.svg --json
+glyphtween animate fixed/from.svg fixed/to.svg --project repaired.json
+glyphtween validate repaired.json --frames 13 --strict --json
+glyphtween preview repaired.json --frames 13 --columns 5 -o preview.png
+glyphtween export repaired.svg --project repaired.json
+```
+
+The first command deliberately exits 3 with `SUBPATH_COUNT_MISMATCH`. The repaired pair passes and produces a 300 ms transition. For an entirely in-memory workflow see [the JSON guide](agents.md).
+
+Run `cargo test --locked --test release -- --nocapture` to repeat two more repairs in clean directories. The tests compare the repaired endpoints, project, animated SVG and contact sheet byte for byte within the same build. Both projects and their SVGs passed validation at 13 sample times. The initial, middle and final preview tiles differ. These were the Windows x64 measurements with 64 px tiles in five columns.
+
+| Original fixture | Project bytes | SVG bytes | PNG bytes |
+|---|---:|---:|---:|
+| Record → stop, different canvases and primitives | 1,375 | 1,980 | 14,314 |
+| Lock → unlock, arcs, stroke and group transforms | 2,247 | 2,908 | 30,751 |
+
+Changing the target paint in the first pair produced exit 3 and left the destination untouched. Use keyframe `pose` colors to animate paint.
+
+## Independent icon samples
+
+We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feather/tree/v4.29.2/icons) through the JSON API. Each request used `animate` with `auto: true`, followed on success by `validate` on the exported SVG at 13 times. No external icons are needed by the test suite.
+
+| Icon filenames without extensions | Result |
+|---|---|
+| chevron-up → chevron-down | Passed |
+| arrow-left → arrow-right, plus → x, lock → unlock | Passed. Check stroke correspondence because document order was retained. |
+| square → circle | Passed. Several start points had similar alignment scores. |
+| sun → moon | `PATH_COUNT_MISMATCH`. Separate the rays onto their own tracks. |
+| volume-1 → volume-2 | `SUBPATH_COUNT_MISMATCH`. Animate the additional wave on a separate track. |
+
+## Limits to plan for
+
+- Sampling can miss brief defects. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
+- Raster operations accept at most 64 nested SVG groups after transforms and clipping. One track can add several groups. Flatten parent transforms if you receive `RENDER_DEPTH`.
+- Import covers a [subset of ShapeShifter v1](import.md). Two of five upstream samples raised review findings.
+- The Android SDK check compiles and links XML resources with AAPT2. Playback on a device requires separate testing.
+- See the [SVG input and export restrictions](../README.md) for path, style and target requirements.

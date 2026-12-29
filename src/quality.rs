@@ -15,13 +15,15 @@ pub enum Source {
 
 impl Source {
     pub fn load(path: &Path) -> Result<Self, Error> {
-        if path
-            .extension()
-            .is_some_and(|s| s.eq_ignore_ascii_case("json"))
+        let contents = project::asset(path)?;
+        if contents.trim_start().starts_with('{')
+            || path
+                .extension()
+                .is_some_and(|s| s.eq_ignore_ascii_case("json"))
         {
-            Ok(Self::Project(project::load(path)?))
+            Ok(Self::Project(project::decode(&contents)?))
         } else {
-            Ok(Self::Svg(project::asset(path)?))
+            Ok(Self::Svg(contents))
         }
     }
 
@@ -33,7 +35,38 @@ impl Source {
     }
 }
 
+// Both sampled SMIL and compiled projects can create deep group trees.
+// One layer can add several groups for transforms, opacity and clipping.
+fn check_render_depth(svg: &str) -> Result<(), Error> {
+    const MAX_GROUPS: usize = 64;
+    // Each group needs an opening tag. Skip a second parse for small icons.
+    if svg.matches('<').nth(MAX_GROUPS).is_none() {
+        return Ok(());
+    }
+    // Use our iterative roxmltree 0.21 parser here. usvg's bundled 0.20
+    // descends recursively while parsing, before any render limits apply.
+    let doc = roxmltree::Document::parse(svg)
+        .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
+    if doc.descendants().any(|node| {
+        node.has_tag_name("g")
+            && node
+                .ancestors()
+                .filter(|p| p.has_tag_name("g"))
+                .nth(MAX_GROUPS)
+                .is_some()
+    }) {
+        return Err(Error::unsupported(
+            "RENDER_DEPTH",
+            format!(
+                "Flatten nested groups or parent tracks to at most {MAX_GROUPS} SVG group levels before rendering."
+            ),
+        ));
+    }
+    Ok(())
+}
+
 pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
+    check_render_depth(svg)?;
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),

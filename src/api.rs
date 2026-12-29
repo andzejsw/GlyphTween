@@ -31,6 +31,15 @@ const COMMANDS: &[Command] = &[
     Command("import", "source", ""),
 ];
 
+// None of these options applies to the default SVG export. An option
+// therefore requires an explicit format, in both discovery and execution.
+const EXPORT_OPTIONS: &[(&str, &[&str])] = &[
+    ("at", &["vector"]),
+    ("size", &["png-frames"]),
+    ("columns", &["sheet"]),
+    ("frames", &["sheet", "svg-frames", "png-frames"]),
+];
+
 fn issue(msg: impl Into<String>) -> Error {
     Error::invalid("INVALID_REQUEST", msg)
 }
@@ -40,13 +49,16 @@ fn shape(name: &str) -> Value {
         "project" | "source" => json!({"type":"object"}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
         "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
-        "map" => json!({"type":"array","items":{"type":"integer","minimum":1}}),
+        "map" => json!({"type":"array","minItems":1,"uniqueItems":true,
+            "items":{"type":"integer","minimum":1}}),
         "keyframes" => {
             json!({"type":"array","items":{"type":"string"},"minItems":2,"maxItems":256})
         }
         "at" => json!({"type":"number","minimum":0,"maximum":1}),
-        "duration_ms" | "path" | "subpath" => json!({"type":"integer","minimum":1}),
-        "points" | "delay_ms" => json!({"type":"integer","minimum":0}),
+        "duration_ms" => json!({"type":"integer","minimum":1,"maximum":u32::MAX}),
+        "delay_ms" => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
+        "path" | "subpath" => json!({"type":"integer","minimum":1}),
+        "points" => json!({"type":"integer","minimum":0}),
         "frames" => json!({"type":"integer","minimum":2,"maximum":120}),
         "size" => json!({"type":"integer","minimum":16,"maximum":1024}),
         "columns" => json!({"type":"integer","minimum":1,"maximum":120}),
@@ -77,6 +89,16 @@ pub fn schema() -> Value {
         if name == "animate" {
             variant["oneOf"] = json!([{"required":["from","to"],"not":{"required":["keyframes"]}},
                 {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]);
+            variant["if"] = json!({"required":["auto"],"properties":{"auto":{"const":true}}});
+            variant["then"] = json!({"properties":{"keyframes":{"maxItems":2}}});
+            variant["else"] = json!({"not":{"required":["map"]}});
+        }
+        if name == "export" {
+            for &(option, formats) in EXPORT_OPTIONS {
+                variant["dependentSchemas"][option] = json!({
+                    "required":["format"],"properties":{"format":{"enum":formats}}
+                });
+            }
         }
         variants.push(variant);
     }
@@ -186,10 +208,9 @@ impl Request {
             .map(|_| self.text("format"))
             .transpose()?
             .unwrap_or("svg");
-        if (self.has("at") && format != "vector")
-            || (self.has("size") && format != "png-frames")
-            || (self.has("columns") && format != "sheet")
-            || (self.has("frames") && !matches!(format, "svg-frames" | "png-frames" | "sheet"))
+        if EXPORT_OPTIONS
+            .iter()
+            .any(|(option, allowed)| self.has(option) && !allowed.contains(&format))
         {
             return Err(issue("An export option does not apply to this format."));
         }
@@ -305,4 +326,83 @@ pub fn execute(request: Value) -> Result<Value, Error> {
     result["version"] = json!(1);
     result["ok"] = json!(true);
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ICON: &str = "<svg viewBox='0 0 8 8'><path fill='#123456' d='M1 1L7 4L1 7Z'/></svg>";
+
+    fn variant(name: &str) -> Value {
+        schema()["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["properties"]["command"]["const"] == name)
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn auto_repair_requires_two_icons_and_enables_mapping() {
+        let spec = variant("animate");
+        assert_eq!(spec["if"]["required"], json!(["auto"]));
+        assert_eq!(spec["if"]["properties"]["auto"]["const"], true);
+        assert_eq!(spec["then"]["properties"]["keyframes"]["maxItems"], 2);
+        assert_eq!(spec["else"]["not"]["required"], json!(["map"]));
+        assert_eq!(spec["properties"]["map"]["uniqueItems"], true);
+        assert_eq!(spec["properties"]["map"]["minItems"], 1);
+
+        let mut req = json!({"command":"animate","keyframes":[ICON,ICON],"map":[1]});
+        assert!(execute(req.clone()).is_err());
+        req["auto"] = json!(false);
+        assert!(execute(req.clone()).is_err());
+        req["auto"] = json!(true);
+        execute(req.clone()).unwrap();
+        req["keyframes"] = json!([ICON, ICON, ICON]);
+        assert!(execute(req).is_err());
+    }
+
+    #[test]
+    fn millisecond_limits_follow_the_timeline_integer_type() {
+        let spec = variant("animate");
+        for (field, min) in [("duration_ms", 1), ("delay_ms", 0)] {
+            assert_eq!(spec["properties"][field]["minimum"], min);
+            assert_eq!(spec["properties"][field]["maximum"], u32::MAX);
+            let mut req = json!({"command":"animate","from":ICON,"to":ICON});
+            req[field] = json!(u32::MAX);
+            execute(req.clone()).unwrap();
+            req[field] = json!(u64::from(u32::MAX) + 1);
+            assert_eq!(execute(req).unwrap_err().code, "INVALID_REQUEST");
+        }
+    }
+
+    #[test]
+    fn export_options_require_the_advertised_format() {
+        let spec = variant("export");
+        let project = json!({"version":1,"duration_ms":100,"from":ICON,"to":ICON});
+        for (key, value, formats) in [
+            ("at", 1, json!(["vector"])),
+            ("size", 16, json!(["png-frames"])),
+            ("columns", 1, json!(["sheet"])),
+            ("frames", 2, json!(["sheet", "svg-frames", "png-frames"])),
+        ] {
+            let rule = &spec["dependentSchemas"][key];
+            assert_eq!(rule["required"], json!(["format"]));
+            assert_eq!(rule["properties"]["format"]["enum"], formats);
+            let mut req = json!({"command":"export","project":project});
+            req[key] = json!(value);
+            assert_eq!(execute(req.clone()).unwrap_err().code, "INVALID_REQUEST");
+            for format in spec["properties"]["format"]["enum"].as_array().unwrap() {
+                req["format"] = format.clone();
+                let expected = formats.as_array().unwrap().contains(format);
+                assert_eq!(
+                    execute(req.clone()).is_ok(),
+                    expected,
+                    "{format} with {key}"
+                );
+            }
+        }
+    }
 }

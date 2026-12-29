@@ -7,7 +7,7 @@ use lexopt::prelude::*;
 use serde_json::json;
 
 pub(crate) const HELP: &str = "\
-GlyphTween — Animate compatible SVG icons offline
+GlyphTween — Prepare, animate and validate SVG icons offline
 
 Usage:
   glyphtween run [REQUEST.json|-]
@@ -29,7 +29,7 @@ Usage:
   glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
 
 Options:
-  -o, --output FILE   Write an SVG directly
+  -o, --output FILE   Write the command's output to a file
   --delay MS          Delay before the first interval
   --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(...)
   --loop              Repeat the animation
@@ -42,7 +42,7 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Machine-readable inspection, check or validation result
+  --json              Machine-readable inspect, check, import or validate result
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
   --auto              Try to match and align input geometry before animation

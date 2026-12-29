@@ -38,6 +38,9 @@ fn read(path: &Path, limit: u64) -> Result<String, Error> {
             format!("{} exceeds the {limit}-byte limit.", path.display()),
         ));
     }
+    if bytes.starts_with(b"\xef\xbb\xbf") {
+        bytes.drain(..3);
+    }
     String::from_utf8(bytes)
         .map_err(|_| Error::invalid("INVALID_UTF8", format!("{} must be UTF-8.", path.display())))
 }

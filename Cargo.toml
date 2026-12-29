@@ -1,9 +1,9 @@
 [package]
 name = "glyphtween"
-version = "0.9.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
-description = "Check SVG path compatibility and animate vector icons from the command line"
+description = "Prepare, animate and validate SVG icons offline with a Rust CLI and JSON API"
 repository = "https://github.com/andzejsw/GlyphTween"
 keywords = ["svg", "animation", "morphing", "icons", "cli"]
 categories = ["command-line-utilities", "graphics"]

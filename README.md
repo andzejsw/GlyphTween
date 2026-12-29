@@ -3,7 +3,7 @@
 [![Build and test](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml/badge.svg)](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
 
-Turn two compatible SVG icons into one animated SVG. GlyphTween runs offline as a single Rust executable. Use it from a terminal, a coding agent, or a build script.
+Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -12,6 +12,8 @@ glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animat
 ```
 
 The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
+
+[Agent API](docs/agents.md) · [Timelines](docs/timeline.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
 
 ## Try it locally
 
@@ -191,11 +193,11 @@ Use the exit status to decide what to do next. Branch on `code` for specific rep
 | 3 | Unsupported feature, incompatible paths or strict validation findings | Review the flagged frames or adjust the input and recheck. |
 | 4 | File error or existing destination | Check the path, permissions and overwrite policy. |
 
-With `check --json`, stdout carries one JSON object. Other commands write files and report status on stderr.
+`check`, `inspect`, `import` and `validate` support `--json`. These commands in JSON mode and the `run`, `batch` and `schema` commands write one JSON object to stdout. File-producing commands send human-readable status to stderr.
 
 ## Which SVGs work?
 
-GlyphTween pairs paths in document order and normalizes relative coordinates, repeated arguments and shorthand commands before comparing them. It never guesses which point should become another. Even compatible shapes can twist if their start points or winding directions differ. Inspect the midpoint to catch this.
+Strict mode pairs paths in document order and normalizes relative coordinates, repeated arguments and shorthand commands before comparing them. It preserves point order. Even compatible shapes can twist if their start points or winding directions differ. Inspect the midpoint to catch this.
 
 | Feature | Strict check and animation inputs |
 |---|---|
@@ -203,14 +205,14 @@ GlyphTween pairs paths in document order and normalizes relative coordinates, re
 | Path data | Absolute or relative `M L H V Q T C S Z`. After normalization each pair must have the same sequence of `M L Q C Z` commands. |
 | Appearance | Matching fill, stroke, stroke width, line caps and joins, fill rule and path, fill or stroke opacity. Supports named, RGB and hex colors, `none` and `currentColor`. Root presentation attributes are inherited. |
 | Prepare first | Use `normalize` to flatten transforms, groups, primitives, arcs and inline styles. Scripts, external references and embedded animations are rejected. |
-| Limits | UTF-8, 1 MiB per SVG, 16 MiB per project, 1,024 paths and 16,384 normalized commands per icon. |
+| Limits | UTF-8, 1 MiB per standalone source icon file, 16 MiB per project or CLI JSON request, 1,024 paths and 16,384 normalized commands per icon. |
 
 ## Development
 
 ```sh
 cargo fmt --all -- --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
 cargo build --release --locked
 ```
 

@@ -51,4 +51,6 @@ Add a `pose` object to each keyframe to animate the layer independently of its p
 
 Set `parent` to another track's id for nested motion. The renderer draws each parent before its children, preserving sibling order. A track's optional `clip_svg` is a static path mask with the same viewBox. It moves with the layer and clips descendants. See the [sunrise project](layers.json).
 
+For an animated clip, set `"mask": true` on a separate track. Its keyframed paths clip its descendants. Place visible artwork on child tracks, and keep at least one drawing track in the project.
+
 Trimming uses dash lengths. A zero-length dash with rounded caps can appear as a dot in an SVG viewer. Start the layer at zero opacity to hide it, as in the [checkmark](checkmark.json).

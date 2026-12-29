@@ -40,4 +40,4 @@ We imported five [upstream ShapeShifter demos](https://github.com/alexjlockwood/
 | heartbreak | 10 | Initial alpha change approximated at 500 ms. Empty frame at 37.5% |
 | searchtoclose | 5 | Sampled easing. Possible viewport clipping at 50% |
 
-For flagged frames, inspect the preview or export a single sample with `glyphtween frame --project orbit.json --at 0.5 -o sample.svg`. The [regression tests](../tests/import.rs) also check the original Orbit example's position, color and opacity, mask scope and error handling.
+For flagged frames, inspect the preview or export a single sample with `glyphtween frame --project orbit.json --at 0.5 -o sample.svg`. The [regression tests](https://github.com/andzejsw/GlyphTween/blob/main/tests/import.rs) also check the original Orbit example's position, color and opacity, mask scope and error handling.

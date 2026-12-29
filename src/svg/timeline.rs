@@ -152,6 +152,11 @@ impl Spec {
         if reached != tracks.len() {
             return Err(invalid("Remove cycles from the parent relationships."));
         }
+        if tracks.iter().all(|track| track.mask) {
+            return Err(invalid(
+                "Add a drawing track. Masks only clip their descendants.",
+            ));
+        }
         Ok(Timeline {
             roots,
             tracks,

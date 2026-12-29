@@ -102,6 +102,29 @@ glyphtween export menu-to-close.svg
 - The default project is `animation.glyphtween.json` in the working directory. Use `--project FILE` with `animate`, `frame` and `export` to isolate concurrent jobs.
 - Direct export with `animate -o FILE` skips the project. Existing files are protected unless you pass `--force`.
 
+## Export for an app or game
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg --project icon.json
+glyphtween export sprites.svg --project icon.json --format sheet --frames 12 --columns 4
+glyphtween export frames --project icon.json --format png-frames --size 96
+glyphtween export play_pause.xml --project icon.json --format avd
+```
+
+| Format | Destination |
+|---|---|
+| `svg` | One standalone animated SVG. This is the default. |
+| `sheet` | One SVG grid of static frames in playback order. Each tile keeps its own viewport and clipping paths. |
+| `svg-frames` or `png-frames` | A directory with `frame-000`, `frame-001`, etc. PNG tiles are square with a transparent background. |
+| `vector` | Android VectorDrawable XML. Use `--at 0.5` for the midpoint or omit it for the initial frame. |
+| `avd` | Android AnimatedVectorDrawable XML with the vector and animators in one drawable resource. |
+
+Frame sequences and sheets include both endpoints. Choose 2–120 samples with `--frames` (default 12). PNG size is 16–1,024 pixels. The exporter checks destinations before writing the sequence. Use `--force` to replace existing frame files.
+
+For Android, place the generated XML in `res/drawable`. Use explicit colors and keyframes at whole milliseconds. Clips, group opacity, stroke trimming, and looping sequences of multiple intervals need different artwork or another export format. The exporter reports a diagnostic when it cannot reproduce an effect.
+
+The Linux CI job compiles and links sample drawable resources with AAPT2. To run that check locally, set `AAPT2` and `ANDROID_JAR` to the corresponding Android SDK files and run `cargo test --locked --test android -- --ignored`.
+
 ## Check motion and generate previews
 
 ```sh

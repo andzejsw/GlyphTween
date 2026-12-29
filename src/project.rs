@@ -172,12 +172,20 @@ pub fn write(path: &Path, contents: &str, force: bool) -> Result<(), Error> {
 }
 
 pub fn write_bytes(path: &Path, contents: &[u8], force: bool) -> Result<(), Error> {
+    persist(stage(path, contents)?, path, force)
+}
+
+pub fn stage(path: &Path, contents: &[u8]) -> Result<NamedTempFile, Error> {
     let dir = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let mut temp = NamedTempFile::new_in(dir).map_err(|e| Error::file(path, e))?;
     temp.write_all(contents).map_err(|e| Error::file(path, e))?;
+    Ok(temp)
+}
+
+pub fn persist(temp: NamedTempFile, path: &Path, force: bool) -> Result<(), Error> {
     let result = if force {
         temp.persist(path)
     } else {

@@ -1,9 +1,12 @@
 mod analysis;
+mod android;
 mod edits;
 mod error;
+mod exports;
 mod project;
 mod quality;
 mod sampling;
+mod sprites;
 mod svg;
 mod timing;
 
@@ -27,7 +30,7 @@ Usage:
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
-  glyphtween export OUT.svg [--project FILE]
+  glyphtween export OUT [--project FILE] [--format FORMAT]
   glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
   glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends]
   glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
@@ -38,6 +41,10 @@ Options:
   --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(...)
   --loop              Repeat the animation
   --reverse           Play keyframes and easing curves backwards
+  --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector or avd
+  --frames N          2–120 samples, including both endpoints (default 12)
+  --columns N         Columns in a preview or sprite sheet (default 4)
+  --size PX           Square PNG dimensions per frame (default 128)
   --duration MS       Positive integer milliseconds (default 300)
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
@@ -121,6 +128,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if command == "export" {
+        return exports::run(args);
+    }
     if matches!(command, "validate" | "preview") {
         return quality::run(command, args);
     }
@@ -130,10 +140,7 @@ fn run() -> Result<(), Error> {
     if matches!(command, "fix" | "reverse" | "shift") {
         return edits::run(command, args);
     }
-    if !matches!(
-        command,
-        "check" | "animate" | "export" | "frame" | "migrate"
-    ) {
+    if !matches!(command, "check" | "animate" | "frame" | "migrate") {
         return Err(usage("Unknown command."));
     }
 
@@ -265,7 +272,6 @@ fn run() -> Result<(), Error> {
             out.ok_or_else(|| usage("Missing --output."))?,
             project::load(file)?.migrate()?,
         ),
-        ("export", [file]) => (file.clone(), project::load(&project)?.animate()),
         ("frame", []) => {
             let file = out.ok_or_else(|| usage("Missing --output."))?;
             let t = at.ok_or_else(|| usage("Missing --at."))?;

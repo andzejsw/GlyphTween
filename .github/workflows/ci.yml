@@ -36,6 +36,17 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      - name: Compile and link Android drawable examples
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export AAPT2="$(find "$ANDROID_HOME/build-tools" -type f -name aapt2 | sort -V | tail -1)"
+          export ANDROID_JAR="$(find "$ANDROID_HOME/platforms" -type f -name android.jar | sort -V | tail -1)"
+          test -x "$AAPT2"
+          test -f "$ANDROID_JAR"
+          cargo test --locked --test android -- --ignored
+
       - name: Build release
         run: cargo build --release --locked
 

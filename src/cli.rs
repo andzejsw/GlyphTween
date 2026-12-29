@@ -1,0 +1,324 @@
+use crate::{Error, automation, edits, exports, project, quality, svg};
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use lexopt::prelude::*;
+use serde_json::json;
+
+pub(crate) const HELP: &str = "\
+GlyphTween — Animate compatible SVG icons offline
+
+Usage:
+  glyphtween run [REQUEST.json|-]
+  glyphtween batch [REQUESTS.json|-] [--jobs N]
+  glyphtween schema [--json]
+  glyphtween mcp                       Optional stdio server (--features mcp)
+  glyphtween inspect INPUT.svg [--json]
+  glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
+  glyphtween check FROM.svg TO.svg [--json]
+  glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
+  glyphtween migrate INPUT.json -o PROJECT.json
+  glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
+  glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
+  glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
+  glyphtween export OUT [--project FILE] [--format FORMAT]
+  glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
+  glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends]
+  glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
+
+Options:
+  -o, --output FILE   Write an SVG directly
+  --delay MS          Delay before the first interval
+  --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(...)
+  --loop              Repeat the animation
+  --reverse           Play keyframes and easing curves backwards
+  --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector or avd
+  --frames N          2–120 samples, including both endpoints (default 12)
+  --columns N         Columns in a preview or sprite sheet (default 4)
+  --size PX           Square PNG dimensions per frame (default 128)
+  --duration MS       Positive integer milliseconds (default 300)
+  --project FILE      Project file (default animation.glyphtween.json)
+  --at FRACTION       Sample from 0 (start) through 1 (end)
+  --force             Allow replacing an existing output
+  --json              Machine-readable inspection, check or validation result
+  --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
+  --cubic             Convert line and quadratic segments to cubic curves
+  --auto              Try to match and align input geometry before animation
+  --map ORDER         Target path order (1-based, with fix or animate --auto)
+  -h, --help          Show this help
+  -V, --version       Show the version
+
+Without -o, animate saves a self-contained project for export and frame.";
+
+pub(crate) fn usage(message: &str) -> Error {
+    Error::invalid(
+        "USAGE",
+        format!("{message} Run glyphtween --help for usage."),
+    )
+}
+
+fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
+    let inspect = command == "inspect";
+    let mut input = None;
+    let mut out = None;
+    let mut json = false;
+    let mut force = false;
+    let mut cubic = false;
+    let mut target = None;
+    while let Some(arg) = args.next()? {
+        match arg {
+            Value(s) if input.is_none() => input = Some(PathBuf::from(s)),
+            Long("json") if inspect && !json => json = true,
+            Long("cubic") if !inspect && !cubic => cubic = true,
+            Long("view-box") if !inspect && target.is_none() => {
+                target = Some(svg::view_box(&args.value()?.string()?)?)
+            }
+            Long("force") if !inspect && !force => force = true,
+            Short('o') | Long("output") if !inspect && out.is_none() => {
+                out = Some(PathBuf::from(args.value()?))
+            }
+            Short('h') | Long("help") => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+    let file = input.ok_or_else(|| usage("Missing SVG input."))?;
+    let icon = svg::Icon::normalize(&project::svg(&file)?, target, cubic)?;
+    if inspect {
+        let report = icon.inspect();
+        if json {
+            println!("{report}");
+        } else {
+            println!(
+                "{} paths, {} subpaths, {} commands, viewBox {}",
+                report["paths"], report["subpaths"], report["commands"], report["viewBox"]
+            );
+        }
+    } else {
+        let output = out.ok_or_else(|| usage("Missing --output."))?;
+        project::write(&output, &icon.render(), force)?;
+        eprintln!("Wrote {}", output.display());
+    }
+    Ok(())
+}
+
+fn run() -> Result<(), Error> {
+    let mut args = lexopt::Parser::from_env();
+    let command = match args.next()? {
+        Some(Value(s)) => s.string()?,
+        Some(Long("version") | Short('V')) => {
+            println!("glyphtween {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
+        }
+        None | Some(Long("help") | Short('h')) => {
+            println!("{HELP}");
+            return Ok(());
+        }
+        Some(other) => return Err(other.unexpected().into()),
+    };
+    let command = command.as_str();
+    if matches!(command, "run" | "schema" | "batch") {
+        return automation::run(command, args);
+    }
+    if command == "mcp" {
+        if args.next()?.is_some() {
+            return Err(usage("mcp takes no extra arguments."));
+        }
+        #[cfg(feature = "mcp")]
+        return crate::mcp::serve();
+        #[cfg(not(feature = "mcp"))]
+        return Err(usage(
+            "Build with --features mcp to enable the stdio server.",
+        ));
+    }
+    if command == "export" {
+        return exports::run(args);
+    }
+    if matches!(command, "validate" | "preview") {
+        return quality::run(command, args);
+    }
+    if matches!(command, "inspect" | "normalize") {
+        return prepare(command, args);
+    }
+    if matches!(command, "fix" | "reverse" | "shift") {
+        return edits::run(command, args);
+    }
+    if !matches!(command, "check" | "animate" | "frame" | "migrate") {
+        return Err(usage("Unknown command."));
+    }
+
+    let mut files = Vec::<PathBuf>::new();
+    let mut project = None;
+    let mut out = None;
+    let mut duration = None;
+    let mut at = None;
+    let mut force = false;
+    let mut json_flag = false;
+    let mut auto = false;
+    let mut repeat = false;
+    let mut reverse = false;
+    let mut easing = None;
+    let mut delay = None;
+    let mut map = None;
+
+    while let Some(arg) = args.next()? {
+        match arg {
+            Value(file) => files.push(file.into()),
+            Long("loop") if command == "animate" && !repeat => repeat = true,
+            Long("reverse") if command == "animate" && !reverse => reverse = true,
+            Long("delay") if command == "animate" && delay.is_none() => {
+                delay = Some(args.value()?.parse::<u32>()?)
+            }
+            Long("easing") if command == "animate" && easing.is_none() => {
+                easing = Some(args.value()?.string()?)
+            }
+            Long("auto") if command == "animate" && !auto => auto = true,
+            Long("map") if command == "animate" && map.is_none() => {
+                map = Some(edits::mapping(args.value()?.string()?)?)
+            }
+            Long("json") if command == "check" && !json_flag => json_flag = true,
+            Long("force") if command != "check" && !force => force = true,
+            Long("project") if !matches!(command, "check" | "migrate") && project.is_none() => {
+                project = Some(PathBuf::from(args.value()?));
+            }
+            Long("duration") if command == "animate" && duration.is_none() => {
+                duration =
+                    Some(args.value()?.parse::<NonZeroU32>().map_err(|_| {
+                        usage("Duration must be a positive integer in milliseconds.")
+                    })?);
+            }
+            Long("at") if command == "frame" && at.is_none() => {
+                let t = args.value()?.parse::<f64>()?;
+                if !(0.0..=1.0).contains(&t) {
+                    return Err(usage("The frame fraction must be between 0 and 1."));
+                }
+                at = Some(t);
+            }
+            Short('o') | Long("output")
+                if matches!(command, "animate" | "frame" | "migrate") && out.is_none() =>
+            {
+                out = Some(PathBuf::from(args.value()?));
+            }
+            Long("help") | Short('h') => {
+                println!("{HELP}");
+                return Ok(());
+            }
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+
+    if command == "animate" && project.is_some() && out.is_some() {
+        return Err(usage("Choose either --project or --output."));
+    }
+    let project = project.unwrap_or_else(|| PathBuf::from("animation.glyphtween.json"));
+    let (path, data) = match (command, files.as_slice()) {
+        ("check", [a, b]) => {
+            let paths = project::inputs(a, b)?.path_count();
+            if json_flag {
+                println!("{}", json!({"version": 1, "ok": true, "paths": paths}));
+            } else {
+                eprintln!(
+                    "Compatible · {} matching path{}",
+                    paths,
+                    if paths == 1 { "" } else { "s" }
+                );
+            }
+            return Ok(());
+        }
+        ("animate", [_, _, ..]) => {
+            if files.len() > 256 {
+                return Err(usage("Use at most 256 keyframes."));
+            }
+            if map.is_some() && !auto {
+                return Err(usage("--map requires --auto."));
+            }
+            let duration = duration.unwrap_or(NonZeroU32::new(300).unwrap());
+            let pair = match files.as_slice() {
+                [a, b] if auto => Some(edits::repair(a, b, map.as_deref())?),
+                [a, b] => Some(project::inputs(a, b)?),
+                _ if auto => {
+                    return Err(usage(
+                        "Use fix to prepare multiple keyframes. --auto accepts a pair.",
+                    ));
+                }
+                _ => None,
+            };
+            let simple =
+                files.len() == 2 && !repeat && !reverse && easing.is_none() && delay.is_none();
+            if simple {
+                let pair = pair.unwrap();
+                match out {
+                    Some(file) => (file, pair.animate(duration.get())),
+                    None => (project, project::snapshot(&pair, duration)?),
+                }
+            } else {
+                let frames = match pair {
+                    Some(p) => vec![p.frame(0.), p.frame(1.)],
+                    None => project::frames(&files)?,
+                };
+                let spec = svg::timeline::Spec::sequence(
+                    frames,
+                    duration.get(),
+                    delay.unwrap_or(0),
+                    repeat,
+                    reverse,
+                    easing,
+                );
+                let motion = spec.compile()?;
+                match out {
+                    Some(file) => (file, motion.animate()),
+                    None => (project, project::encode(&spec)?),
+                }
+            }
+        }
+        ("migrate", [file]) => (
+            out.ok_or_else(|| usage("Missing --output."))?,
+            project::load(file)?.migrate()?,
+        ),
+        ("frame", []) => {
+            let file = out.ok_or_else(|| usage("Missing --output."))?;
+            let t = at.ok_or_else(|| usage("Missing --at."))?;
+            (file, project::load(&project)?.frame(t))
+        }
+        _ => return Err(usage("Wrong number of input or output files.")),
+    };
+    project::write(&path, &data, force)?;
+    eprintln!("Wrote {}", path.display());
+    Ok(())
+}
+
+pub fn run_cli() -> ExitCode {
+    // Even argument and file failures must honor check --json.
+    let mut args = std::env::args_os().skip(1);
+    let cmd = args.next().unwrap_or_default();
+    let machine = cmd == "run"
+        || cmd == "batch"
+        || cmd == "schema"
+        || ((cmd == "check" || cmd == "inspect" || cmd == "validate")
+            && args.take_while(|s| s != "--").any(|s| s == "--json"));
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            if matches!(err.code, "QUALITY_WARNINGS" | "BATCH_FAILURE") {
+                // Validation already emitted its complete structured report.
+                return ExitCode::from(err.exit);
+            }
+            if machine {
+                println!("{}", crate::error_report(&err));
+            } else {
+                let mut location = String::new();
+                if let Some(path) = err.path {
+                    location.push_str(&format!(" at path {path}"));
+                }
+                if let Some(command) = err.command {
+                    location.push_str(&format!(", command {command}"));
+                }
+                eprintln!("{}{location}: {}", err.code, err.hint);
+            }
+            ExitCode::from(err.exit)
+        }
+    }
+}

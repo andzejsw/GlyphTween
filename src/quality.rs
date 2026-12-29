@@ -77,7 +77,7 @@ pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
 }
 
 #[derive(Default, Serialize)]
-struct Report {
+pub(crate) struct Report {
     version: u8,
     ok: bool,
     valid: bool,
@@ -96,6 +96,33 @@ fn validate(
     strict: bool,
     allow_empty_ends: bool,
 ) -> Result<(), Error> {
+    let report = assess(source, frames, size, strict, allow_empty_ends)?;
+    if json {
+        println!("{}", serde_json::to_string(&report).unwrap());
+    } else {
+        for warning in &report.warnings {
+            eprintln!("{warning}");
+        }
+        eprintln!(
+            "{frames} frames checked, {} with findings.",
+            report.warnings.len()
+        );
+    }
+    if !report.ok {
+        return Err(Error::unsupported(
+            "QUALITY_WARNINGS",
+            "Review the reported frames.",
+        ));
+    }
+    Ok(())
+}
+pub fn assess(
+    source: &Source,
+    frames: u32,
+    size: u32,
+    strict: bool,
+    allow_empty_ends: bool,
+) -> Result<Report, Error> {
     let mut report = Report {
         version: 1,
         ok: true,
@@ -122,24 +149,7 @@ fn validate(
     }
     report.valid = report.warnings.is_empty();
     report.ok = report.valid || !strict;
-    if json {
-        println!("{}", serde_json::to_string(&report).unwrap());
-    } else {
-        for warning in &report.warnings {
-            eprintln!("{warning}");
-        }
-        eprintln!(
-            "{frames} frames checked, {} with findings.",
-            report.warnings.len()
-        );
-    }
-    if !report.ok {
-        return Err(Error::unsupported(
-            "QUALITY_WARNINGS",
-            "Review the reported frames.",
-        ));
-    }
-    Ok(())
+    Ok(report)
 }
 
 pub fn png(image: &Pixmap) -> Result<Vec<u8>, Error> {
@@ -148,7 +158,7 @@ pub fn png(image: &Pixmap) -> Result<Vec<u8>, Error> {
         .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))
 }
 
-fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<Vec<u8>, Error> {
+pub fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<Vec<u8>, Error> {
     let rows = frames.div_ceil(columns);
     let (width, height) = (size * columns, size * rows);
     if u64::from(width) * u64::from(height) > 16_777_216 {

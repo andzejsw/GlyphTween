@@ -1,6 +1,6 @@
 [package]
 name = "glyphtween"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 license = "MIT"
 description = "Check SVG path compatibility and animate vector icons from the command line"
@@ -9,7 +9,11 @@ keywords = ["svg", "animation", "morphing", "icons", "cli"]
 categories = ["command-line-utilities", "graphics"]
 include = ["/src/**", "/examples/**", "/docs/**", "/tests/**", "/LICENSE", "/README.md", "/Cargo.lock"]
 
+[features]
+mcp = []
+
 [dependencies]
+base64 = "0.22"
 kurbo = "0.11"
 lexopt = "0.3"
 roxmltree = "0.21"

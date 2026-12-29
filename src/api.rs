@@ -1,0 +1,303 @@
+//! File-free request interface shared by the library, JSON CLI and MCP.
+use crate::{
+    Error, android, project,
+    quality::{self, Source},
+    sprites,
+    svg::{self, Icon, Pair, timeline::Spec},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use std::num::NonZeroU32;
+
+struct Command(&'static str, &'static str, &'static str);
+const COMMANDS: &[Command] = &[
+    Command("inspect", "svg", ""),
+    Command("normalize", "svg", "viewBox cubic"),
+    Command("check", "from to", ""),
+    Command("fix", "from to", "map"),
+    Command("reverse", "svg path", "subpath"),
+    Command("shift", "svg path points", "subpath"),
+    Command(
+        "animate",
+        "",
+        "from to keyframes duration_ms delay_ms loop reverse easing auto map",
+    ),
+    Command("frame", "at", "project svg"),
+    Command("validate", "", "project svg frames size allow_empty_ends"),
+    Command("preview", "", "project svg frames size columns"),
+    Command("export", "project", "format at frames size columns"),
+    Command("migrate", "project", ""),
+];
+
+fn issue(msg: impl Into<String>) -> Error {
+    Error::invalid("INVALID_REQUEST", msg)
+}
+
+fn shape(name: &str) -> Value {
+    match name {
+        "project" => json!({"type":"object"}),
+        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
+        "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
+        "map" => json!({"type":"array","items":{"type":"integer","minimum":1}}),
+        "keyframes" => {
+            json!({"type":"array","items":{"type":"string"},"minItems":2,"maxItems":256})
+        }
+        "at" => json!({"type":"number","minimum":0,"maximum":1}),
+        "duration_ms" | "path" | "subpath" => json!({"type":"integer","minimum":1}),
+        "points" | "delay_ms" => json!({"type":"integer","minimum":0}),
+        "frames" => json!({"type":"integer","minimum":2,"maximum":120}),
+        "size" => json!({"type":"integer","minimum":16,"maximum":1024}),
+        "columns" => json!({"type":"integer","minimum":1,"maximum":120}),
+        "format" => json!({"enum":["svg","png-frames","svg-frames","sheet","vector","avd"]}),
+        _ => json!({"type":"string"}),
+    }
+}
+
+/// JSON Schema for one in-memory operation. All SVG inputs contain XML, not paths.
+pub fn schema() -> Value {
+    let mut variants = Vec::new();
+    for &Command(name, required, optional) in COMMANDS {
+        let mut properties = json!({"command":{"const":name}});
+        for key in required
+            .split_whitespace()
+            .chain(optional.split_whitespace())
+        {
+            properties[key] = shape(key);
+        }
+        let fields: Vec<_> = std::iter::once("command")
+            .chain(required.split_whitespace())
+            .collect();
+        let mut variant =
+            json!({"properties":properties,"required":fields,"additionalProperties":false});
+        if matches!(name, "validate" | "preview" | "frame") {
+            variant["oneOf"] = json!([{"required":["project"]},{"required":["svg"]}]);
+        }
+        if name == "animate" {
+            variant["oneOf"] = json!([{"required":["from","to"],"not":{"required":["keyframes"]}},
+                {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]);
+        }
+        variants.push(variant);
+    }
+    json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
+        "title":"GlyphTween request","oneOf":variants})
+}
+
+struct Request(Value);
+impl Request {
+    fn has(&self, k: &str) -> bool {
+        self.0.get(k).is_some()
+    }
+    fn opt<T: DeserializeOwned>(&self, k: &str) -> Result<Option<T>, Error> {
+        self.0
+            .get(k)
+            .map(|v| T::deserialize(v).map_err(|e| issue(format!("Invalid {k}: {e}"))))
+            .transpose()
+    }
+    fn get<T: DeserializeOwned>(&self, k: &str) -> Result<T, Error> {
+        self.opt(k)?.ok_or_else(|| issue(format!("Provide {k}.")))
+    }
+    fn text(&self, k: &str) -> Result<&str, Error> {
+        self.0[k]
+            .as_str()
+            .ok_or_else(|| issue(format!("Provide {k} as a string.")))
+    }
+    fn flag(&self, k: &str) -> Result<bool, Error> {
+        Ok(self.opt(k)?.unwrap_or(false))
+    }
+    fn at(&self) -> Result<f64, Error> {
+        let t = self.opt::<f64>("at")?.unwrap_or(0.);
+        if !(0.0..=1.0).contains(&t) {
+            return Err(issue("Use a fraction from 0 to 1."));
+        }
+        Ok(t)
+    }
+    fn project(&self) -> Result<project::Animation, Error> {
+        project::decode(&self.0["project"].to_string())
+    }
+    fn source(&self) -> Result<Source, Error> {
+        match (self.has("project"), self.has("svg")) {
+            (true, false) => Ok(Source::Project(self.project()?)),
+            (false, true) => Ok(Source::Svg(self.text("svg")?.to_owned())),
+            _ => Err(issue("Provide exactly one of project or svg.")),
+        }
+    }
+    fn resolution(&self) -> Result<(u32, u32, u32), Error> {
+        let count = self.opt("frames")?.unwrap_or(12u32);
+        let size = self.opt("size")?.unwrap_or(128u32);
+        let columns = self.opt("columns")?.unwrap_or(count.min(4));
+        if !(2..=120).contains(&count)
+            || !(16..=1024).contains(&size)
+            || !(1..=120).contains(&columns)
+        {
+            return Err(issue("Use 2–120 frames, 16–1024 pixels and 1–120 columns."));
+        }
+        Ok((count, size, columns))
+    }
+
+    fn animate(&self) -> Result<Value, Error> {
+        let duration = self
+            .opt::<NonZeroU32>("duration_ms")?
+            .unwrap_or(NonZeroU32::new(300).unwrap());
+        let mut warnings = Vec::new();
+        let auto = self.flag("auto")?;
+        if self.has("map") && !auto {
+            return Err(issue("map requires auto."));
+        }
+        let mut frames = if self.has("keyframes") {
+            if self.has("from") || self.has("to") {
+                return Err(issue("Use keyframes or from/to."));
+            }
+            self.get::<Vec<String>>("keyframes")?
+        } else {
+            vec![self.text("from")?.to_owned(), self.text("to")?.to_owned()]
+        };
+        if !(2..=256).contains(&frames.len()) {
+            return Err(issue("Supply 2–256 keyframes."));
+        }
+        if auto {
+            if frames.len() != 2 {
+                return Err(issue("Automatic repair requires two keyframes."));
+            }
+            let map = self.opt::<Vec<usize>>("map")?;
+            let (pair, notes) = Pair::repair(&frames[0], &frames[1], map.as_deref())?;
+            warnings = notes;
+            frames = vec![pair.frame(0.), pair.frame(1.)];
+        }
+        let spec = Spec::sequence(
+            frames,
+            duration.get(),
+            self.opt("delay_ms")?.unwrap_or(0),
+            self.flag("loop")?,
+            self.flag("reverse")?,
+            self.opt("easing")?,
+        );
+        let svg = spec.compile()?.animate();
+        Ok(json!({"project":spec,"svg":svg,"warnings":warnings}))
+    }
+
+    fn export(&self) -> Result<Value, Error> {
+        let project = self.project()?;
+        let (count, size, columns) = self.resolution()?;
+        let format = self
+            .0
+            .get("format")
+            .map(|_| self.text("format"))
+            .transpose()?
+            .unwrap_or("svg");
+        if (self.has("at") && format != "vector")
+            || (self.has("size") && format != "png-frames")
+            || (self.has("columns") && format != "sheet")
+            || (self.has("frames") && !matches!(format, "svg-frames" | "png-frames" | "sheet"))
+        {
+            return Err(issue("An export option does not apply to this format."));
+        }
+        match format {
+            "svg" => Ok(json!({"svg":project.animate()})),
+            "avd" => Ok(json!({"xml":android::export(&project.animate(),true)?})),
+            "vector" => Ok(json!({"xml":android::export(&project.frame(self.at()?),false)?})),
+            "svg-frames" | "png-frames" | "sheet" => {
+                let mut data = Vec::new();
+                let mut bytes = 0;
+                for i in 0..count {
+                    let frame = project.frame(f64::from(i) / f64::from(count - 1));
+                    let value = if format == "png-frames" {
+                        STANDARD.encode(quality::png(&quality::raster(&frame, size)?.1)?)
+                    } else {
+                        frame
+                    };
+                    bytes += value.len();
+                    if bytes > 32 * 1024 * 1024 {
+                        return Err(issue(
+                            "Reduce frame count or size, or export directly to files.",
+                        ));
+                    }
+                    data.push(value);
+                }
+                if format == "sheet" {
+                    Ok(json!({"svg":sprites::sheet(&data,columns)?}))
+                } else {
+                    Ok(json!({"frames":data,"format":format}))
+                }
+            }
+            _ => Err(issue("Unknown export format.")),
+        }
+    }
+}
+
+/// Perform a single operation without filesystem access. See [schema] for valid requests.
+pub fn execute(request: Value) -> Result<Value, Error> {
+    let r = Request(request);
+    let name = r.text("command")?;
+    let fields =
+        r.0.as_object()
+            .ok_or_else(|| issue("Supply a JSON object."))?;
+    let Some(&Command(_, required, optional)) = COMMANDS.iter().find(|c| c.0 == name) else {
+        return Err(issue("Unknown command."));
+    };
+    for k in required.split_whitespace() {
+        if !r.has(k) {
+            return Err(issue(format!("Missing {k}.")));
+        }
+    }
+    for k in fields.keys() {
+        if k != "command"
+            && !required
+                .split_whitespace()
+                .chain(optional.split_whitespace())
+                .any(|x| x == k)
+        {
+            return Err(issue(format!("Unknown field {k} for {name}.")));
+        }
+    }
+    let mut result = match name {
+        "inspect" => Icon::normalize(r.text("svg")?, None, false)?.inspect(),
+        "normalize" => {
+            let target = r
+                .opt::<[f64; 4]>("viewBox")?
+                .map(|v| svg::view_box(&format!("{} {} {} {}", v[0], v[1], v[2], v[3])))
+                .transpose()?;
+            json!({"svg":Icon::normalize(r.text("svg")?,target,r.flag("cubic")?)?.render()})
+        }
+        "check" => json!({"paths":Pair::parse(r.text("from")?,r.text("to")?)?.path_count()}),
+        "fix" => {
+            let map = r.opt::<Vec<usize>>("map")?;
+            let (pair, notes) = Pair::repair(r.text("from")?, r.text("to")?, map.as_deref())?;
+            json!({"from":pair.frame(0.),"to":pair.frame(1.),"warnings":notes})
+        }
+        "reverse" | "shift" => {
+            let mut icon = Icon::normalize(r.text("svg")?, None, true)?;
+            icon.edit(
+                r.get("path")?,
+                r.opt("subpath")?.unwrap_or(1),
+                name == "reverse",
+                r.opt("points")?.unwrap_or(0),
+            )?;
+            json!({"svg":icon.render()})
+        }
+        "animate" => r.animate()?,
+        "frame" => json!({"svg":r.source()?.frame(r.at()?)?}),
+        "export" => r.export()?,
+        "validate" => {
+            let (frames, size, _) = r.resolution()?;
+            json!(quality::assess(
+                &r.source()?,
+                frames,
+                size,
+                false,
+                r.flag("allow_empty_ends")?
+            )?)
+        }
+        "preview" => {
+            let (frames, size, columns) = r.resolution()?;
+            json!({"png_base64":STANDARD.encode(quality::preview(&r.source()?,frames,size,columns)?)})
+        }
+        "migrate" => {
+            json!({"project":serde_json::from_str::<Value>(&r.project()?.migrate()?).map_err(|e|issue(e.to_string()))?})
+        }
+        _ => return Err(issue("Unsupported request.")),
+    };
+    result["version"] = json!(1);
+    result["ok"] = json!(true);
+    Ok(result)
+}

@@ -137,23 +137,24 @@ impl Animation {
 
 pub fn load(path: &Path) -> Result<Animation, Error> {
     let data = read(path, PROJECT_LIMIT)?;
+    decode(&data)
+}
+
+pub fn decode(data: &str) -> Result<Animation, Error> {
     #[derive(Deserialize)]
     struct Header {
         version: u32,
     }
-    let invalid = |e: serde_json::Error| {
-        Error::invalid("INVALID_PROJECT", format!("{}: {e}", path.display()))
-    };
-    if serde_json::from_str::<Header>(&data)
+    let invalid = |e: serde_json::Error| Error::invalid("INVALID_PROJECT", e.to_string());
+    if serde_json::from_str::<Header>(data)
         .map_err(invalid)?
         .version
         == 2
     {
-        let tracks: Spec = serde_json::from_str(&data).map_err(invalid)?;
+        let tracks: Spec = serde_json::from_str(data).map_err(invalid)?;
         return tracks.compile().map(Animation::Multi);
     }
-    let project: Project = serde_json::from_str(&data)
-        .map_err(|e| Error::invalid("INVALID_PROJECT", format!("{}: {e}", path.display())))?;
+    let project: Project = serde_json::from_str(data).map_err(invalid)?;
     if project.version != 1 {
         return Err(Error::invalid(
             "PROJECT_VERSION",

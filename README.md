@@ -136,6 +136,15 @@ Both commands accept a GlyphTween project or a standalone SVG exported by GlyphT
 
 Validation reports likely viewport clipping, transparent frames and crossings within individual outlines. These are review hints. A deliberate fade, overshoot or self-crossing can trigger them. Use `--allow-empty-ends` for intentional fades to or from a transparent endpoint. Intermediate frames are still checked. The default exit status indicates whether analysis ran. Check `valid` in JSON or add `--strict` to return exit 3 for findings. A clean sample cannot rule out problems between frames. The offline sampler supports the animation subset emitted by GlyphTween.
 
+## Integrate a coding agent
+
+Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the Rust library and the optional MCP server. The same request works from stdin or a JSON file.
+
+```sh
+glyphtween run docs/inspect.json
+glyphtween schema --json
+```
+
 ## A repair loop for agents
 
 Run `check --json` before generating an asset. For example, an ordinary play triangle has one outline, while a pause icon has two.

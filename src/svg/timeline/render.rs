@@ -20,13 +20,19 @@ impl Motion {
             .times
             .partition_point(|&s| s <= t)
             .saturating_sub(1)
-            .min(self.intervals.len() - 1);
+            .min(self.spans.len() - 1);
         let x = ((t - self.times[i]) / (self.times[i + 1] - self.times[i])).clamp(0., 1.);
-        let fraction = self.easings[i].sample(x);
+        let local = self.easings[i].sample(x);
+        let span = &self.spans[i];
+        let fraction = if local == 1. {
+            span.to
+        } else {
+            span.from + (span.to - span.from) * local
+        };
         Sample {
-            interval: i,
+            interval: span.interval,
             fraction,
-            pose: self.poses[i].interpolate(&self.poses[i + 1], fraction),
+            pose: self.poses[i].interpolate(&self.poses[i + 1], local),
         }
     }
 

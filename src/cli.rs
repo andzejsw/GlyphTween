@@ -18,6 +18,7 @@ Usage:
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
+  glyphtween morph FROM.svg TO.svg -o OUT.svg [--auto] [--duration MS] [--validate | --strict] [--json]
   glyphtween migrate INPUT.json -o PROJECT.json
   glyphtween import SOURCE.shapeshifter -o PROJECT.json [--json]
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
@@ -31,7 +32,8 @@ Usage:
 Options:
   -o, --output FILE   Write the command's output to a file
   --delay MS          Delay before the first interval
-  --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(...)
+  --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out, cubic-bezier(...),
+                      bounce, anticipate, overshoot, anticipate-overshoot or an easing path
   --loop              Repeat the animation
   --reverse           Play keyframes and easing curves backwards
   --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector or avd
@@ -42,11 +44,13 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Machine-readable inspect, check, import or validate result
+  --json              Machine-readable inspect, check, morph, import or validate result
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
   --auto              Try to match and align input geometry before animation
-  --map ORDER         Target path order (1-based, with fix or animate --auto)
+  --map ORDER         Target path order (1-based, with fix, morph or animate --auto)
+  --validate          Check the SVG before writing it with morph (13 samples)
+  --strict            Fail on validation findings, preserving existing morph output
   -h, --help          Show this help
   -V, --version       Show the version
 
@@ -121,6 +125,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if command == "morph" {
+        return crate::morph::run(args);
+    }
     if command == "import" {
         return crate::import::run(args);
     }
@@ -240,9 +247,17 @@ fn run() -> Result<(), Error> {
                 return Err(usage("--map requires --auto."));
             }
             let duration = duration.unwrap_or(NonZeroU32::new(300).unwrap());
-            let pair = match files.as_slice() {
-                [a, b] if auto => Some(edits::repair(a, b, map.as_deref())?),
-                [a, b] => Some(project::inputs(a, b)?),
+            use svg::morph::Motion;
+            let motion = match files.as_slice() {
+                [a, b] if auto => {
+                    let prepared =
+                        svg::morph::prepare(&project::svg(a)?, &project::svg(b)?, map.as_deref())?;
+                    for message in prepared.warnings {
+                        eprintln!("{message}");
+                    }
+                    Some(prepared.motion)
+                }
+                [a, b] => Some(Motion::Pair(project::inputs(a, b)?)),
                 _ if auto => {
                     return Err(usage(
                         "Use fix to prepare multiple keyframes. --auto accepts a pair.",
@@ -250,27 +265,30 @@ fn run() -> Result<(), Error> {
                 }
                 _ => None,
             };
-            let simple =
-                files.len() == 2 && !repeat && !reverse && easing.is_none() && delay.is_none();
-            if simple {
-                let pair = pair.unwrap();
+            if !repeat
+                && !reverse
+                && easing.is_none()
+                && delay.is_none()
+                && let Some(Motion::Pair(pair)) = &motion
+            {
                 match out {
                     Some(file) => (file, pair.animate(duration.get())),
-                    None => (project, project::snapshot(&pair, duration)?),
+                    None => (project, project::snapshot(pair, duration)?),
                 }
             } else {
-                let frames = match pair {
-                    Some(p) => vec![p.frame(0.), p.frame(1.)],
-                    None => project::frames(&files)?,
+                let spec = match motion {
+                    Some(m) => {
+                        m.sequence(duration.get(), delay.unwrap_or(0), repeat, reverse, easing)
+                    }
+                    None => svg::timeline::Spec::sequence(
+                        project::frames(&files)?,
+                        duration.get(),
+                        delay.unwrap_or(0),
+                        repeat,
+                        reverse,
+                        easing,
+                    ),
                 };
-                let spec = svg::timeline::Spec::sequence(
-                    frames,
-                    duration.get(),
-                    delay.unwrap_or(0),
-                    repeat,
-                    reverse,
-                    easing,
-                );
                 let motion = spec.compile()?;
                 match out {
                     Some(file) => (file, motion.animate()),
@@ -301,7 +319,11 @@ pub fn run_cli() -> ExitCode {
     let machine = cmd == "run"
         || cmd == "batch"
         || cmd == "schema"
-        || ((cmd == "check" || cmd == "inspect" || cmd == "validate" || cmd == "import")
+        || ((cmd == "check"
+            || cmd == "inspect"
+            || cmd == "validate"
+            || cmd == "import"
+            || cmd == "morph")
             && args.take_while(|s| s != "--").any(|s| s == "--json"));
     match run() {
         Ok(()) => ExitCode::SUCCESS,

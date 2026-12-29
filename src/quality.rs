@@ -113,12 +113,12 @@ pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
 pub(crate) struct Report {
     version: u8,
     ok: bool,
-    valid: bool,
+    pub(crate) valid: bool,
     frames: u32,
     self_intersections: usize,
     clipped_frames: u32,
     unexpected_empty_frames: u32,
-    warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 fn validate(

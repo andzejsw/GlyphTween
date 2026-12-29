@@ -78,6 +78,13 @@ fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
 }
 
 impl Contour {
+    fn is_point(&self) -> bool {
+        let p = self.curves[0].p0;
+        self.curves
+            .iter()
+            .all(|c| c.p1 == p && c.p2 == p && c.p3 == p)
+    }
+
     fn write(&self, out: &mut Vec<Segment>) {
         let start = self.curves[0].p0;
         out.push(Segment::Move([start.x, start.y]));
@@ -351,15 +358,81 @@ fn finish(contours: &[Contour]) -> Result<Geometry, Error> {
 }
 
 impl Geometry {
+    // Validate the same work limits even when a whole path will only fade.
+    pub(in crate::svg) fn check_alignment(&self) -> Result<(), Error> {
+        contours(self).map(|_| ())
+    }
+
+    pub(in crate::svg) fn components(&self) -> Result<Vec<Self>, Error> {
+        contours(self)?
+            .iter()
+            .map(|c| finish(std::slice::from_ref(c)))
+            .collect()
+    }
+
+    // Control handles may lie outside an arc's visible extent. Use actual
+    // extrema to distinguish tightly spaced parallel strokes.
+    pub(in crate::svg) fn curve_bounds(&self) -> Result<[f64; 4], Error> {
+        let r = contours(self)?
+            .iter()
+            .map(Contour::bounds)
+            .reduce(|a, b| a.union(b))
+            .ok_or_else(|| Error::invalid("INVALID_PATH", "Provide a nonempty path."))?;
+        Ok([r.x0, r.y0, r.x1, r.y1])
+    }
+
+    // Preserve the command sequence and closure, but leave no painted area.
+    // This is only safe at an endpoint without a stroke.
+    pub(in crate::svg) fn collapsed(&self) -> Self {
+        let [x0, y0, x1, y1] = self.bounds();
+        let (x, y) = (x0.midpoint(x1), y0.midpoint(y1));
+        Self(
+            self.0
+                .iter()
+                .map(|s| match s {
+                    Segment::Move(_) => Segment::Move([x, y]),
+                    Segment::Close => Segment::Close,
+                    _ => Segment::Cubic([x, y, x, y, x, y]),
+                })
+                .collect(),
+        )
+    }
+
     pub(in crate::svg) fn align(
         a: &mut Self,
         b: &mut Self,
         evenodd: bool,
     ) -> Result<Vec<String>, Error> {
+        Self::align_impl(a, b, evenodd, false)
+    }
+
+    pub(in crate::svg) fn align_components(
+        a: &mut Self,
+        b: &mut Self,
+        evenodd: bool,
+    ) -> Result<Vec<String>, Error> {
+        Self::align_impl(a, b, evenodd, true)
+    }
+
+    fn align_impl(
+        a: &mut Self,
+        b: &mut Self,
+        evenodd: bool,
+        paired: bool,
+    ) -> Result<Vec<String>, Error> {
         let mut left = contours(a)?;
         let mut right = contours(b)?;
         let mut warnings = Vec::new();
-        let order = pair(&left, &right, &mut warnings)?;
+        // A collapsed placeholder must stay paired with the original contour,
+        // even if some other (smaller) contour is closer to its center.
+        let order = if paired
+            && left.len() == right.len()
+            && left.iter().zip(&right).all(|(p, q)| p.closed == q.closed)
+        {
+            (0..left.len()).collect()
+        } else {
+            pair(&left, &right, &mut warnings)?
+        };
         let mut changed = false;
         let mut fits = Vec::new();
         let mut vote = 0.;
@@ -370,6 +443,12 @@ impl Geometry {
             let n = p.curves.len().max(q.curves.len());
             p.expand(n);
             q.expand(n);
+            // Every shift costs the same against a collapsed contour. Avoid
+            // an expensive search and a misleading ambiguity diagnostic.
+            if paired && (p.is_point() || q.is_point()) {
+                fits.push(None);
+                continue;
+            }
             let forward = best_shift(p, q);
             q.reverse();
             let backward = best_shift(p, q);
@@ -383,15 +462,23 @@ impl Geometry {
             };
             vote += if reverse { weight } else { -weight };
             saving += forward.cost - backward.cost;
-            fits.push((forward, backward, reverse));
+            fits.push(Some((forward, backward, reverse)));
         }
         // Reversing just one ring under nonzero fill can turn a hole solid.
         // Prefer the winding of the larger paired outlines, then point travel.
         let global = vote > 0.0 || (vote == 0.0 && saving > 0.0);
         let mut aligned = Vec::new();
         let mut targets: Vec<_> = right.into_iter().map(Some).collect();
-        for (i, (j, (forward, backward, preferred))) in order.into_iter().zip(fits).enumerate() {
+        for (i, (j, fit)) in order.into_iter().zip(fits).enumerate() {
             let mut q = targets[j].take().unwrap();
+            let Some((forward, backward, preferred)) = fit else {
+                if !evenodd && global {
+                    q.reverse();
+                    changed = true;
+                }
+                aligned.push(q);
+                continue;
+            };
             let reverse = if evenodd { preferred } else { global };
             if reverse != preferred {
                 warnings.push(format!("Preserved compound winding on subpath {}. Inspect intermediate frames for twisting.",i+1));

@@ -1,0 +1,9 @@
+{
+  "command": "morph",
+  "from": "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='8' fill='red'/></svg>",
+  "to": "<svg viewBox='0 0 24 24'><rect x='4' y='4' width='16' height='16' fill='#00ff00'/></svg>",
+  "duration_ms": 400,
+  "easing": "ease-in-out",
+  "frames": 13,
+  "fields": ["repairs", "warnings"]
+}

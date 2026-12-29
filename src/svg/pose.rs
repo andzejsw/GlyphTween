@@ -161,6 +161,21 @@ impl Pose {
         Ok(())
     }
 
+    pub(super) fn sample_key(&self, other: &Self, t: f64) -> Result<Self, Error> {
+        if t == 1. {
+            return Ok(other.clone());
+        }
+        let mut pose = self.interpolate(other, t);
+        pose.opacity = pose.opacity.clamp(0., 1.);
+        pose.fill_opacity = pose.fill_opacity.clamp(0., 1.);
+        pose.stroke_opacity = pose.stroke_opacity.clamp(0., 1.);
+        pose.stroke_width = pose.stroke_width.map(|w| w.max(0.));
+        pose.trim_start = pose.trim_start.clamp(0., 1.);
+        pose.trim_end = pose.trim_end.clamp(pose.trim_start, 1.);
+        pose.validate()?;
+        Ok(pose)
+    }
+
     pub(super) fn interpolate(&self, other: &Self, t: f64) -> Self {
         // Interpolate from the nearer endpoint to preserve both endpoints exactly.
         let lerp = |a: f64, b: f64| {

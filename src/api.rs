@@ -16,6 +16,7 @@ const COMMANDS: &[Command] = &[
     Command("normalize", "svg", "viewBox cubic"),
     Command("check", "from to", ""),
     Command("fix", "from to", "map"),
+    Command("morph", "from to", "duration_ms easing map frames size"),
     Command("reverse", "svg path", "subpath"),
     Command("shift", "svg path points", "subpath"),
     Command(
@@ -51,6 +52,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
         "inspect" => &["viewBox", "paths", "subpaths", "commands"],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
+        "morph" => &["project", "svg", "warnings", "repairs", "valid"],
         "import" => &["project", "warnings"],
         "validate" => &[
             "valid",
@@ -67,6 +69,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
 fn shape(name: &str) -> Value {
     match name {
         "project" | "source" => json!({"type":"object"}),
+        "easing" => json!({"type":"string","maxLength":65536}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
         "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
         "map" => json!({"type":"array","minItems":1,"uniqueItems":true,
@@ -209,7 +212,7 @@ impl Request {
         if self.has("map") && !auto {
             return Err(issue("map requires auto."));
         }
-        let mut frames = if self.has("keyframes") {
+        let frames = if self.has("keyframes") {
             if self.has("from") || self.has("to") {
                 return Err(issue("Use keyframes or from/to."));
             }
@@ -220,23 +223,23 @@ impl Request {
         if !(2..=256).contains(&frames.len()) {
             return Err(issue("Supply 2–256 keyframes."));
         }
-        if auto {
+        let delay = self.opt("delay_ms")?.unwrap_or(0);
+        let repeat = self.flag("loop")?;
+        let reverse = self.flag("reverse")?;
+        let easing = self.opt("easing")?;
+        let spec = if auto {
             if frames.len() != 2 {
                 return Err(issue("Automatic repair requires two keyframes."));
             }
             let map = self.opt::<Vec<usize>>("map")?;
-            let (pair, notes) = Pair::repair(&frames[0], &frames[1], map.as_deref())?;
-            warnings = notes;
-            frames = vec![pair.frame(0.), pair.frame(1.)];
-        }
-        let spec = Spec::sequence(
-            frames,
-            duration.get(),
-            self.opt("delay_ms")?.unwrap_or(0),
-            self.flag("loop")?,
-            self.flag("reverse")?,
-            self.opt("easing")?,
-        );
+            let prepared = svg::morph::prepare(&frames[0], &frames[1], map.as_deref())?;
+            warnings = prepared.warnings;
+            prepared
+                .motion
+                .sequence(duration.get(), delay, repeat, reverse, easing)
+        } else {
+            Spec::sequence(frames, duration.get(), delay, repeat, reverse, easing)
+        };
         // Even a warnings-only request must check the complete timeline.
         let timeline = spec.compile()?;
         let mut result = json!({"warnings":warnings});
@@ -244,6 +247,31 @@ impl Request {
             result["svg"] = Value::String(timeline.animate());
         }
         if include("project") {
+            result["project"] = json!(spec);
+        }
+        Ok(result)
+    }
+
+    fn morph(&self, include: impl Fn(&str) -> bool) -> Result<Value, Error> {
+        let duration = self
+            .opt::<NonZeroU32>("duration_ms")?
+            .map_or(300, NonZeroU32::get);
+        let (frames, size, _) = self.resolution()?;
+        let frames = if self.has("frames") { frames } else { 13 };
+        let map = self.opt::<Vec<usize>>("map")?;
+        let svg::morph::Prepared {
+            motion,
+            mut warnings,
+            repairs,
+        } = svg::morph::prepare(self.text("from")?, self.text("to")?, map.as_deref())?;
+        let spec = motion.sequence(duration, 0, false, false, self.opt("easing")?);
+        let (svg, valid) =
+            crate::morph::assess(spec.compile()?.animate(), frames, size, &mut warnings)?;
+        let mut result = json!({"warnings":warnings,"repairs":repairs,"valid":valid});
+        if include("svg") {
+            result["svg"] = Value::String(svg);
+        }
+        if self.has("fields") && include("project") {
             result["project"] = json!(spec);
         }
         Ok(result)
@@ -348,6 +376,11 @@ pub fn execute(request: Value) -> Result<Value, Error> {
             return Err(issue(format!("Unknown field {k} for {name}.")));
         }
     }
+    // A single request can apply the same curve to 255 intervals or 128
+    // layers. Bound its copies by the project size budget before cloning it.
+    if r.has("easing") && r.text("easing")?.len() > 64 * 1024 {
+        return Err(issue("Simplify the easing text to 64 KiB or less."));
+    }
     let mut result = match name {
         "inspect" => Icon::normalize(r.text("svg")?, None, false)?.inspect(),
         "normalize" => {
@@ -380,6 +413,7 @@ pub fn execute(request: Value) -> Result<Value, Error> {
             json!({"svg":icon.render()})
         }
         "animate" => r.animate(include)?,
+        "morph" => r.morph(include)?,
         "frame" => json!({"svg":r.source()?.frame(r.at()?)?}),
         "export" => r.export()?,
         "validate" => {

@@ -123,14 +123,18 @@ fn repaired_icons_ship_identically_across_clean_working_directories() {
 }
 
 #[test]
-fn incompatible_paint_does_not_produce_an_animation() {
+fn paint_interpolation_is_opt_in_for_animate() {
     let dir = tempfile::tempdir().unwrap();
-    fs::write(dir.path().join("a.svg"), RECORD).unwrap();
-    fs::write(dir.path().join("b.svg"), STOP.replace("#e11d48", "#0f766e")).unwrap();
+    let path = r##"<svg viewBox="0 0 24 24"><path fill="#e11d48" d="M3 3H21V21H3Z"/></svg>"##;
+    fs::write(dir.path().join("a.svg"), path).unwrap();
+    fs::write(dir.path().join("b.svg"), path.replace("#e11d48", "#0f766e")).unwrap();
+    run(&dir, &["animate", "a.svg", "b.svg", "-o", "icon.svg"], 3);
+    assert!(!dir.path().join("icon.svg").exists());
     run(
         &dir,
         &["animate", "a.svg", "b.svg", "--auto", "-o", "icon.svg"],
-        3,
+        0,
     );
-    assert!(!dir.path().join("icon.svg").exists());
+    let svg = fs::read_to_string(dir.path().join("icon.svg")).unwrap();
+    assert!(svg.contains(r#"attributeName="fill""#));
 }

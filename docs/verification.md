@@ -1,4 +1,4 @@
-# GlyphTween 1.0 verification
+# GlyphTween 1.2 verification
 
 ## Install or check a build
 
@@ -37,24 +37,24 @@ Run `cargo test --locked --test release -- --nocapture` to repeat two more repai
 | Record → stop, different canvases and primitives | 1,375 | 1,980 | 14,314 |
 | Lock → unlock, arcs, stroke and group transforms | 2,247 | 2,908 | 30,751 |
 
-Changing the target paint in the first pair produced exit 3 and left the destination untouched. Use keyframe `pose` colors to animate paint.
+A strict animation between identical path shapes with different colors exits 3 and leaves the destination untouched. Adding `--auto` produces a color animation. Run `cargo test --locked --test morph --test easing` to check rendered endpoints, intermediate samples, edited timelines, reversed curves and the CLI’s strict output protection.
 
 ## Independent icon samples
 
-We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feather/tree/v4.29.2/icons) through the JSON API. Each request used `animate` with `auto: true`, followed on success by `validate` on the exported SVG at 13 times. No external icons are needed by the test suite.
+We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feather/tree/v4.29.2/icons) through the JSON API. Each request used `morph` to validate the exported SVG at 13 times. All seven passed in 1.2, up from five in 1.1. Nine-frame preview images from the project and exported SVG matched for each pair. No external icons are needed by the test suite.
 
 | Icon filenames without extensions | Result |
 |---|---|
 | chevron-up → chevron-down | Passed |
 | arrow-left → arrow-right, plus → x, lock → unlock | Passed. Check stroke correspondence because document order was retained. |
 | square → circle | Passed. Several start points had similar alignment scores. |
-| sun → moon | `PATH_COUNT_MISMATCH`. Separate the rays onto their own tracks. |
-| volume-1 → volume-2 | `SUBPATH_COUNT_MISMATCH`. Animate the additional wave on a separate track. |
+| sun → moon | Passed. The disk changes into the moon and eight rays fade out. |
+| volume-1 → volume-2 | Passed. The inner wave stays visible while the outer wave fades in. |
 
 ## Limits to plan for
 
 - Sampling can miss brief defects. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
 - Raster operations accept at most 64 nested SVG groups after transforms and clipping. One track can add several groups. Flatten parent transforms if you receive `RENDER_DEPTH`.
-- Import covers a [subset of ShapeShifter v1](import.md). Two of five upstream samples raised review findings.
+- Import covers a [subset of ShapeShifter formats 1–3](import.md). Two of five upstream samples raised review findings.
 - The Android SDK check compiles and links XML resources with AAPT2. Playback on a device requires separate testing.
 - See the [SVG input and export restrictions](../README.md) for path, style and target requirements.

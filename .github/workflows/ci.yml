@@ -93,6 +93,9 @@ jobs:
           fi
           "./$name" --version
           "./$name" run docs/inspect.json
+          "./$name" run docs/morph.json
+          "./$name" morph examples/sun.svg examples/moon.svg --duration 400 --strict -o day-night.svg --json
+          "./$name" validate day-night.svg --frames 13 --strict --json
           "./$name" import docs/orbit.shapeshifter -o orbit.json --json
           "./$name" validate orbit.json --frames 9 --strict --json
           "./$name" preview orbit.json --frames 9 --columns 3 -o preview.png

@@ -116,9 +116,15 @@ impl Spec {
                 return Err(invalid("All tracks need the same viewBox."));
             }
             total += t
-                .intervals
+                .spans
                 .iter()
-                .map(|p| p.paths.iter().map(|p| p.from.stats().0).sum::<usize>())
+                .map(|s| {
+                    t.intervals[s.interval]
+                        .paths
+                        .iter()
+                        .map(|p| p.from.stats().0)
+                        .sum::<usize>()
+                })
                 .sum::<usize>();
             if total > 131072 {
                 return Err(invalid(
@@ -171,12 +177,20 @@ impl Spec {
 struct Motion {
     times: Vec<f64>,
     easings: Vec<Easing>,
+    spans: Vec<Span>,
     intervals: Vec<Pair>,
     poses: Vec<Pose>,
     clip: Option<String>,
     mask: bool,
     lengths: Vec<f64>,
     children: Vec<usize>,
+}
+
+// Multiple timing segments can share the same pair of source geometries.
+struct Span {
+    interval: usize,
+    from: f64,
+    to: f64,
 }
 
 impl Track {
@@ -200,33 +214,66 @@ impl Track {
             ));
         }
         if let Some(value) = &frames.last().unwrap().easing {
-            Easing::parse(value)?;
+            crate::timing::segments(value, false)?;
         }
         let mut ordered: Vec<_> = frames.iter().collect();
         if self.reverse {
             ordered.reverse();
         }
-        let mut times = Vec::new();
+        let mut anchors = Vec::new();
         let mut easings = Vec::new();
         let mut intervals = Vec::new();
         for f in &ordered {
             let at = if self.reverse { 1.0 - f.at } else { f.at };
             let t = (self.start_ms as f64 + at * duration as f64) / total as f64;
-            if times.last().is_some_and(|&prev| prev >= t) {
+            if anchors.last().is_some_and(|&prev| prev >= t) {
                 return Err(invalid("Keyframes are too close to resolve."));
             }
-            times.push(t);
+            anchors.push(t);
         }
-        for pair in ordered.windows(2) {
+        let initial = &ordered[0].pose;
+        for key in &ordered {
+            key.pose.validate()?;
+            key.pose.compatible(initial)?;
+        }
+        let mut poses = vec![initial.clone()];
+        let mut spans = Vec::new();
+        let mut times = vec![anchors[0]];
+        for (i, pair) in ordered.windows(2).enumerate() {
             let f = if self.reverse { pair[1] } else { pair[0] };
-            let ease = Easing::parse(f.easing.as_deref().unwrap_or("linear"))?;
-            easings.push(if self.reverse { ease.reversed() } else { ease });
-            intervals.push(Pair::parse(&pair[0].svg, &pair[1].svg)?);
-        }
-        let poses: Vec<_> = ordered.iter().map(|f| f.pose.clone()).collect();
-        for p in &poses {
-            p.validate()?;
-            p.compatible(&poses[0])?;
+            let pieces =
+                crate::timing::segments(f.easing.as_deref().unwrap_or("linear"), self.reverse)?;
+            if times.len() + pieces.len() > 256 {
+                return Err(invalid(
+                    "Use at most 256 keys per track after sampling complex easing curves.",
+                ));
+            }
+            let geometry = Pair::parse(&pair[0].svg, &pair[1].svg)?;
+            for piece in pieces {
+                let at = if piece.end == 1. {
+                    anchors[i + 1]
+                } else {
+                    anchors[i] + piece.end * (anchors[i + 1] - anchors[i])
+                };
+                if at <= *times.last().unwrap() {
+                    return Err(invalid("Easing keys are too close to resolve."));
+                }
+                let pose = pair[0].pose.sample_key(&pair[1].pose, piece.to)?;
+                if !(0.0..=1.0).contains(&piece.to) {
+                    for path in &geometry.paths {
+                        path.from.check_fraction(&path.to, piece.to)?;
+                    }
+                }
+                times.push(at);
+                poses.push(pose);
+                easings.push(piece.easing);
+                spans.push(Span {
+                    interval: i,
+                    from: piece.from,
+                    to: piece.to,
+                });
+            }
+            intervals.push(geometry);
         }
         let first = &intervals[0];
         let mut lengths = Vec::new();
@@ -274,6 +321,7 @@ impl Track {
         };
         Ok(Motion {
             poses,
+            spans,
             lengths,
             clip,
             mask: self.mask,

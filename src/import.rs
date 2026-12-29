@@ -1,4 +1,4 @@
-//! Import a ShapeShifter v1 document into an editable, standalone v2 project.
+//! Import a ShapeShifter v1–3 document into an editable, standalone v2 project.
 mod blocks;
 mod layer;
 
@@ -146,7 +146,7 @@ impl<'a> Importer<'a> {
                 ));
             }
             keys.push(Keyframe {
-                at: ms as f64 / self.duration as f64,
+                at: ms / f64::from(self.duration),
                 svg,
                 pose,
                 easing,
@@ -176,11 +176,21 @@ impl<'a> Importer<'a> {
 }
 
 pub(crate) fn convert(doc: &Value) -> Result<(Spec, Vec<String>), Error> {
-    if !doc.is_object() || !doc["version"].is_number() {
-        return Err(bad("Supply a ShapeShifter project with a numeric version."));
-    }
-    if doc["version"] != 1 {
-        return Err(unsupported("Export a ShapeShifter version 1 document."));
+    // All versions use the same structure. ShapeShifter raises the version
+    // when it writes custom curves (2) or transforms on paths (3).
+    match doc.get("version") {
+        None if doc.is_object() => {} // Legacy, unversioned v1.
+        Some(v) if matches!(v.as_u64(), Some(1..=3)) => {}
+        Some(v) if v.is_number() => {
+            return Err(unsupported(
+                "Export a ShapeShifter version 1, 2 or 3 document.",
+            ));
+        }
+        _ => {
+            return Err(bad(
+                "Supply a ShapeShifter project with an integer version.",
+            ));
+        }
     }
     let root = &doc["layers"]["vectorLayer"];
     let dimension = |k: &str| {

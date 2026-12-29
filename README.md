@@ -15,6 +15,18 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 [Agent API](docs/agents.md) · [Timelines](docs/timeline.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
 
+## Morph and validate in one command
+
+![Seven frames from a golden sun to an indigo crescent](docs/sun-moon.png)
+
+```sh
+glyphtween morph examples/sun.svg examples/moon.svg --duration 400 --auto --validate -o day-night.svg --json
+```
+
+In this [animation](docs/sun-moon.svg), the sun's disk changes shape and color while the eight rays fade out. The command writes the SVG to disk and sends a small JSON report to stdout. Check `valid` for sampling findings and read `warnings` for decisions worth reviewing.
+
+`morph` prepares the two icons automatically. The explicit `--auto` flag is optional. Add `--validate` to sample the exported SVG before writing it, or `--strict` to stop without writing if any sample has a finding. Both default to 13 samples at 128 px, including the midpoint. Adjust with `--frames` and `--size`. Select a timing curve with `--easing`, for example `--easing anticipate-overshoot`.
+
 ## Try it locally
 
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
@@ -60,7 +72,11 @@ glyphtween check fixed/from.svg fixed/to.svg --json
 
 `--auto` fits the target to the source viewBox, converts shapes to cubic curves, pairs outlines, splits curves to equalize their counts, and selects winding and starting points. The `fix` command saves both repaired endpoints for inspection and reuse. Warnings on stderr flag ambiguous matches. Check an intermediate frame before shipping a complex morph.
 
-Automatic splitting supports a single convex filled polygon and two separated convex polygons. The play icon above is split along the gap between the pause bars. More complex topology changes need manual edits. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
+The `fix` command produces two strictly compatible paths. It can split a single convex filled polygon to match two separated convex polygons, as with the gap between the pause bars. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
+
+For icons that need more than two compatible SVG endpoints, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. Overlapping compound strokes may crossfade as a whole to preserve their endpoints. Review the warnings and a preview. The layered fallback allows 128 tracks.
+
+To keep an editable timeline instead of writing the animated SVG directly, use `glyphtween animate examples/sun.svg examples/moon.svg --auto --project day-night.json`. Plain `animate` and `check` retain strict compatibility checks. Use explicit colors when interpolating between `currentColor` and a fixed color. Match the fill rule, line cap and join on visible paints.
 
 For disjoint filled targets, GlyphTween matches paths with the same paint as a group. It minimizes total squared movement of the paths' bounding boxes, accounting for subpath counts and closure. An ambiguous assignment produces a warning. A group with more than 128 paths falls back to stable ordering by subpath count and closure. Strokes and overlaps retain document order.
 
@@ -150,7 +166,7 @@ glyphtween preview orbit.json --frames 9 --columns 3 -o orbit.png
 glyphtween export orbit.svg --project orbit.json
 ```
 
-The importer reads ShapeShifter version 1 JSON and creates an editable GlyphTween timeline. Review the warnings and compare the intermediate frames with the source. See [the compatibility table](docs/import.md) for supported effects and limits.
+The importer reads ShapeShifter project formats 1–3 and creates an editable GlyphTween timeline. Review the warnings and compare the intermediate frames with the source. See [the compatibility table](docs/import.md) for supported effects and limits.
 
 ## Integrate a coding agent
 
@@ -160,6 +176,7 @@ Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the 
 glyphtween run docs/inspect.json
 glyphtween schema --command animate
 glyphtween run docs/compact.json
+glyphtween run docs/morph.json
 ```
 
 The [compact example](docs/compact.json) builds two pause bars from one reusable rectangle. It requests `"fields": ["svg", "warnings"]` to leave the full project out of the reply. Omit `fields` for the default response.

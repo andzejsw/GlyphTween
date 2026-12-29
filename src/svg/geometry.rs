@@ -387,6 +387,24 @@ impl Geometry {
         Ok(())
     }
 
+    pub(super) fn check_fraction(&self, other: &Self, t: f64) -> Result<(), Error> {
+        for (i, (a, b)) in self.0.iter().zip(&other.0).enumerate() {
+            if a.parts()
+                .1
+                .iter()
+                .zip(b.parts().1)
+                .any(|(&x, &y)| !valid_number(x + (y - x) * t))
+            {
+                return Err(Error::invalid(
+                    "INVALID_COORDINATE",
+                    "Reduce easing overshoot to keep coordinates within ±1e12.",
+                )
+                .at_command(i + 1));
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn sample(&self, other: &Self, t: f64) -> String {
         let mut out = String::new();
         for (from, to) in self.0.iter().zip(&other.0) {

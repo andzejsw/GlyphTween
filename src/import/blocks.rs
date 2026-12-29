@@ -1,58 +1,17 @@
 //! Convert independently timed ShapeShifter properties to a shared layer timeline.
+use crate::timing::curve::Curve;
 use crate::{Error, svg, timing::Easing};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const KEY_LIMIT: usize = 256;
-type Frame = (u32, Value, Option<String>);
+// ShapeShifter times are integral milliseconds but custom anchors have
+// three decimal places. Microseconds keep every anchor on an integer tick.
+const TICKS: u64 = 1000;
+type Frame = (f64, Value, Option<String>);
 
 fn invalid(hint: &str) -> Error {
     Error::invalid("INVALID_BLOCK", hint)
-}
-
-#[derive(PartialEq)]
-enum Curve {
-    Exact(String, Easing),
-    Cosine,
-}
-
-impl Curve {
-    fn parse(block: &Value) -> Result<Self, Error> {
-        let preset = match block.get("interpolator") {
-            None => "FAST_OUT_SLOW_IN",
-            Some(value) => value
-                .as_str()
-                .ok_or_else(|| invalid("Use a named interpolator."))?,
-        };
-        // Material timing curves and exact quadratic acceleration/deceleration.
-        let css = match preset {
-            "LINEAR" => "linear",
-            "FAST_OUT_SLOW_IN" => "cubic-bezier(0.4,0,0.2,1)",
-            "FAST_OUT_LINEAR_IN" => "cubic-bezier(0.4,0,1,1)",
-            "LINEAR_OUT_SLOW_IN" => "cubic-bezier(0,0,0.2,1)",
-            "ACCELERATE" => {
-                "cubic-bezier(0.3333333333333333,0,0.6666666666666666,0.3333333333333333)"
-            }
-            "DECELERATE" => {
-                "cubic-bezier(0.3333333333333333,0.6666666666666666,0.6666666666666666,1)"
-            }
-            "ACCELERATE_DECELERATE" => return Ok(Self::Cosine),
-            _ => {
-                return Err(Error::unsupported(
-                    "UNSUPPORTED_INTERPOLATOR",
-                    "Choose LINEAR, a Material timing preset, ACCELERATE, DECELERATE or ACCELERATE_DECELERATE.",
-                ));
-            }
-        };
-        Ok(Self::Exact(css.into(), Easing::parse(css)?))
-    }
-
-    fn sample(&self, t: f64) -> f64 {
-        match self {
-            Self::Exact(_, ease) => ease.sample(t),
-            Self::Cosine => 0.5 - 0.5 * (std::f64::consts::PI * t).cos(),
-        }
-    }
 }
 
 #[derive(PartialEq)]
@@ -140,8 +99,8 @@ impl Key {
 
 struct Block<'a> {
     kind: &'a str,
-    start: u32,
-    end: u32,
+    start: u64,
+    end: u64,
     from: Key,
     to: Key,
     curve: Curve,
@@ -153,7 +112,7 @@ impl<'a> Block<'a> {
             raw[name]
                 .as_f64()
                 .filter(|&n| n.fract() == 0. && (0.0..=f64::from(duration)).contains(&n))
-                .map(|n| n as u32)
+                .map(|n| n as u64 * TICKS)
                 .ok_or_else(|| {
                     invalid("Use integer startTime and endTime within the animation duration.")
                 })
@@ -171,20 +130,42 @@ impl<'a> Block<'a> {
         if let (Key::Path(a), Key::Path(b)) = (&from, &to) {
             svg::sample_d(a, b, 0.)?;
         }
+        let preset = match raw.get("interpolator") {
+            None => "FAST_OUT_SLOW_IN",
+            Some(value) => value.as_str().ok_or_else(|| {
+                invalid("Use an interpolator name or a custom easing path string.")
+            })?,
+        };
         Ok(Self {
             kind,
             start,
             end,
             from,
             to,
-            curve: Curve::parse(raw)?,
+            curve: Curve::parse(preset)?,
         })
     }
 
-    fn at(&self, time: u32) -> Result<Value, Error> {
-        let t = f64::from(time.clamp(self.start, self.end) - self.start)
-            / f64::from(self.end - self.start);
-        self.from.interpolate(&self.to, self.curve.sample(t))
+    fn fraction(&self, time: u64) -> f64 {
+        (time.clamp(self.start, self.end) - self.start) as f64 / (self.end - self.start) as f64
+    }
+
+    fn at(&self, name: &str, time: u64) -> Result<Value, Error> {
+        let t = self.curve.sample(self.fraction(time));
+        let value = self.from.interpolate(&self.to, t)?;
+        // ShapeShifter applies property constraints after interpolation.
+        // Preserve the full range on transforms and path data.
+        if !(0.0..=1.0).contains(&t)
+            && let Some(n) = value.as_f64()
+        {
+            return Ok(match name {
+                "alpha" | "fillAlpha" | "strokeAlpha" | "trimPathStart" | "trimPathEnd"
+                | "trimPathOffset" => n.clamp(0., 1.).into(),
+                "strokeWidth" => n.max(0.).into(),
+                _ => value,
+            });
+        }
+        Ok(value)
     }
 }
 
@@ -192,7 +173,7 @@ fn check_continuity(
     layer: &Value,
     name: &str,
     blocks: &mut Vec<Block<'_>>,
-    times: &mut BTreeSet<u32>,
+    times: &mut BTreeSet<u64>,
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
     blocks.sort_by_key(|b| b.start);
@@ -216,10 +197,16 @@ fn check_continuity(
         }
     }
     let first = &blocks[0];
-    if first.start > 0
-        && let Some(value) = layer.get(name)
-    {
-        let base = Key::parse(first.kind, value)?;
+    if first.start > 0 {
+        // Default-valued properties are omitted from saved projects.
+        let base = match layer.get(name) {
+            Some(value) => Key::parse(first.kind, value)?,
+            None if first.kind == "number" => Key::Number(match name {
+                "alpha" | "fillAlpha" | "strokeAlpha" | "scaleX" | "scaleY" | "trimPathEnd" => 1.,
+                _ => 0.,
+            }),
+            None => return Ok(()),
+        };
         if base != first.from
             && !(layer["type"] == "mask" && base.empty_clip() && first.from.empty_clip())
         {
@@ -229,12 +216,12 @@ fn check_continuity(
             // Hold the original value up to the last whole millisecond before
             // ShapeShifter switches to the first block's fromValue.
             let end = first.start;
-            times.insert(end - 1);
+            times.insert(end - TICKS);
             blocks.insert(
                 0,
                 Block {
                     kind: "number",
-                    start: end - 1,
+                    start: end - TICKS,
                     end,
                     from: base,
                     to: Key::Number(*target),
@@ -243,7 +230,7 @@ fn check_continuity(
             );
             let id = layer["id"].as_str().unwrap_or("?");
             warnings.push(format!(
-                "Layer {id} approximates the initial {name} jump at {end} ms with a 1 ms linear transition."
+                "Layer {id} approximates the initial {name} jump at {} ms with a 1 ms linear transition.", end / TICKS
             ));
         }
     }
@@ -252,28 +239,27 @@ fn check_continuity(
 
 // Each output interval has one easing shared by every animated property.
 // Linear segments can be split exactly. An interrupted nonlinear curve, a
-// cosine or differing simultaneous curves need intermediate sample keys.
+// non-representable spline or conflicting curves need intermediate samples.
 fn easing<'a>(
     active: impl Iterator<Item = &'a Block<'a>>,
-    start: u32,
-    end: u32,
+    start: u64,
+    end: u64,
 ) -> Result<Option<String>, ()> {
     let mut css = None;
     for block in active {
         if block.start > start || block.end < end || block.from == block.to {
             continue;
         }
-        let Curve::Exact(name, _) = &block.curve else {
-            return Err(());
-        };
-        if (name != "linear" && (block.start != start || block.end != end))
-            || css.is_some_and(|prev| prev != name)
-        {
+        let name = block
+            .curve
+            .exact(block.fraction(start), block.fraction(end))
+            .ok_or(())?;
+        if css.as_ref().is_some_and(|prev| *prev != name) {
             return Err(());
         }
         css = Some(name);
     }
-    Ok(css.cloned())
+    Ok(css)
 }
 
 pub(super) fn frames(
@@ -286,7 +272,8 @@ pub(super) fn frames(
         return Err(invalid("Provide a layer object and a positive duration."));
     }
     let mut tracks = BTreeMap::<&str, Vec<Block>>::new();
-    let mut times = BTreeSet::from([0, duration]);
+    let total = u64::from(duration) * TICKS;
+    let mut times = BTreeSet::from([0, total]);
     let limit = || {
         Error::unsupported(
             "IMPORT_KEY_LIMIT",
@@ -298,8 +285,14 @@ pub(super) fn frames(
             .as_str()
             .filter(|s| !s.is_empty())
             .ok_or_else(|| invalid("Each block needs a propertyName."))?;
-        let block = Block::parse(raw, duration)?;
+        let block = Block::parse(raw, duration).map_err(|mut err| {
+            err.hint = format!("Layer {} ({name}): {}", layer["id"], err.hint);
+            err
+        })?;
         times.extend([block.start, block.end]);
+        for x in block.curve.joints() {
+            times.insert(block.start + ((block.end - block.start) as f64 * x).round() as u64);
+        }
         if times.len() > KEY_LIMIT {
             return Err(limit());
         }
@@ -314,6 +307,7 @@ pub(super) fn frames(
     let times: Vec<_> = times.into_iter().collect();
     let mut keys = BTreeMap::new();
     let mut sampled = Vec::new();
+    let mut sampled_properties = BTreeSet::new();
     for interval in times.windows(2) {
         let (start, end) = (interval[0], interval[1]);
         match easing(tracks.values().flatten(), start, end) {
@@ -321,25 +315,37 @@ pub(super) fn frames(
                 keys.insert(start, css);
             }
             Err(()) => {
+                for (&name, blocks) in &tracks {
+                    if blocks
+                        .iter()
+                        .any(|b| b.start <= start && end <= b.end && b.from != b.to)
+                    {
+                        sampled_properties.insert(name);
+                    }
+                }
                 sampled.push((start, end));
                 keys.insert(start, None);
             }
         }
     }
-    keys.insert(duration, None);
+    keys.insert(total, None);
     if !sampled.is_empty() {
-        let steps = ((KEY_LIMIT - keys.len()) / sampled.len() + 1).min(24) as u32;
+        let steps = ((KEY_LIMIT - keys.len()) / sampled.len() + 1).min(24) as u64;
         if steps < 2 {
             return Err(limit());
         }
         for (start, end) in sampled {
             let n = steps.min(end - start);
             for i in 1..n {
-                let delta = u64::from(end - start) * u64::from(i) / u64::from(n);
-                keys.insert(start + delta as u32, None);
+                let delta = (end - start) * i / n;
+                keys.insert(start + delta, None);
             }
         }
-        warnings.push("Approximated concurrent or cosine easing with bounded linear samples. Check intermediate frames.".into());
+        warnings.push(format!(
+            "Approximated easing on layer {} ({}) with up to {steps} linear intervals per segment. Check intermediate frames.",
+            layer["id"].as_str().unwrap_or("?"),
+            sampled_properties.into_iter().collect::<Vec<_>>().join(", ")
+        ));
     }
     let mut out = Vec::with_capacity(keys.len());
     let mut bytes = 0;
@@ -349,7 +355,7 @@ pub(super) fn frames(
             let index = blocks
                 .partition_point(|b| b.start <= time)
                 .saturating_sub(1);
-            frame[name] = blocks[index].at(time)?;
+            frame[name] = blocks[index].at(name, time)?;
         }
         bytes += frame.to_string().len();
         if bytes > 16 * 1024 * 1024 {
@@ -358,7 +364,7 @@ pub(super) fn frames(
                 "Reduce geometry or keyframes to fit the 16 MiB layer limit.",
             ));
         }
-        out.push((time, frame, ease));
+        out.push((time as f64 / TICKS as f64, frame, ease));
     }
     Ok(out)
 }
@@ -381,7 +387,7 @@ mod tests {
         let keys = frames(&json!({"rotation":0}), &[&b, &a], 600, &mut warnings).unwrap();
         let values: Vec<_> = keys
             .iter()
-            .map(|(ms, key, _)| (*ms, key["rotation"].as_f64().unwrap()))
+            .map(|(ms, key, _)| (*ms as u32, key["rotation"].as_f64().unwrap()))
             .collect();
         assert_eq!(
             values,
@@ -411,7 +417,7 @@ mod tests {
         let mut warnings = Vec::new();
         let keys = frames(&json!({}), &[&shape, &paint, &turn], 240, &mut warnings).unwrap();
         assert!(keys.len() <= 256 && !warnings.is_empty());
-        let (_, mid, ease) = keys.iter().find(|k| k.0 == 120).unwrap();
+        let (_, mid, ease) = keys.iter().find(|k| k.0 == 120.).unwrap();
         assert_eq!(mid["pathData"], "M0 0 L15 0");
         assert_eq!(mid["fillColor"], "#80808080");
         assert!((mid["rotation"].as_f64().unwrap() - 20.).abs() < 1e-8);
@@ -437,13 +443,40 @@ mod tests {
         let keys = frames(&json!({"id":"93","alpha":1}), &[&alpha], 900, &mut warnings).unwrap();
         let values = keys
             .iter()
-            .map(|(ms, key, _)| (*ms, key["alpha"].as_f64().unwrap()))
+            .map(|(ms, key, _)| (*ms as u32, key["alpha"].as_f64().unwrap()))
             .collect::<Vec<_>>();
         assert_eq!(values, [(0, 1.), (499, 1.), (500, 0.4), (900, 1.)]);
         assert_eq!(keys[1].2.as_deref(), Some("linear"));
         assert_eq!(keys[2].2.as_deref(), Some("cubic-bezier(0.4,0,0.2,1)"));
         assert_eq!(warnings.len(), 1);
         assert!(warnings[0].contains("1 ms"));
+        let omitted_default = frames(&json!({"id":"93"}), &[&alpha], 900, &mut vec![]).unwrap();
+        assert_eq!(omitted_default, keys);
+    }
+
+    #[test]
+    fn overshoot_extends_geometry_but_respects_paint_constraints() {
+        let mut shape = json!({"propertyName":"pathData","type":"path","startTime":0,"endTime":480,
+            "fromValue":"M0 0 H10","toValue":"M0 0 H18","interpolator":"ANTICIPATE_OVERSHOOT"});
+        let mut alpha = json!({"propertyName":"fillAlpha","type":"number","startTime":0,"endTime":480,
+            "fromValue":0,"toValue":1,"interpolator":"ANTICIPATE_OVERSHOOT"});
+        let width = json!({"propertyName":"strokeWidth","type":"number","startTime":0,"endTime":480,
+            "fromValue":0,"toValue":8,"interpolator":"ANTICIPATE_OVERSHOOT"});
+        let keys = frames(&json!({}), &[&shape, &alpha, &width], 480, &mut vec![]).unwrap();
+        let key = |time| &keys.iter().find(|k| k.0 == time).unwrap().1;
+        assert_eq!(key(120.)["pathData"], "M0 0 L9 0");
+        assert_eq!(key(120.)["fillAlpha"], 0.);
+        assert_eq!(key(120.)["strokeWidth"], 0.);
+        assert_eq!(key(360.)["pathData"], "M0 0 L19 0");
+        assert_eq!(key(360.)["fillAlpha"], 1.);
+        assert_eq!(key(360.)["strokeWidth"], 9.);
+
+        shape["interpolator"] = json!("M0 0 C0 0 0 1 1 1");
+        alpha["interpolator"] = json!("LINEAR");
+        let keys = frames(&json!({}), &[&shape, &alpha], 480, &mut vec![]).unwrap();
+        let (_, values, _) = keys.iter().find(|k| k.0 == 60.).unwrap();
+        assert_eq!(values["pathData"], "M0 0 L14 0");
+        assert_eq!(values["fillAlpha"], 0.125);
     }
 
     #[test]

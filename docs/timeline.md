@@ -30,6 +30,17 @@ glyphtween frame --project docs/two-tracks.json --at 0.6 -o lower-peak.svg
 - Within each track, list keyframes in increasing order from `"at": 0` to `"at": 1`. These fractions refer to **that track's duration**. Set `svg` to the complete SVG string. Use the same `viewBox` throughout and keep path order, command structure and styles consistent within each track.
 - Set `easing` on the keyframe that starts each interval. Choose `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` or `cubic-bezier(x1,y1,x2,y2)`. Keep all four control values between 0 and 1. Quote the Bézier expression when passing it to `--easing` in a shell.
 
+### Bounce, overshoot and multi-segment curves
+
+The CLI, JSON requests and project keyframes also accept `bounce`, `anticipate`, `overshoot`, `anticipate-overshoot` and [custom easing paths](import.md#custom-easing-and-approximations).
+
+```sh
+glyphtween morph examples/sun.svg examples/moon.svg --duration 750 --easing bounce --validate -o bounce.svg
+glyphtween animate examples/play.svg examples/pause.svg --easing "M0 0 L0.3 0.6 C0.5 0.7 0.75 1 1 1" -o custom.svg
+```
+
+The second command reaches 60% progress after 30% of the duration. Progress may move backwards or go outside the endpoints. Color channels and opacities stay in range. Overshoot can move geometry outside the viewBox, so inspect the validation report. The renderer keeps representable cubic segments and approximates excursions with up to 24 linear intervals per segment. Each track allows 256 keys after expansion. Use fewer keyframes or simpler curves if the track exceeds this limit.
+
 Version 1 projects still work. To edit an older project as a timeline, save a version 2 copy.
 
 ```sh

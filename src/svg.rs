@@ -1,6 +1,8 @@
 //! A deliberately small SVG subset. Never copy untrusted XML into an export.
 
+mod correspond;
 mod geometry;
+pub(crate) mod morph;
 mod normalize;
 pub(crate) mod pose;
 mod repair;
@@ -72,7 +74,7 @@ impl Pair {
                 return Err(Error::unsupported(
                     "STYLE_MISMATCH",
                     format!(
-                        "Use identical {key} values on matching paths. Only geometry is animated."
+                        "Use identical {key} values in strict mode. To animate paint changes, use morph or animate --auto."
                     ),
                 )
                 .at_path(i + 1));

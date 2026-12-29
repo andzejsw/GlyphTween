@@ -16,6 +16,7 @@ mod edits;
 mod error;
 mod exports;
 mod import;
+mod morph;
 mod project;
 mod quality;
 mod sampling;

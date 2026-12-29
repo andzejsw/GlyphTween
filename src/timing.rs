@@ -1,5 +1,8 @@
 //! Shared timing curves for sampled frames and SVG keySplines.
+pub(crate) mod curve;
+mod segments;
 use crate::Error;
+pub(crate) use segments::segments;
 
 #[derive(Clone, Debug, Copy, PartialEq, Default)]
 pub struct Easing(Option<[f64; 4]>);
@@ -9,7 +12,7 @@ impl Easing {
         let invalid = || {
             Error::invalid(
                 "INVALID_EASING",
-                "Use linear, ease, ease-in, ease-out, ease-in-out or cubic-bezier(x1,y1,x2,y2) with four numbers between 0 and 1.",
+                "Use a timing preset or cubic-bezier(x1,y1,x2,y2) with four numbers between 0 and 1.",
             )
         };
         let points = match s.trim() {

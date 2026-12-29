@@ -10,7 +10,7 @@ The CLI, Rust library and optional MCP server share one JSON request format. Sup
 - Run `glyphtween batch requests.json --jobs 4` for a JSON array of 1–256 independent requests. Choose 1–16 workers. The default is 1. The `results` array preserves request order. Inspect each item's `ok` when a batch exits with status 3. Input is limited to 16 MiB and the combined batch response to 64 MiB.
 - In Rust, pass a `serde_json::Value` to `glyphtween::execute`. It returns `Result<Value, glyphtween::Error>`. Use `glyphtween::error_report(&error)` to serialize a failure.
 
-The CLI version, response version and project version are independent. In GlyphTween 1.0, responses use `"version": 1`. The library's `schema()` and the CLI's `schema --json` return the same JSON Schema (draft 2020-12) for request fields. The engine validates embedded SVG and project contents during execution. Unknown request fields are errors. Accept additional response fields and use `code` for branching because the human-readable `hint` may change.
+The CLI version, response version and project version are independent. GlyphTween 1.x responses use `"version": 1`. The library's `schema()` and the CLI's `schema --json` return the same JSON Schema (draft 2020-12) for request fields. The engine validates embedded SVG and project contents during execution. Unknown request fields are errors. Accept additional response fields and use `code` for branching because the human-readable `hint` may change.
 
 Use the [timeline guide](timeline.md) for version 2 projects. The original two-file CLI workflow still saves version 1 for a simple linear pair. Both versions can be exported directly. Use `migrate` to turn a version 1 project into an editable timeline. The JSON `animate` operation always returns version 2.
 
@@ -25,7 +25,7 @@ Try this request with [the input file](inspect.json).
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `fix`, `animate`, `import` and `validate`. The response always includes `version` and `ok`. Validation also keeps `valid`. Failures keep the complete diagnostic. Omit `fields` for the full result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -40,7 +40,23 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The focused `animate` schema takes 300 tokens. The full schema grew from 1,076 to 1,250 tokens to describe field selection. Cache the full schema when you need several commands. The tokenizer is only used for measurement and is not required by GlyphTween.
+The focused `animate` and `morph` schemas take 306 and 199 tokens respectively. The full schema grew from 1,076 tokens in 1.0 to 1,250 in 1.1 and 1,422 in 1.2. Cache the full schema when you need several commands. The tokenizer is only used for measurement and is not required by GlyphTween.
+
+## Morph and check in one request
+
+Run `glyphtween run docs/morph.json` for a [compact example](morph.json), or use `glyphtween schema --command morph` for the request schema. The operation matches geometry and paint, builds a timeline, and validates the exported SVG. The defaults are 300 ms, 13 samples and 128 px per tile. Optional inputs include `duration_ms`, `easing`, `map`, `frames` and `size`. Keep the request’s easing string within 64 KiB.
+
+The default reply includes `svg`, `warnings`, `repairs` and `valid`. Request `project` explicitly in `fields` for the editable timeline. Branch on `ok` first, then on `valid`. A successful operation can still flag clipping or other issues. Warnings include matching decisions even if `valid` is true. The repair count is zero or one for a single geometry-repair pass, or the number of tracks produced by layered repair.
+
+When a local file is the goal, the CLI avoids sending SVG data back to the model. For the [sun](../examples/sun.svg) to [moon](../examples/moon.svg) transition, these are measured output token counts with the tokenizer above.
+
+| Operation | Tokens |
+|---|---:|
+| `morph` with SVG, project, warnings and repair count | 4,103 |
+| Default in-memory `morph` | 1,666 |
+| File CLI with `--validate -o target/day-night.svg --json` | 55 |
+| In-memory `"fields":["repairs","warnings"]` | 48 |
+| In-memory `"fields":["valid"]` | 13 |
 
 ## Generate, repair and verify
 
@@ -69,12 +85,13 @@ For a short script, `auto` combines preparation and alignment with animation.
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |
 | `animate` | `from` and `to`, or a `keyframes` array of SVG strings | `svg`, `project`, `warnings` |
+| `morph` | `from`, `to` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
 | `validate` | `project` or `svg`, optional `frames` | `valid`, counts and `warnings` |
 | `preview` | `project` or `svg` | `png_base64` |
 | `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
-| `import` | ShapeShifter v1 object in `source` | v2 `project`, `warnings` |
+| `import` | ShapeShifter v1–3 object in `source` | v2 `project`, `warnings` |
 
 Use `format: "vector"` with `at` for static Android output. Use `frames` with `sheet`, `svg-frames` or `png-frames`. Only `sheet` accepts `columns` on export, and only `png-frames` accepts `size`. JSON frame exports allow up to 32 MiB of combined frame data including base64 expansion. For larger sequences, use the CLI's file exporter.
 

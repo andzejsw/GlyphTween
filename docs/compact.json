@@ -1,0 +1,8 @@
+{
+  "command": "animate",
+  "from": "<svg viewBox='0 0 24 24'><path fill='#4f46e5' d='M6 4 L18 12 L6 20 Z'/></svg>",
+  "to": "<svg viewBox='0 0 24 24' fill='#4f46e5'><defs><rect id='bar' width='4' height='16'/></defs><use href='#bar' x='6' y='4'/><use href='#bar' x='14' y='4'/></svg>",
+  "auto": true,
+  "duration_ms": 300,
+  "fields": ["svg", "warnings"]
+}

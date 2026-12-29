@@ -2,6 +2,7 @@ use super::{Error, number, valid_number};
 use svgtypes::{PathParser, PathSegment, Transform};
 mod align;
 mod split;
+pub(super) use align::assignment;
 
 #[cfg(test)]
 mod tests;
@@ -347,6 +348,17 @@ impl Geometry {
 
     pub(super) fn stats(&self) -> (usize, usize) {
         (self.0.len(), self.subpaths())
+    }
+
+    // Number of open and closed subpaths. Repeated Z commands still close
+    // only one contour, consistent with the alignment parser.
+    pub(super) fn topology(&self) -> (usize, usize) {
+        let closed = self
+            .0
+            .windows(2)
+            .filter(|pair| !matches!(pair[0], Segment::Close) && matches!(pair[1], Segment::Close))
+            .count();
+        (self.subpaths() - closed, closed)
     }
 
     pub(super) fn check(&self, other: &Self) -> Result<(), Error> {

@@ -44,6 +44,8 @@ glyphtween normalize examples/pin.svg --view-box "0 0 24 24" --cubic -o pin-24.s
 
 `inspect` counts paths, subpaths and commands after conversion without writing a file. `normalize` converts circles, ellipses, rectangles including rounded corners, lines, polygons, polylines and paths into absolute path data. It flattens nested groups, inherited presentation attributes, simple inline styles and affine transforms.
 
+Use `<defs>` and `<use href="#id">` to reuse a shape or group in the same file. Normalization expands nested and forward references, including `xlink:href`, with the instance's position, transforms and inherited paint. Each ID must be unique. External or circular references, `<symbol>`, instance sizing with `width` or `height`, and opacity on a whole instance are unsupported. The limits are 64 levels, 16,384 element visits and 16 MiB of referenced markup.
+
 The optional viewBox centers the artwork and fits it uniformly. Use the same target on both inputs to align different canvases. Arcs are approximated with cubic Bézier segments. Add `--cubic` to elevate lines and quadratic curves as well. A normalized pair can still need different point counts or ordering corrected.
 
 Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
@@ -60,7 +62,9 @@ glyphtween check fixed/from.svg fixed/to.svg --json
 
 Automatic splitting supports a single convex filled polygon and two separated convex polygons. The play icon above is split along the gap between the pause bars. More complex topology changes need manual edits. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
 
-Disjoint filled paths can be reordered by proximity. Strokes or overlapping artwork retain document order. To specify target order, pass a 1-based permutation such as `--map 2,1` to `fix` or `animate --auto`. This can affect paint order.
+For disjoint filled targets, GlyphTween matches paths with the same paint as a group. It minimizes total squared movement of the paths' bounding boxes, accounting for subpath counts and closure. An ambiguous assignment produces a warning. A group with more than 128 paths falls back to stable ordering by subpath count and closure. Strokes and overlaps retain document order.
+
+To specify target order, pass a 1-based permutation such as `--map 2,1` to `fix` or `animate --auto`. This can affect paint order.
 
 ```sh
 glyphtween reverse examples/play.svg --path 1 --subpath 2 -o reversed.svg
@@ -154,8 +158,11 @@ Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the 
 
 ```sh
 glyphtween run docs/inspect.json
-glyphtween schema --json
+glyphtween schema --command animate
+glyphtween run docs/compact.json
 ```
+
+The [compact example](docs/compact.json) builds two pause bars from one reusable rectangle. It requests `"fields": ["svg", "warnings"]` to leave the full project out of the reply. Omit `fields` for the default response.
 
 ## A repair loop for agents
 

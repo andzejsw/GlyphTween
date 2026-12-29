@@ -6,6 +6,8 @@ use super::{
 use roxmltree::Node;
 use svgtypes::Transform;
 
+mod instances;
+
 pub struct Icon {
     pub(super) viewport: [f64; 4],
     pub(super) paths: Vec<Path>,
@@ -40,6 +42,7 @@ impl Icon {
         };
         let viewport = target.unwrap_or(source);
         let mut builder = Builder {
+            instances: instances::Instances::resolve(root)?,
             paths: Vec::new(),
             count: 0,
             cubic,
@@ -139,92 +142,37 @@ fn scale_stroke(style: &mut Style, t: Transform) -> Result<(), Error> {
     Ok(())
 }
 
-struct Builder {
+struct Builder<'a, 'input> {
+    instances: instances::Instances<'a, 'input>,
     paths: Vec<Path>,
     count: usize,
     cubic: bool,
 }
 
-impl Builder {
+impl<'a, 'input> Builder<'a, 'input> {
     fn visit(
         &mut self,
-        node: Node<'_, '_>,
+        node: Node<'a, 'input>,
         inherited: &Style,
         parent: Transform,
         depth: usize,
     ) -> Result<(), Error> {
         let tag = node.tag_name().name();
-        if depth > 64 {
-            return Err(Error::unsupported(
-                "GROUP_DEPTH",
-                "Flatten nested groups to at most 64 levels.",
-            ));
-        }
-        if node.tag_name().namespace() != node.document().root_element().tag_name().namespace() {
-            return Err(Error::unsupported(
-                "UNSUPPORTED_ELEMENT",
-                "Remove foreign namespaces.",
-            ));
-        }
-        if matches!(tag, "title" | "desc") && !node.children().any(|n| n.is_element()) {
+        instances::check_depth(depth)?;
+        let target = self.instances.target(node)?;
+        if matches!(tag, "defs" | "title" | "desc") {
             return Ok(());
         }
-        if node
-            .children()
-            .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
-        {
-            return Err(Error::unsupported(
-                "UNSUPPORTED_CONTENT",
-                "Convert text to paths and inline styles.",
-            ));
-        }
-        let transform = node
-            .attribute("transform")
-            .unwrap_or("")
-            .parse::<Transform>()
-            .map_err(|_| Error::invalid("INVALID_TRANSFORM", "Check transform syntax."))?;
+        let (mut style, transform) = presentation(node, inherited)?;
         let matrix = compose(parent, transform)?;
-        let mut style = inherited.clone();
-        for attr in node.attributes() {
-            let name = attr.name();
-            if attr.namespace().is_some() {
-                return Err(Error::unsupported(
-                    "UNSUPPORTED_ATTRIBUTE",
-                    format!("Remove namespaced attribute {name}."),
-                ));
-            }
-            if matches!(name, "id" | "transform" | "style")
-                || (depth == 0 && matches!(name, "width" | "height" | "viewBox"))
-                || shapes::is_geometry_attribute(tag, name)
-            {
-                continue;
-            }
-            property(&mut style, tag, name, attr.value().trim())?;
-        }
-        // Inline CSS declarations take precedence over presentation attributes.
-        for rule in node
-            .attribute("style")
-            .unwrap_or("")
-            .split(';')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            let (key, value) = rule.split_once(':').ok_or_else(|| {
-                Error::invalid("INVALID_STYLE", "Use name: value pairs in style.")
-            })?;
-            property(&mut style, tag, key.trim(), value.trim())?;
-        }
-        if depth == 0 || tag == "g" {
+        if let Some(target) = target {
+            // Inherit from the use site, never from the template's ancestors.
+            self.visit(target, &style, matrix, depth + 1)?;
+        } else if depth == 0 || tag == "g" {
             for child in node.children().filter(Node::is_element) {
                 self.visit(child, &style, matrix, depth + 1)?;
             }
         } else {
-            if node.children().any(|n| n.is_element()) {
-                return Err(Error::unsupported(
-                    "UNSUPPORTED_ELEMENT",
-                    "Remove nested elements within shapes.",
-                ));
-            }
             let index = self.paths.len() + 1;
             if index > MAX_PATHS {
                 return Err(Error::unsupported(
@@ -240,4 +188,83 @@ impl Builder {
         }
         Ok(())
     }
+}
+
+fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transform), Error> {
+    let tag = node.tag_name().name();
+    if node.tag_name().namespace() != node.document().root_element().tag_name().namespace() {
+        return Err(Error::unsupported(
+            "UNSUPPORTED_ELEMENT",
+            "Remove foreign namespaces.",
+        ));
+    }
+    if matches!(tag, "title" | "desc") && !node.children().any(|n| n.is_element()) {
+        return Ok((Style::new(), Transform::default()));
+    }
+    if node
+        .children()
+        .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
+    {
+        return Err(Error::unsupported(
+            "UNSUPPORTED_CONTENT",
+            "Convert text to paths and inline styles.",
+        ));
+    }
+    let transform = node
+        .attribute("transform")
+        .unwrap_or("")
+        .parse::<Transform>()
+        .map_err(|_| Error::invalid("INVALID_TRANSFORM", "Check transform syntax."))?;
+    let transform = if tag == "use" {
+        let x = shapes::length(node, "x")?;
+        let y = shapes::length(node, "y")?;
+        compose(transform, Transform::new(1., 0., 0., 1., x, y))?
+    } else {
+        transform
+    };
+    // Opacity on a use composites the whole instance, just as on a group.
+    let style_tag = if matches!(tag, "use" | "defs") {
+        "g"
+    } else {
+        tag
+    };
+    let mut style = inherited.clone();
+    for attr in node.attributes() {
+        let name = attr.name();
+        if tag == "use"
+            && name == "href"
+            && matches!(attr.namespace(), None | Some(instances::XLINK))
+        {
+            continue;
+        }
+        if attr.namespace().is_some() {
+            return Err(Error::unsupported(
+                "UNSUPPORTED_ATTRIBUTE",
+                format!("Remove namespaced attribute {name}."),
+            ));
+        }
+        if matches!(name, "id" | "transform" | "style")
+            || (tag == "use" && matches!(name, "x" | "y"))
+            || (node == node.document().root_element()
+                && matches!(name, "width" | "height" | "viewBox"))
+            || shapes::is_geometry_attribute(tag, name)
+        {
+            continue;
+        }
+        property(&mut style, style_tag, name, attr.value().trim())?;
+    }
+    // Inline CSS declarations take precedence over presentation attributes.
+    for rule in node
+        .attribute("style")
+        .unwrap_or("")
+        .split(';')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let (key, value) = rule
+            .split_once(':')
+            .ok_or_else(|| Error::invalid("INVALID_STYLE", "Use name: value pairs in style."))?;
+        property(&mut style, style_tag, key.trim(), value.trim())?;
+    }
+    Ok((style, transform))
 }

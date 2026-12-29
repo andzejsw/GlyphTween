@@ -87,6 +87,105 @@ fn repair_animate_and_sample_with_no_files() {
 }
 
 #[test]
+fn selected_results_match_the_default_and_still_validate() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut request = json!({"command":"animate","from":TRIANGLE,"to":PAUSE,"auto":true});
+    let full = run(&dir, request.clone(), 0);
+    request["fields"] = json!(["svg", "warnings"]);
+    let slim = run(&dir, request.clone(), 0);
+    assert_eq!(
+        slim,
+        json!({"ok":true,"version":1,"svg":full["svg"],"warnings":full["warnings"]})
+    );
+    request["fields"] = json!(["warnings"]);
+    let minimal = glyphtween::execute(request.clone()).unwrap();
+    assert!(minimal.to_string().len() * 5 < full.to_string().len());
+    request["auto"] = json!(false);
+    assert_eq!(run(&dir, request, 3)["code"], "SUBPATH_COUNT_MISMATCH");
+    let invalid = json!({"command":"validate","svg":"<svg viewBox='0 0 24 24'><path d='M1 1L4 4'/></svg>",
+        "fields":["frames"],"frames":2});
+    assert_eq!(
+        run(&dir, invalid, 0),
+        json!({"version":1,"ok":true,"valid":false,"frames":2})
+    );
+}
+
+#[test]
+fn compact_example_and_warnings_only_requests_work_end_to_end() {
+    let request = serde_json::from_str::<Value>(include_str!("../docs/compact.json")).unwrap();
+    let output = glyphtween::execute(request.clone()).unwrap();
+    assert!(output.get("project").is_none());
+    let report = glyphtween::execute(json!({
+        "command":"validate","svg":output["svg"],"frames":13,"fields":["valid"]
+    }))
+    .unwrap();
+    assert_eq!(report, json!({"ok":true,"version":1,"valid":true}));
+    let fixed = glyphtween::execute(json!({
+        "command":"fix","from":request["from"],"to":request["to"],"fields":["warnings"]
+    }))
+    .unwrap();
+    assert_eq!(
+        fixed,
+        json!({"ok":true,"version":1,"warnings":output["warnings"]})
+    );
+    let source = serde_json::from_str::<Value>(include_str!("../docs/orbit.shapeshifter")).unwrap();
+    let imported = glyphtween::execute(json!({
+        "command":"import","source":source,"fields":["warnings"]
+    }))
+    .unwrap();
+    assert_eq!(imported, json!({"ok":true,"version":1,"warnings":[]}));
+}
+
+#[test]
+fn field_errors_are_isolated_and_focused_schema_matches_full_schema() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tasks: Vec<_> = [
+        json!(null),
+        json!("paths"),
+        json!([]),
+        json!(["paths", "paths"]),
+        json!(["unknown"]),
+        json!([42]),
+        json!(["paths"]),
+    ]
+    .into_iter()
+    .map(|keys| json!({"command":"inspect","svg":PLAY,"fields":keys}))
+    .collect();
+    tasks.insert(
+        0,
+        json!({"command":"check","from":PLAY,"to":PAUSE,"fields":["paths"]}),
+    );
+    let out = cli(
+        &dir,
+        &["batch", "--jobs", "2"],
+        &json!(tasks).to_string(),
+        3,
+    );
+    let batch: Value = serde_json::from_str(&out).unwrap();
+    let results = batch["results"].as_array().unwrap();
+    assert!(results[..7].iter().all(|r| r["code"] == "INVALID_REQUEST"));
+    assert_eq!(results[7], json!({"version":1,"ok":true,"paths":1}));
+
+    let text = cli(&dir, &["schema", "--command", "animate", "--json"], "", 0);
+    let focused = glyphtween::command_schema("animate").unwrap();
+    let full = glyphtween::schema();
+    assert_eq!(serde_json::from_str::<Value>(&text).unwrap(), focused);
+    assert_eq!(focused["oneOf"].as_array().unwrap().len(), 1);
+    assert!(
+        full["oneOf"]
+            .as_array()
+            .unwrap()
+            .contains(&focused["oneOf"][0])
+    );
+    assert!(text.len() * 2 < full.to_string().len());
+    let err = cli(&dir, &["schema", "--command", "unknown"], "", 2);
+    assert_eq!(
+        serde_json::from_str::<Value>(&err).unwrap()["code"],
+        "INVALID_REQUEST"
+    );
+}
+
+#[test]
 fn mixed_batches_keep_order_and_continue_after_errors() {
     let dir = tempfile::tempdir().unwrap();
     let requests = json!([
@@ -145,7 +244,7 @@ fn malformed_requests_return_json_and_never_resolve_svg_filenames() {
 #[test]
 fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let dir = tempfile::tempdir().unwrap();
-    let request = json!({"command":"check","from":PLAY,"to":PAUSE});
+    let request = json!({"command":"animate","from":PLAY,"to":PAUSE,"fields":["svg"]});
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -175,5 +274,6 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     assert_eq!(tools[0]["inputSchema"]["type"], "object");
     let text = replies[2]["result"]["content"][0]["text"].as_str().unwrap();
     let result: Value = serde_json::from_str(text).unwrap();
+    assert!(result["svg"].is_string() && result.get("project").is_none());
     assert_eq!(result, run(&dir, request, 0));
 }

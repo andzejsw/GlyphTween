@@ -1,5 +1,11 @@
 //! Explicit repair pipeline. Keep strict parsing available as the final check.
-use super::{Error, Geometry, Icon, Pair, Path, Style, geometry::MAX_COMMANDS};
+use super::{
+    Error, Geometry, Icon, Pair, Path, Style,
+    geometry::{MAX_COMMANDS, assignment},
+};
+use std::collections::BTreeMap;
+
+const MAX_ASSIGNMENT: usize = 128;
 
 fn can_split(style: &Style) -> bool {
     !style.contains_key("stroke") && !style.get("fill").is_some_and(|s| s == "none")
@@ -72,6 +78,103 @@ fn mapping_error() -> Error {
     )
 }
 
+fn style_error() -> Error {
+    Error::unsupported(
+        "STYLE_MISMATCH",
+        "Match fill and stroke attributes or choose a different target ordering with --map.",
+    )
+}
+
+fn automatic_order(
+    a: &[Path],
+    b: &[Path],
+    bounds: &[[f64; 4]],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<usize>, Error> {
+    // Independent paint groups keep impossible matches out of the cost matrix.
+    let mut groups = BTreeMap::<_, (Vec<usize>, Vec<usize>)>::new();
+    for (i, p) in a.iter().enumerate() {
+        groups.entry(&p.style).or_default().0.push(i);
+    }
+    for (j, p) in b.iter().enumerate() {
+        groups.entry(&p.style).or_default().1.push(j);
+    }
+    let left: Vec<_> = a.iter().map(|p| p.data.topology()).collect();
+    let right: Vec<_> = b.iter().map(|p| p.data.topology()).collect();
+    let mut order = vec![0; a.len()];
+    for (style, (mut sources, mut targets)) in groups {
+        if sources.len() > targets.len() {
+            return Err(style_error().at_path(sources[targets.len()] + 1));
+        }
+        if sources.len() < targets.len() {
+            // Equal total path counts guarantee another group has a shortage.
+            continue;
+        }
+        if sources.len() == 1 {
+            order[sources[0]] = targets[0] + 1;
+            continue;
+        }
+        if sources.len() <= MAX_ASSIGNMENT {
+            // Only allow one-to-two polygon splits in the direction required
+            // by the count imbalance. Never split two already compatible pairs.
+            let singles_a = sources.iter().filter(|&&i| left[i] == (0, 1)).count();
+            let singles_b = targets.iter().filter(|&&j| right[j] == (0, 1)).count();
+            let split = if can_split(style) && singles_a != singles_b {
+                Some(if singles_a > singles_b {
+                    ((0, 1), (0, 2))
+                } else {
+                    ((0, 2), (0, 1))
+                })
+            } else {
+                None
+            };
+            let costs: Vec<Vec<f64>> = sources
+                .iter()
+                .map(|&i| {
+                    let from = a[i].data.bounds();
+                    targets
+                        .iter()
+                        .map(|&j| {
+                            if left[i] != right[j] && split != Some((left[i], right[j])) {
+                                return f64::INFINITY;
+                            }
+                            from.iter()
+                                .zip(bounds[j])
+                                .map(|(x, y)| (x - y).powi(2))
+                                .sum()
+                        })
+                        .collect()
+                })
+                .collect();
+            if let Some((matching, ambiguous)) = assignment(&costs) {
+                if ambiguous {
+                    warnings.push(format!(
+                        "Several target path orders have equal cost for the paint group containing path {}. Inspect the midpoint or specify --map.",
+                        sources[0] + 1
+                    ));
+                }
+                for (i, k) in sources.into_iter().zip(matching) {
+                    order[i] = targets[k] + 1;
+                }
+                continue;
+            }
+        } else {
+            warnings.push(format!(
+                "More than {MAX_ASSIGNMENT} paths share the paint of path {}. Keeping document order within each topology. Use --map to override.",
+                sources[0] + 1
+            ));
+        }
+        // Bounded fallback. For incompatible groups this also leaves the
+        // specific closure, split or subpath diagnostic to the repair step.
+        sources.sort_by_key(|&i| left[i]);
+        targets.sort_by_key(|&j| right[j]);
+        for (i, j) in sources.into_iter().zip(targets) {
+            order[i] = j + 1;
+        }
+    }
+    Ok(order)
+}
+
 fn pair_paths(
     a: &[Path],
     b: &mut [Path],
@@ -85,74 +188,46 @@ fn pair_paths(
         )
         .counts(a.len(), b.len()));
     }
-    let mut order: Vec<usize> = (1..=b.len()).collect();
-    if let Some(map) = explicit {
+    let automatic;
+    let map = if let Some(map) = explicit {
         if map.len() != b.len() {
             return Err(mapping_error());
-        }
-        for (i, &id) in map.iter().enumerate() {
-            let j = order[i..]
-                .iter()
-                .position(|&n| n == id)
-                .ok_or_else(mapping_error)?
-                + i;
-            order.swap(i, j);
-            b.swap(i, j);
         }
         warnings.push(
             "Explicit target order selected. Inspect overlap and paint order in the final frame."
                 .to_owned(),
         );
-        return Ok(());
-    }
-
-    // Only reorder paths with disjoint paint, so z-order cannot change their appearance.
-    let mut bounds: Vec<_> = b.iter().map(|p| p.data.bounds()).collect();
-    let reorder = b.iter().enumerate().all(|(i, p)| {
-        !p.style.contains_key("stroke") && bounds[..i].iter().all(|&q| disjoint(q, bounds[i]))
-    });
-    if b.len() > 1 && !reorder {
-        warnings.push(
-            "Keeping document order for strokes or overlapping paths. Use --map to override."
-                .into(),
-        );
-    }
-    if reorder {
-        for (i, path) in a.iter().enumerate() {
-            let from = path.data.bounds();
-            let mut best = f64::INFINITY;
-            let mut index = i;
-            let mut tied = false;
-            for j in i..b.len() {
-                if b[j].style != path.style {
-                    continue;
-                }
-                let cost = from
-                    .iter()
-                    .zip(bounds[j])
-                    .map(|(x, y)| (x - y).powi(2))
-                    .sum::<f64>();
-                if cost < best {
-                    best = cost;
-                    index = j;
-                    tied = false;
-                } else if cost == best {
-                    tied = true;
-                }
-            }
-            if tied {
-                warnings.push(format!(
-                    "Path {} has equally close matches. Inspect the midpoint or specify --map.",
-                    i + 1
-                ));
-            }
-            b.swap(i, index);
-            bounds.swap(i, index);
-            order.swap(i, index);
+        map
+    } else {
+        if b.len() < 2 {
+            return Ok(());
         }
-        if order.iter().enumerate().any(|(i, &n)| i + 1 != n) {
-            warnings.push(format!("Matched target paths in order {order:?}."));
+        // Only reorder paths with disjoint paint, so z-order cannot change their appearance.
+        let bounds: Vec<_> = b.iter().map(|p| p.data.bounds()).collect();
+        if b.iter().enumerate().any(|(i, p)| {
+            p.style.contains_key("stroke") || bounds[..i].iter().any(|&q| !disjoint(q, bounds[i]))
+        }) {
+            warnings.push(
+                "Keeping document order for strokes or overlapping paths. Use --map to override."
+                    .into(),
+            );
+            return Ok(());
         }
+        automatic = automatic_order(a, b, &bounds, warnings)?;
+        if automatic.iter().enumerate().any(|(i, &n)| i + 1 != n) {
+            warnings.push(format!("Matched target paths in order {automatic:?}."));
+        }
+        &automatic
+    };
+    let mut order: Vec<usize> = (1..=b.len()).collect();
+    for (i, &id) in map.iter().enumerate() {
+        let j = order[i..]
+            .iter()
+            .position(|&n| n == id)
+            .ok_or_else(mapping_error)?
+            + i;
+        order.swap(i, j);
+        b.swap(i, j);
     }
     Ok(())
 }
@@ -178,10 +253,7 @@ impl Pair {
         for (i, (left, right)) in a.paths.iter_mut().zip(&mut b.paths).enumerate() {
             let at = |e: Error| e.at_path(i + 1);
             if left.style != right.style {
-                return Err(at(Error::unsupported(
-                    "STYLE_MISMATCH",
-                    "Match fill and stroke attributes or choose a different target ordering with --map.",
-                )));
+                return Err(at(style_error()));
             }
             let (n, m) = (left.data.stats().1, right.data.stats().1);
             if n != m {

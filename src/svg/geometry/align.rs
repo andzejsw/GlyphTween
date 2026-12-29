@@ -148,9 +148,9 @@ impl Contour {
     }
 }
 
-// Minimum-cost assignment (Hungarian algorithm). Each row is a source contour.
+// Minimum-cost assignment (Hungarian algorithm). Infinite costs forbid a match.
 // Column zero seeds the augmenting path and never represents real artwork.
-fn assignment(cost: &[Vec<f64>]) -> Vec<usize> {
+pub(in crate::svg) fn assignment(cost: &[Vec<f64>]) -> Option<(Vec<usize>, bool)> {
     let n = cost.len();
     let mut row = vec![0; n + 1];
     let mut prev = vec![0; n + 1];
@@ -178,6 +178,9 @@ fn assignment(cost: &[Vec<f64>]) -> Vec<usize> {
                     next = k;
                 }
             }
+            if next == 0 {
+                return None; // No complete matching using the allowed edges.
+            }
             let delta = slack[next];
             for k in 0..=n {
                 if seen[k] {
@@ -201,7 +204,39 @@ fn assignment(cost: &[Vec<f64>]) -> Vec<usize> {
     for j in 1..=n {
         order[row[j] - 1] = j - 1;
     }
-    order
+    // Alternative optima are alternating cycles of zero reduced cost.
+    // A row points to every other row whose assigned column it can take.
+    // Check for a cycle instead of warning on a local tie resolved by other rows.
+    let mut edges = vec![Vec::new(); n];
+    for (i, costs) in cost.iter().enumerate() {
+        for (k, &j) in order.iter().enumerate() {
+            let c = costs[j];
+            let scale = c.abs() + u[i + 1].abs() + v[j + 1].abs();
+            if i != k
+                && c.is_finite()
+                && (c - u[i + 1] - v[j + 1]).abs() <= 16. * f64::EPSILON * scale
+            {
+                edges[i].push(k);
+            }
+        }
+    }
+    let mut visited = vec![false; n];
+    let mut active = vec![false; n];
+    let ambiguous = (0..n).any(|i| cycle(i, &edges, &mut visited, &mut active));
+    Some((order, ambiguous))
+}
+
+fn cycle(i: usize, edges: &[Vec<usize>], visited: &mut [bool], active: &mut [bool]) -> bool {
+    if visited[i] {
+        return active[i];
+    }
+    visited[i] = true;
+    active[i] = true;
+    if edges[i].iter().any(|&k| cycle(k, edges, visited, active)) {
+        return true;
+    }
+    active[i] = false;
+    false
 }
 
 fn near(a: f64, b: f64) -> bool {
@@ -215,12 +250,6 @@ fn pair(a: &[Contour], b: &[Contour], warnings: &mut Vec<String>) -> Result<Vec<
             "Match the number of subpaths first.",
         )
         .counts(a.len(), b.len()));
-    }
-    if a.iter().filter(|p| p.closed).count() != b.iter().filter(|p| p.closed).count() {
-        return Err(Error::unsupported(
-            "CLOSURE_MISMATCH",
-            "Match open paths with open paths and closed paths with closed paths using Z.",
-        ));
     }
     let targets: Vec<_> = b.iter().map(Contour::bounds).collect();
     let costs: Vec<Vec<f64>> = a
@@ -241,12 +270,19 @@ fn pair(a: &[Contour], b: &[Contour], warnings: &mut Vec<String>) -> Result<Vec<
                 .collect()
         })
         .collect();
-    let order = assignment(&costs);
-    if costs.iter().zip(&order).any(|(row, &j)| {
-        row.iter()
-            .enumerate()
-            .any(|(k, &c)| k != j && near(c, row[j]))
-    }) {
+    let (order, ambiguous) = assignment(&costs).ok_or_else(|| {
+        Error::unsupported(
+            "CLOSURE_MISMATCH",
+            "Match open paths with open paths and closed paths with closed paths using Z.",
+        )
+    })?;
+    if ambiguous
+        || costs.iter().zip(&order).any(|(row, &j)| {
+            row.iter()
+                .enumerate()
+                .any(|(k, &c)| k != j && near(c, row[j]))
+        })
+    {
         warnings.push("Several subpaths have similar positions and sizes. Inspect the midpoint to confirm correspondence.".into());
     }
     Ok(order)
@@ -438,6 +474,37 @@ mod tests {
 
     fn path(d: &str) -> Geometry {
         Geometry::parse_normalized(d, &mut 0, svgtypes::Transform::default(), true).unwrap()
+    }
+
+    #[test]
+    fn assignment_matches_exhaustive_search_with_ties_and_forbidden_edges() {
+        let permutations = [
+            [0, 1, 2],
+            [0, 2, 1],
+            [1, 0, 2],
+            [1, 2, 0],
+            [2, 0, 1],
+            [2, 1, 0],
+        ];
+        let mut costs = vec![vec![0.; 3]; 3];
+        for mut digits in 0..3_usize.pow(9) {
+            for entry in costs.iter_mut().flatten() {
+                *entry = [0., 1., f64::INFINITY][digits % 3];
+                digits /= 3;
+            }
+            let total =
+                |order: &[usize]| costs.iter().zip(order).map(|(row, &j)| row[j]).sum::<f64>();
+            let mut totals = permutations.map(|p| total(&p));
+            totals.sort_by(f64::total_cmp);
+            match assignment(&costs) {
+                Some((order, ambiguous)) => {
+                    assert!(totals[0].is_finite());
+                    assert_eq!(total(&order), totals[0]);
+                    assert_eq!(ambiguous, totals[0] == totals[1]);
+                }
+                None => assert!(totals[0].is_infinite()),
+            }
+        }
     }
 
     #[test]

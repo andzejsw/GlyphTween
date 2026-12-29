@@ -12,7 +12,7 @@ GlyphTween — Prepare, animate and validate SVG icons offline
 Usage:
   glyphtween run [REQUEST.json|-]
   glyphtween batch [REQUESTS.json|-] [--jobs N]
-  glyphtween schema [--json]
+  glyphtween schema [--command NAME] [--json]
   glyphtween mcp                       Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]

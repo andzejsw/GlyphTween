@@ -44,6 +44,26 @@ fn issue(msg: impl Into<String>) -> Error {
     Error::invalid("INVALID_REQUEST", msg)
 }
 
+// Keep discovery and validation aligned. Commands with a single payload
+// have nothing to trim. The envelope is always present.
+fn selectable(name: &str) -> &'static [&'static str] {
+    match name {
+        "inspect" => &["viewBox", "paths", "subpaths", "commands"],
+        "fix" => &["from", "to", "warnings"],
+        "animate" => &["project", "svg", "warnings"],
+        "import" => &["project", "warnings"],
+        "validate" => &[
+            "valid",
+            "frames",
+            "clipped_frames",
+            "self_intersections",
+            "unexpected_empty_frames",
+            "warnings",
+        ],
+        _ => &[],
+    }
+}
+
 fn shape(name: &str) -> Value {
     match name {
         "project" | "source" => json!({"type":"object"}),
@@ -69,9 +89,31 @@ fn shape(name: &str) -> Value {
 
 /// JSON Schema for one in-memory operation. All SVG inputs contain XML, not paths.
 pub fn schema() -> Value {
+    describe(None)
+}
+
+/// Return the request schema for just one command, for small agent contexts.
+pub fn command_schema(command: &str) -> Result<Value, Error> {
+    if !COMMANDS.iter().any(|c| c.0 == command) {
+        return Err(issue(
+            "Unknown command. Use schema --json to list all commands.",
+        ));
+    }
+    Ok(describe(Some(command)))
+}
+
+fn describe(command: Option<&str>) -> Value {
     let mut variants = Vec::new();
     for &Command(name, required, optional) in COMMANDS {
+        if command.is_some_and(|target| target != name) {
+            continue;
+        }
         let mut properties = json!({"command":{"const":name}});
+        let selectable = selectable(name);
+        if !selectable.is_empty() {
+            properties["fields"] = json!({"type":"array","minItems":1,
+                "uniqueItems":true,"maxItems":selectable.len(),"items":{"enum":selectable}});
+        }
         for key in required
             .split_whitespace()
             .chain(optional.split_whitespace())
@@ -158,7 +200,7 @@ impl Request {
         Ok((count, size, columns))
     }
 
-    fn animate(&self) -> Result<Value, Error> {
+    fn animate(&self, include: impl Fn(&str) -> bool) -> Result<Value, Error> {
         let duration = self
             .opt::<NonZeroU32>("duration_ms")?
             .unwrap_or(NonZeroU32::new(300).unwrap());
@@ -195,8 +237,16 @@ impl Request {
             self.flag("reverse")?,
             self.opt("easing")?,
         );
-        let svg = spec.compile()?.animate();
-        Ok(json!({"project":spec,"svg":svg,"warnings":warnings}))
+        // Even a warnings-only request must check the complete timeline.
+        let timeline = spec.compile()?;
+        let mut result = json!({"warnings":warnings});
+        if include("svg") {
+            result["svg"] = Value::String(timeline.animate());
+        }
+        if include("project") {
+            result["project"] = json!(spec);
+        }
+        Ok(result)
     }
 
     fn export(&self) -> Result<Value, Error> {
@@ -257,6 +307,31 @@ pub fn execute(request: Value) -> Result<Value, Error> {
     let Some(&Command(_, required, optional)) = COMMANDS.iter().find(|c| c.0 == name) else {
         return Err(issue("Unknown command."));
     };
+    let selection = if let Some(value) = fields.get("fields") {
+        let allowed = selectable(name);
+        if allowed.is_empty() {
+            return Err(issue(format!("Omit fields for the {name} command.")));
+        }
+        let items = value
+            .as_array()
+            .filter(|v| !v.is_empty() && v.len() <= allowed.len())
+            .ok_or_else(|| {
+                issue(format!(
+                    "Expected a nonempty fields array for {name}. Available fields: {allowed:?}."
+                ))
+            })?;
+        for (i, item) in items.iter().enumerate() {
+            if !item.as_str().is_some_and(|k| allowed.contains(&k)) || items[..i].contains(item) {
+                return Err(issue(format!(
+                    "Choose unique fields for {name} from {allowed:?}."
+                )));
+            }
+        }
+        Some(items)
+    } else {
+        None
+    };
+    let include = |key: &str| selection.is_none_or(|keys| keys.iter().any(|k| k == key));
     for k in required.split_whitespace() {
         if !r.has(k) {
             return Err(issue(format!("Missing {k}.")));
@@ -264,6 +339,7 @@ pub fn execute(request: Value) -> Result<Value, Error> {
     }
     for k in fields.keys() {
         if k != "command"
+            && k != "fields"
             && !required
                 .split_whitespace()
                 .chain(optional.split_whitespace())
@@ -285,7 +361,13 @@ pub fn execute(request: Value) -> Result<Value, Error> {
         "fix" => {
             let map = r.opt::<Vec<usize>>("map")?;
             let (pair, notes) = Pair::repair(r.text("from")?, r.text("to")?, map.as_deref())?;
-            json!({"from":pair.frame(0.),"to":pair.frame(1.),"warnings":notes})
+            let mut result = json!({"warnings":notes});
+            for (key, at) in [("from", 0.), ("to", 1.)] {
+                if include(key) {
+                    result[key] = Value::String(pair.frame(at));
+                }
+            }
+            result
         }
         "reverse" | "shift" => {
             let mut icon = Icon::normalize(r.text("svg")?, None, true)?;
@@ -297,7 +379,7 @@ pub fn execute(request: Value) -> Result<Value, Error> {
             )?;
             json!({"svg":icon.render()})
         }
-        "animate" => r.animate()?,
+        "animate" => r.animate(include)?,
         "frame" => json!({"svg":r.source()?.frame(r.at()?)?}),
         "export" => r.export()?,
         "validate" => {
@@ -316,13 +398,22 @@ pub fn execute(request: Value) -> Result<Value, Error> {
         }
         "import" => {
             let (project, warnings) = crate::import::convert(&r.0["source"])?;
-            json!({"project":project,"warnings":warnings})
+            let mut result = json!({"warnings":warnings});
+            if include("project") {
+                result["project"] = json!(project);
+            }
+            result
         }
         "migrate" => {
             json!({"project":serde_json::from_str::<Value>(&r.project()?.migrate()?).map_err(|e|issue(e.to_string()))?})
         }
         _ => return Err(issue("Unsupported request.")),
     };
+    if selection.is_some()
+        && let Some(data) = result.as_object_mut()
+    {
+        data.retain(|key, _| key == "valid" || include(key));
+    }
     result["version"] = json!(1);
     result["ok"] = json!(true);
     Ok(result)

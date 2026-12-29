@@ -5,6 +5,7 @@ The CLI, Rust library and optional MCP server share one JSON request format. Sup
 ## Connect a tool
 
 - Run `glyphtween schema --json` to discover the request schema. Cache it by binary version.
+- Use `glyphtween schema --command animate` or `glyphtween::command_schema("animate")` when you only need one operation. Replace `animate` with the command name.
 - Run `glyphtween run request.json` or send one request to `glyphtween run -` through stdin. Read one JSON result from stdout.
 - Run `glyphtween batch requests.json --jobs 4` for a JSON array of 1–256 independent requests. Choose 1–16 workers. The default is 1. The `results` array preserves request order. Inspect each item's `ok` when a batch exits with status 3. Input is limited to 16 MiB and the combined batch response to 64 MiB.
 - In Rust, pass a `serde_json::Value` to `glyphtween::execute`. It returns `Result<Value, glyphtween::Error>`. Use `glyphtween::error_report(&error)` to serialize a failure.
@@ -21,6 +22,25 @@ Try this request with [the input file](inspect.json).
   "svg": "<svg viewBox='0 0 24 24'><circle cx='12' cy='12' r='8'/></svg>"
 }
 ```
+
+## Keep replies small
+
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `fix`, `animate`, `import` and `validate`. The response always includes `version` and `ok`. Validation also keeps `valid`. Failures keep the complete diagnostic. Omit `fields` for the full result.
+
+- Use `"fields":["project","warnings"]` when you plan to adjust the timing.
+- Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
+- Use `"fields":["warnings"]` to check a proposed animation before requesting the asset. The engine still validates the timeline.
+
+We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../examples/pause.svg) request with `auto` enabled and a duration of 300 ms. The table counts only compact JSON responses, without the trailing newline, using the `o200k_base` tokenizer. Counts depend on the input and tokenizer.
+
+| Animation result | Bytes | Tokens |
+|---|---:|---:|
+| Default, identical in 1.0 and 1.1 | 2,205 | 1,011 |
+| Project and warnings | 1,078 | 478 |
+| SVG and warnings | 1,223 | 559 |
+| Warnings only | 96 | 26 |
+
+The focused `animate` schema takes 300 tokens. The full schema grew from 1,076 to 1,250 tokens to describe field selection. Cache the full schema when you need several commands. The tokenizer is only used for measurement and is not required by GlyphTween.
 
 ## Generate, repair and verify
 

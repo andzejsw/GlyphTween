@@ -42,14 +42,18 @@ fn read(path: &Path) -> Result<Json, Error> {
     }
 }
 
-fn options(cmd: &str, mut args: lexopt::Parser) -> Result<(PathBuf, usize), Error> {
+fn options(cmd: &str, mut args: lexopt::Parser) -> Result<(PathBuf, usize, Option<String>), Error> {
     let mut input = None;
     let mut jobs = None;
+    let mut command = None;
     let mut json = false;
     while let Some(arg) = args.next()? {
         match arg {
             Value(s) if cmd != "schema" && input.is_none() => input = Some(PathBuf::from(s)),
             Long("json") if cmd == "schema" && !json => json = true,
+            Long("command") if cmd == "schema" && command.is_none() => {
+                command = Some(args.value()?.string()?);
+            }
             Long("jobs") if cmd == "batch" && jobs.is_none() => {
                 let n = args.value()?.parse::<usize>()?;
                 if !(1..=16).contains(&n) {
@@ -63,6 +67,7 @@ fn options(cmd: &str, mut args: lexopt::Parser) -> Result<(PathBuf, usize), Erro
     Ok((
         input.unwrap_or_else(|| PathBuf::from("-")),
         jobs.unwrap_or(1),
+        command,
     ))
 }
 
@@ -190,7 +195,7 @@ fn batch(
 }
 
 pub fn run(cmd: &str, args: lexopt::Parser) -> Result<(), Error> {
-    let (path, jobs) = options(cmd, args)?;
+    let (path, jobs, command) = options(cmd, args)?;
     let io_error = |e| Error::file(Path::new("stdout"), e);
     if cmd == "batch" {
         let results = batch(read(&path)?, jobs, execute)?;
@@ -203,7 +208,10 @@ pub fn run(cmd: &str, args: lexopt::Parser) -> Result<(), Error> {
         }
     } else {
         let response = if cmd == "schema" {
-            schema()
+            match command {
+                Some(name) => crate::command_schema(&name)?,
+                None => schema(),
+            }
         } else {
             execute(object(read(&path)?)?)?
         };
@@ -220,7 +228,7 @@ mod tests {
     #[test]
     fn stdin_defaults_and_worker_limits_are_explicit() {
         let parse = |cmd, args: &[&str]| options(cmd, lexopt::Parser::from_args(args));
-        assert_eq!(parse("run", &[]).unwrap(), (PathBuf::from("-"), 1));
+        assert_eq!(parse("run", &[]).unwrap(), (PathBuf::from("-"), 1, None));
         assert_eq!(parse("batch", &["--jobs", "16", "-"]).unwrap().1, 16);
         for n in ["0", "17", "-1", "1.1"] {
             assert!(parse("batch", &["--jobs", n]).is_err());

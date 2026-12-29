@@ -48,7 +48,7 @@ pub(super) fn path_data(node: Node<'_, '_>) -> Result<String, Error> {
 }
 
 // Coordinates default to zero. Sizes and radii have additional checks below.
-fn length(node: Node<'_, '_>, name: &str) -> Result<f64, Error> {
+pub(super) fn length(node: Node<'_, '_>, name: &str) -> Result<f64, Error> {
     let Some(value) = node.attribute(name) else {
         return Ok(0.0);
     };

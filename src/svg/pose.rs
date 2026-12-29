@@ -17,6 +17,10 @@ pub struct Pose {
     pub pivot: [f64; 2],
     #[serde(skip_serializing_if = "one")]
     pub opacity: f64,
+    #[serde(skip_serializing_if = "one")]
+    pub fill_opacity: f64,
+    #[serde(skip_serializing_if = "one")]
+    pub stroke_opacity: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -55,6 +59,8 @@ impl Default for Pose {
             rotation: 0.,
             pivot: [0.; 2],
             opacity: 1.,
+            fill_opacity: 1.,
+            stroke_opacity: 1.,
             fill: None,
             stroke: None,
             stroke_width: None,
@@ -83,7 +89,7 @@ impl Pose {
         self == &Self::default()
     }
 
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
         for (name, values) in [
             ("translate", self.translate.as_slice()),
             ("scale", &self.scale),
@@ -98,7 +104,10 @@ impl Pose {
                 ));
             }
         }
-        if !(0.0..=1.0).contains(&self.opacity) {
+        if [self.opacity, self.fill_opacity, self.stroke_opacity]
+            .iter()
+            .any(|a| !(0.0..=1.0).contains(a))
+        {
             return Err(Error::invalid(
                 "INVALID_POSE",
                 "Keep opacity between 0 and 1.",
@@ -175,6 +184,8 @@ impl Pose {
             rotation: lerp(self.rotation, other.rotation),
             pivot: pair(self.pivot, other.pivot),
             opacity: lerp(self.opacity, other.opacity),
+            fill_opacity: lerp(self.fill_opacity, other.fill_opacity),
+            stroke_opacity: lerp(self.stroke_opacity, other.stroke_opacity),
             fill: color(&self.fill, &other.fill),
             stroke: color(&self.stroke, &other.stroke),
             stroke_width: self
@@ -234,6 +245,8 @@ mod tests {
             rotation: 720.,
             pivot: [8., 16.],
             opacity: 0.,
+            fill_opacity: 0.5,
+            stroke_opacity: 0.25,
             fill: Some("#0000ff".into()),
             stroke: Some("#345".into()),
             stroke_width: Some(3.),
@@ -251,6 +264,7 @@ mod tests {
         assert_eq!(mid.rotation, 360.);
         assert_eq!(mid.pivot, [4., 8.]);
         assert_eq!(mid.opacity, 0.5);
+        assert_eq!((mid.fill_opacity, mid.stroke_opacity), (0.75, 0.625));
         assert_eq!(mid.fill.as_deref(), Some("#800080"));
         assert_eq!(mid.stroke.as_deref(), Some("#1a2b3c"));
         assert_eq!(mid.stroke_width, Some(1.5));

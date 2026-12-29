@@ -19,6 +19,7 @@ Usage:
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
   glyphtween migrate INPUT.json -o PROJECT.json
+  glyphtween import SOURCE.shapeshifter -o PROJECT.json [--json]
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
@@ -120,6 +121,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if command == "import" {
+        return crate::import::run(args);
+    }
     if matches!(command, "run" | "schema" | "batch") {
         return automation::run(command, args);
     }
@@ -297,7 +301,7 @@ pub fn run_cli() -> ExitCode {
     let machine = cmd == "run"
         || cmd == "batch"
         || cmd == "schema"
-        || ((cmd == "check" || cmd == "inspect" || cmd == "validate")
+        || ((cmd == "check" || cmd == "inspect" || cmd == "validate" || cmd == "import")
             && args.take_while(|s| s != "--").any(|s| s == "--json"));
     match run() {
         Ok(()) => ExitCode::SUCCESS,

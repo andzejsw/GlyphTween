@@ -28,6 +28,7 @@ const COMMANDS: &[Command] = &[
     Command("preview", "", "project svg frames size columns"),
     Command("export", "project", "format at frames size columns"),
     Command("migrate", "project", ""),
+    Command("import", "source", ""),
 ];
 
 fn issue(msg: impl Into<String>) -> Error {
@@ -36,7 +37,7 @@ fn issue(msg: impl Into<String>) -> Error {
 
 fn shape(name: &str) -> Value {
     match name {
-        "project" => json!({"type":"object"}),
+        "project" | "source" => json!({"type":"object"}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
         "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
         "map" => json!({"type":"array","items":{"type":"integer","minimum":1}}),
@@ -291,6 +292,10 @@ pub fn execute(request: Value) -> Result<Value, Error> {
         "preview" => {
             let (frames, size, columns) = r.resolution()?;
             json!({"png_base64":STANDARD.encode(quality::preview(&r.source()?,frames,size,columns)?)})
+        }
+        "import" => {
+            let (project, warnings) = crate::import::convert(&r.0["source"])?;
+            json!({"project":project,"warnings":warnings})
         }
         "migrate" => {
             json!({"project":serde_json::from_str::<Value>(&r.project()?.migrate()?).map_err(|e|issue(e.to_string()))?})

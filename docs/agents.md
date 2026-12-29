@@ -50,6 +50,7 @@ For a short script, `auto` combines preparation and alignment with animation.
 | `preview` | `project` or `svg` | `png_base64` |
 | `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
+| `import` | ShapeShifter v1 object in `source` | v2 `project`, `warnings` |
 
 ## Optional MCP server
 

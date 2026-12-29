@@ -25,6 +25,8 @@ pub struct Track {
     pub parent: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clip_svg: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mask: bool,
     #[serde(default)]
     pub start_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -78,6 +80,7 @@ impl Spec {
                 id: "icon".into(),
                 parent: None,
                 clip_svg: None,
+                mask: false,
                 start_ms: 0,
                 duration_ms: None,
                 reverse,
@@ -166,6 +169,7 @@ struct Motion {
     intervals: Vec<Pair>,
     poses: Vec<Pose>,
     clip: Option<String>,
+    mask: bool,
     lengths: Vec<f64>,
     children: Vec<usize>,
 }
@@ -243,6 +247,9 @@ impl Track {
                 lengths.push(trim::length(&d)?);
             }
         }
+        if self.mask && self.clip_svg.is_some() {
+            return Err(invalid("Use mask or clip_svg on a track, not both."));
+        }
         let clip = if let Some(source) = &self.clip_svg {
             let (viewport, paths) = parse_svg(source)?;
             if viewport != first.view_box {
@@ -264,6 +271,7 @@ impl Track {
             poses,
             lengths,
             clip,
+            mask: self.mask,
             children: Vec::new(),
             times,
             easings,

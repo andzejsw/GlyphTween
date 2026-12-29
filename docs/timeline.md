@@ -45,6 +45,7 @@ Add a `pose` object to each keyframe to animate the layer independently of its p
 | `translate`, `scale`, `pivot` | Numeric pairs. Scale and rotate around the pivot, then translate. The default pivot is the origin. |
 | `rotation` | Degrees. Use 0 and 360 for a complete turn, as in the [spinner](spinner.json). |
 | `opacity` | From 0 to 1. This also affects child layers. |
+| `fill_opacity`, `stroke_opacity` | Independent multipliers from 0 to 1 for the layer's fill and stroke. |
 | `fill`, `stroke`, `stroke_width` | Override all paths on the layer. Specify each override at every keyframe. Colors use opaque three- or six-digit hex. |
 | `trim_start`, `trim_end`, `trim_offset` | Visible fraction of a fixed, single-contour stroke. Keep the endpoints in order between 0 and 1. Offset moves the interval around the path. |
 

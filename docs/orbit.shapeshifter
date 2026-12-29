@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "layers": {
+    "vectorLayer": {
+      "id": "1", "name": "orbit", "type": "vector",
+      "width": 24, "height": 24, "alpha": 1,
+      "children": [
+        {
+          "id": "2", "name": "orbit_ring", "type": "path",
+          "pathData": "M12 4 C16.418 4 20 7.582 20 12 C20 16.418 16.418 20 12 20 C7.582 20 4 16.418 4 12 C4 7.582 7.582 4 12 4 Z",
+          "fillColor": "", "fillAlpha": 1,
+          "strokeColor": "#c7d2fe", "strokeAlpha": 1, "strokeWidth": 1.5,
+          "strokeLinecap": "butt", "strokeLinejoin": "miter", "strokeMiterLimit": 4,
+          "trimPathStart": 0, "trimPathEnd": 1, "trimPathOffset": 0,
+          "fillType": "nonZero"
+        },
+        {
+          "id": "3", "name": "moon", "type": "path",
+          "pathData": "M12.5 7 C9.5 7 7 9 7 12 C7 15 9 17 12 17 C14.5 17 16.5 15 17 12.5 C13.2 14 10.7 10.5 12.5 7 Z",
+          "fillColor": "#3730a3", "fillAlpha": 1,
+          "strokeColor": "", "strokeAlpha": 1, "strokeWidth": 1,
+          "strokeLinecap": "butt", "strokeLinejoin": "miter", "strokeMiterLimit": 4,
+          "trimPathStart": 0, "trimPathEnd": 1, "trimPathOffset": 0,
+          "fillType": "nonZero"
+        },
+        {
+          "id": "4", "name": "orbit_arm", "type": "group",
+          "pivotX": 12, "pivotY": 12, "rotation": 0,
+          "scaleX": 1, "scaleY": 1, "translateX": 0, "translateY": 0,
+          "children": [
+            {
+              "id": "5", "name": "star", "type": "path",
+              "pathData": "M12 2 Q14 2 14 4 Q14 6 12 6 Q10 6 10 4 Q10 2 12 2 Z",
+              "fillColor": "#4f46e5", "fillAlpha": 0.6,
+              "strokeColor": "", "strokeAlpha": 1, "strokeWidth": 1,
+              "strokeLinecap": "butt", "strokeLinejoin": "miter", "strokeMiterLimit": 4,
+              "trimPathStart": 0, "trimPathEnd": 1, "trimPathOffset": 0,
+              "fillType": "nonZero"
+            }
+          ]
+        }
+      ]
+    },
+    "hiddenLayerIds": []
+  },
+  "timeline": {
+    "animation": {
+      "id": "6", "name": "rise", "duration": 900,
+      "blocks": [
+        {
+          "id": "7", "layerId": "4", "propertyName": "rotation", "type": "number",
+          "startTime": 0, "endTime": 900, "interpolator": "LINEAR",
+          "fromValue": 0, "toValue": 180
+        },
+        {
+          "id": "8", "layerId": "5", "propertyName": "pathData", "type": "path",
+          "startTime": 0, "endTime": 900, "interpolator": "LINEAR",
+          "fromValue": "M12 2 Q14 2 14 4 Q14 6 12 6 Q10 6 10 4 Q10 2 12 2 Z",
+          "toValue": "M12 0.5 Q12.5 3.5 15.5 4 Q12.5 4.5 12 7.5 Q11.5 4.5 8.5 4 Q11.5 3.5 12 0.5 Z"
+        },
+        {
+          "id": "9", "layerId": "5", "propertyName": "fillColor", "type": "color",
+          "startTime": 0, "endTime": 900, "interpolator": "LINEAR",
+          "fromValue": "#4f46e5", "toValue": "#06b6d4"
+        },
+        {
+          "id": "10", "layerId": "5", "propertyName": "fillAlpha", "type": "number",
+          "startTime": 0, "endTime": 900, "interpolator": "LINEAR",
+          "fromValue": 0.6, "toValue": 1
+        }
+      ]
+    }
+  }
+}

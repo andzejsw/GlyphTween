@@ -151,6 +151,8 @@ impl Samples {
     }
 
     fn paths(&self, motion: &Motion, out: &mut String) {
+        let fill_alpha = motion.poses.iter().any(|p| p.fill_opacity != 1.);
+        let stroke_alpha = motion.poses.iter().any(|p| p.stroke_opacity != 1.);
         for (i, p) in motion.intervals[0].paths.iter().enumerate() {
             let mut geometry = Vec::new();
             let mut styles = Vec::new();
@@ -159,6 +161,18 @@ impl Samples {
                 geometry.push(v.from.sample(&v.to, key.fraction));
                 let mut style = p.style.clone();
                 key.pose.apply(&mut style);
+                for (name, alpha, enabled) in [
+                    ("fill-opacity", key.pose.fill_opacity, fill_alpha),
+                    ("stroke-opacity", key.pose.stroke_opacity, stroke_alpha),
+                ] {
+                    if enabled {
+                        let base = style
+                            .get(name)
+                            .and_then(|v| v.parse::<f64>().ok())
+                            .unwrap_or(1.);
+                        style.insert(name, (alpha * base).to_string());
+                    }
+                }
                 if let Some(&length) = motion.lengths.get(i) {
                     let pose = &key.pose;
                     let (dash, offset) =
@@ -205,7 +219,16 @@ impl Timeline {
             clock.push_str(r#" repeatCount="indefinite""#);
         }
         for (i, track) in self.tracks.iter().enumerate() {
-            if let Some(clip) = &track.clip {
+            if track.mask {
+                let mut paths = String::new();
+                track.samples(t, &clock).paths(track, &mut paths);
+                let clip = paths.replace("fill-rule=", "clip-rule=");
+                writeln!(
+                    out,
+                    r#"<defs><clipPath id="clip{i}">{clip}</clipPath></defs>"#
+                )
+                .unwrap();
+            } else if let Some(clip) = &track.clip {
                 writeln!(
                     out,
                     r#"<defs><clipPath id="clip{i}">{clip}</clipPath></defs>"#
@@ -224,11 +247,13 @@ impl Timeline {
         let track = &self.tracks[index];
         let keys = track.samples(t, clock);
         let mut groups = keys.groups(out);
-        if track.clip.is_some() {
+        if track.mask || track.clip.is_some() {
             writeln!(out, r#"<g clip-path="url(#clip{index})">"#).unwrap();
             groups += 1;
         }
-        keys.paths(track, out);
+        if !track.mask {
+            keys.paths(track, out);
+        }
         for &child in &track.children {
             self.layer(child, t, clock, out);
         }

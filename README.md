@@ -136,6 +136,16 @@ Both commands accept a GlyphTween project or a standalone SVG exported by GlyphT
 
 Validation reports likely viewport clipping, transparent frames and crossings within individual outlines. These are review hints. A deliberate fade, overshoot or self-crossing can trigger them. Use `--allow-empty-ends` for intentional fades to or from a transparent endpoint. Intermediate frames are still checked. The default exit status indicates whether analysis ran. Check `valid` in JSON or add `--strict` to return exit 3 for findings. A clean sample cannot rule out problems between frames. The offline sampler supports the animation subset emitted by GlyphTween.
 
+## Bring a ShapeShifter project into the CLI
+
+```sh
+glyphtween import docs/orbit.shapeshifter -o orbit.json --json
+glyphtween preview orbit.json --frames 9 --columns 3 -o orbit.png
+glyphtween export orbit.svg --project orbit.json
+```
+
+The importer reads ShapeShifter version 1 JSON and creates an editable GlyphTween timeline. Review the warnings and compare the intermediate frames with the source. See [the compatibility table](docs/import.md) for supported effects and limits.
+
 ## Integrate a coding agent
 
 Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the Rust library and the optional MCP server. The same request works from stdin or a JSON file.

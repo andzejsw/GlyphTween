@@ -2,7 +2,7 @@
 
 mod geometry;
 mod normalize;
-mod pose;
+pub(crate) mod pose;
 mod repair;
 mod shapes;
 pub mod timeline;

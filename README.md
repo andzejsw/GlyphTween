@@ -97,7 +97,7 @@ Model calls include network and service latency. Rounding can affect the sums. A
 
 Build this branch with `cargo install --path . --locked --features mcp`. Keep one server open. For compatible inline SVGs use `glyphtween mcp --icons`. For stored artwork and edits use `glyphtween mcp --compact`.
 
-Request independent icons together. For example, after storing two SVGs in compact mode, substitute their returned IDs below.
+Group independent icons in one `jobs` array. The [batch limits](docs/agents.md#compact-requests-in-113) depend on request size and memory use. For example, after storing two SVGs in compact mode, substitute their returned IDs below.
 
 ```json
 {"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}

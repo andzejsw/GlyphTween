@@ -13,7 +13,7 @@ const TOPICS: &[(&str, &str)] = &[
     ("android-client", include_str!("android-client.mjs")),
     (
         "short",
-        r#"Use mcp --icons for compatible inline pairs. Use mcp --compact for asset IDs and edits. Group 1-3 independent exports in jobs. Check every results item. Supply SVG text or stored IDs, never paths. Defaults 300 ms linear.
+        r#"Use mcp --icons for compatible inline pairs. Use mcp --compact for asset IDs and edits. Group independent exports in jobs. Check each result. Split large batches to fit 16 MiB requests and 64 MiB results. Supply SVG text or stored IDs, never paths. Defaults 300 ms linear.
 {"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}
 {"avd":["a1","a2"]}
 {"avd":["a1","a2","fast-out-slow-in"]}

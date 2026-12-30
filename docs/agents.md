@@ -328,13 +328,20 @@ When `ok`, `valid` and `compatible` are true, read `svg`, `xml`, `frames` or `zi
 
 Use `glyphtween mcp --icons` for a small tool listing with only `pair`, `avd` and `jobs`. This mode accepts compatible SVG text inline. Use `glyphtween mcp --compact` for stored assets, automatic repairs, editable projects or validation.
 
-When the input schema advertises `jobs`, group one to three independent compatible pairs. Each item must have exactly one `pair` or `avd` key. In compact mode you can use the current session's asset IDs.
+When the input schema advertises `jobs`, group any number of independent compatible pairs in a nonempty array. Each item must have exactly one `pair` or `avd` key. In compact mode you can use the current session's asset IDs.
 
 ```json
 {"jobs":[{"avd":["a1","a2"]},{"pair":["a2","a1",200,"accelerate"]}]}
 ```
 
-Read `results` in input order. A bad item sets the aggregate `ok` to false and includes its own error alongside successful exports. Retry only failed items. Send project edits and checked morph requests individually. Stay within the 16 MiB request limit. A malformed group fails as a whole.
+Read `results` in input order. A bad item sets the aggregate `ok` to false and includes its own error alongside successful exports. Retry only failed items. Send project edits and checked morph requests individually. A malformed group fails as a whole.
+
+Both `mcp --icons` and `mcp --compact` enforce byte budgets. There is no fixed icon count.
+
+- The request line including the JSON-RPC envelope can be up to 16 MiB. Before parsing, the server also checks an estimated 64 MiB budget for the JSON tree, including object and array overhead. Either limit returns JSON-RPC error `-32600`.
+- The server processes icons in order and buffers up to 64 MiB of combined UTF-8 result text, measured before JSON-RPC escaping. Stored asset IDs can produce much larger results than their inputs. If the result exceeds the budget, the tool returns `BATCH_TOO_LARGE` without partial output.
+
+Split an oversized batch and retry on the same connection. These budgets apply separately and do not cap total process memory.
 
 With `glyphtween mcp --compact`, check for `pair`, `avd` and `ref` in the tool's input properties. Older servers still accept the named command form. The CLI, JSON API and plain MCP continue to use named commands. Run `glyphtween spec short` for the short reference.
 
@@ -373,7 +380,7 @@ const results = await run({
 });
 ```
 
-Use one ordered action per job. The adapter automatically sends groups of up to three, preserves per-file errors, reads shared paths once per invocation and refuses overwrites. Keep sources stable until it finishes. Every new invocation reads them again. Only the host controls paths. Never execute action strings in a shell. For names containing spaces, pass tuples such as `["start icon.svg","end icon.svg",200,"accelerate"]` directly to `exportIcons`. Use `androidIcon(client, inputs, action)` for the raw XML with a map of SVG text or stored asset IDs.
+Use one ordered action per job. The file adapter uses groups of up to three to limit concurrent file I/O. It preserves per-file errors, reads shared paths once per invocation and refuses overwrites. Keep sources stable until it finishes. Every new invocation reads them again. Only the host controls paths. Never execute action strings in a shell. For names containing spaces, pass tuples such as `["start icon.svg","end icon.svg",200,"accelerate"]` directly to `exportIcons`. Use `androidIcon(client, inputs, action)` for the raw XML with a map of SVG text or stored asset IDs.
 
 For a remembered compact project, use `editIcon(client, ref, ops, output)` with its current reference. It runs one `pipeline` request, including validation and Android preflight. A blocked edit reports its failing stage. A successful edit advances the revision even if the subsequent local write fails. Keep the returned `ref` and retry only the export to a new path in that case.
 

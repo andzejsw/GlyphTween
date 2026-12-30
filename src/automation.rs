@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::thread;
 
-const INPUT_LIMIT: usize = 16 * 1024 * 1024;
-const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
+pub(crate) const INPUT_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const OUTPUT_LIMIT: usize = 64 * 1024 * 1024;
 const MAX_ITEMS: usize = 256;
 
 fn request(mut reader: impl Read, path: &Path) -> Result<Json, Error> {
@@ -116,16 +116,25 @@ struct Batch {
     limit: usize,
 }
 
-impl Write for Batch {
+// CLI batches index rows for parallel workers. MCP can write them in order.
+pub(crate) struct BoundedWriter<'a> {
+    pub bytes: &'a mut Vec<u8>,
+    pub limit: usize,
+}
+
+impl Write for BoundedWriter<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if data.len() > self.limit - self.bytes.len() {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         // Avoid doubling a nearly full buffer beyond the batch budget.
-        if self.bytes.capacity() > self.limit / 2
-            && self.bytes.len() + data.len() > self.bytes.capacity()
-        {
-            self.bytes.reserve_exact(self.limit - self.bytes.len());
+        if self.bytes.len() + data.len() > self.bytes.capacity() {
+            if self.bytes.capacity() > self.limit / 2 {
+                self.bytes.try_reserve_exact(self.limit - self.bytes.len())
+            } else {
+                self.bytes.try_reserve(data.len())
+            }
+            .map_err(|_| io::ErrorKind::OutOfMemory)?;
         }
         self.bytes.extend_from_slice(data);
         Ok(data.len())
@@ -142,7 +151,11 @@ impl Batch {
             error_report(&e)
         });
         let start = self.bytes.len();
-        serde_json::to_writer(&mut *self, &response).map_err(|_| {
+        let writer = BoundedWriter {
+            bytes: &mut self.bytes,
+            limit: self.limit,
+        };
+        serde_json::to_writer(writer, &response).map_err(|_| {
             Error::invalid(
                 "BATCH_TOO_LARGE",
                 "Split the batch into smaller runs. The combined response exceeds 64 MiB.",

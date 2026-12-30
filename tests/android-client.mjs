@@ -28,7 +28,9 @@ async function session(mode, check) {
     await rpc('initialize', {protocolVersion:'2025-11-25'});
     child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
     const {tools} = await rpc('tools/list', {});
-    assert.ok(tools[0].inputSchema.properties.jobs);
+    const schema = tools[0].inputSchema.properties.jobs;
+    assert.equal(schema.minItems, 1);
+    assert.equal(schema.maxItems, undefined);
     const calls = [];
     await check({callTool(params) {
       calls.push(params.arguments);
@@ -44,6 +46,23 @@ const dir = await mkdtemp(join(tmpdir(), 'glyphtween-icons-'));
 try {
   const from = await readFile('examples/play.svg', 'utf8');
   const to = await readFile('examples/pause.svg', 'utf8');
+  // Exercise raw MCP independently of the adapter's file I/O scheduling.
+  for (const mode of ['--icons', '--compact']) {
+    await session(mode, async (client, calls) => {
+      const jobs = Array.from({length: 100}, (_, i) => ({avd: [from, to, 200 + i]}));
+      const reply = await client.callTool({name:'glyphtween', arguments:{jobs}});
+      assert.equal(calls.length, 1);
+      assert.equal(reply.isError, false);
+      const batch = JSON.parse(reply.content[0].text);
+      assert.equal(batch.version, 1);
+      assert.equal(batch.ok, true);
+      assert.equal(batch.results.length, jobs.length);
+      batch.results.forEach((result, i) => {
+        assert.equal(result.ok, true);
+        assert.ok(result.xml.includes(`duration="${200 + i}"`));
+      });
+    });
+  }
   const src = join(dir, 'approved.svg');
   await writeFile(src, from);
   const files = new Map([['play', src], ['pause', 'examples/pause.svg']]);

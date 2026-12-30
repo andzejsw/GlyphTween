@@ -1,6 +1,6 @@
 # Using GlyphTween from an agent
 
-Reuse an existing GlyphTween connection. Choose `glyphtween mcp --icons` for compatible inline SVG pairs or [compact MCP](docs/agents.md#compact-mcp-in-11) for stored IDs and edits. When the tool advertises `jobs`, request up to three independent icons together in one call. In `mcp --compact`, for example, use the actual `store_asset` IDs in `{"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}`. Check each result in order. Default timing is 300 ms linear.
+Reuse an existing GlyphTween connection. Choose `glyphtween mcp --icons` for compatible inline SVG pairs or [compact MCP](docs/agents.md#compact-mcp-in-11) for stored IDs and edits. When the tool advertises `jobs`, group independent icons together. Split large batches to fit the 16 MiB request and 64 MiB result limits. In `mcp --compact`, for example, use the actual `store_asset` IDs in `{"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}`. Check each result in order. Default timing is 300 ms linear.
 
 For edits set `"remember":true` once on a single `pair`. Pass the current `ref:[project_id,revision]`, timeline `ops` and `format` to `pipeline` to edit, validate and export in one call. Check `valid` and `compatible`, then use the returned revision. Save before disconnecting. Older servers accept named commands.
 

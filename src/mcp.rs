@@ -3,12 +3,16 @@
 mod assets;
 mod projects;
 mod short;
-use crate::Error;
+use crate::{
+    Error,
+    automation::{BoundedWriter, INPUT_LIMIT, OUTPUT_LIMIT},
+};
 use projects::Projects;
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufWriter, Read, Write};
 
-const MAX_LINE: u64 = 16 * 1024 * 1024;
+const MAX_LINE: u64 = INPUT_LIMIT as u64;
+const REQUEST_MEMORY: usize = 64 * 1024 * 1024;
 const PROTOCOL: &str = "2025-11-25";
 const TOOL: &str = "glyphtween";
 
@@ -26,6 +30,37 @@ pub fn serve(mode: Mode) -> Result<(), Error> {
         mode,
     )
     .map_err(|e| Error::invalid("MCP_IO", format!("MCP stream failed. {e}")))
+}
+
+// Estimate the parsed tree before allocating it. Tiny objects can consume
+// much more than their wire size. Charge for a map node, initial Vec slots,
+// extra keys and array growth. Ignore punctuation inside SVG/JSON strings.
+fn fits_request_memory(payload: &[u8]) -> bool {
+    const MAP_NODE: usize = 768;
+    if payload.len() <= REQUEST_MEMORY / (MAP_NODE + 1) {
+        return true;
+    }
+    let mut estimate = payload.len();
+    let mut quoted = false;
+    let mut bytes = payload.iter();
+    while let Some(&byte) = bytes.next() {
+        match byte {
+            b'\\' if quoted => {
+                bytes.next();
+            }
+            b'"' => quoted = !quoted,
+            _ if quoted => continue,
+            b'{' => estimate += MAP_NODE,
+            b'[' => estimate += 4 * size_of::<Value>(),
+            b':' => estimate += 2 * size_of::<String>(),
+            b',' => estimate += 2 * size_of::<Value>(),
+            _ => continue,
+        }
+        if estimate > REQUEST_MEMORY {
+            return false;
+        }
+    }
+    true
 }
 
 fn run(mut input: impl BufRead, mut output: impl Write, limit: u64, mode: Mode) -> io::Result<()> {
@@ -52,6 +87,12 @@ fn run(mut input: impl BufRead, mut output: impl Write, limit: u64, mode: Mode) 
                 &Value::Null,
                 -32600,
                 &format!("Request exceeds {limit} bytes."),
+            ))
+        } else if session.projects.is_some() && !fits_request_memory(payload) {
+            Some(fault(
+                &Value::Null,
+                -32600,
+                "Split the request. Estimated JSON memory exceeds 64 MiB.",
             ))
         } else {
             match crate::automation::parse(payload) {
@@ -127,39 +168,56 @@ impl Session {
         self.execute(args, &mut false)
     }
 
-    fn icons(&mut self, mut args: Value) -> Result<Value, Error> {
-        let Some(list) = args.get_mut("jobs") else {
-            return self.icon(args);
+    // Asset IDs can expand to much more than the input line. Keep only the
+    // current export and the bounded JSON text, never a second tree of results.
+    fn icons(&mut self, jobs: Vec<Value>, limit: usize) -> io::Result<String> {
+        let mut bytes = Vec::new();
+        let mut writer = BoundedWriter {
+            bytes: &mut bytes,
+            limit,
         };
-        let jobs = list.take();
-        let Value::Array(jobs) = jobs else {
-            return Err(projects::invalid("Expected a jobs array."));
-        };
-        if args.as_object().unwrap().len() != 1 || !(1..=3).contains(&jobs.len()) {
-            return Err(projects::invalid(
-                "Send only jobs with 1 to 3 independent icons.",
-            ));
-        }
-        let mut rows = Vec::with_capacity(jobs.len());
-        for job in jobs {
+        writer.write_all(br#"{"results":["#)?;
+        let mut ok = true;
+        for (i, job) in jobs.into_iter().enumerate() {
+            if i != 0 {
+                writer.write_all(b",")?;
+            }
             // One invalid pair must not discard successful exports. Reject nested
             // batches and session mutations before entering the command executor.
-            rows.push(self.icon(job).unwrap_or_else(|e| crate::error_report(&e)));
+            let row = self.icon(job).unwrap_or_else(|e| crate::error_report(&e));
+            ok &= row["ok"] == true;
+            serde_json::to_writer(&mut writer, &row).map_err(io::Error::other)?;
         }
-        let mut result = json!({"ok":rows.iter().all(|r| r["ok"]==true),"version":1});
-        result["results"] = Value::Array(rows);
-        Ok(result)
+        write!(writer, r#"],"version":1,"ok":{ok}}}"#)?;
+        String::from_utf8(bytes).map_err(io::Error::other)
     }
 
-    fn call(&mut self, args: Value) -> Result<Value, Error> {
-        let mut image = false;
-        let mut value =
-            if self.icons_only || (self.projects.is_some() && args.get("jobs").is_some()) {
-                self.icons(args)?
-            } else {
-                self.execute(args, &mut image)?
-            };
+    fn call(&mut self, mut args: Value) -> Result<Value, Error> {
         let mut result = json!({"content":[{"type":"text"}],"isError":false});
+        if self.projects.is_some()
+            && let Some(list) = args.get_mut("jobs")
+        {
+            let Value::Array(jobs) = list.take() else {
+                return Err(projects::invalid("Expected a jobs array."));
+            };
+            if jobs.is_empty() || args.as_object().unwrap().len() != 1 {
+                return Err(projects::invalid("Send only a nonempty jobs array."));
+            }
+            let text = self.icons(jobs, OUTPUT_LIMIT).map_err(|_| {
+                Error::invalid(
+                    "BATCH_TOO_LARGE",
+                    "Split jobs into smaller requests. The combined result must fit in 64 MiB.",
+                )
+            })?;
+            result["content"][0]["text"] = text.into();
+            return Ok(result);
+        }
+        let mut image = false;
+        let mut value = if self.icons_only {
+            self.icon(args)?
+        } else {
+            self.execute(args, &mut image)?
+        };
         if image {
             let png = value
                 .as_object_mut()
@@ -229,14 +287,14 @@ impl Session {
             "tools/list" => {
                 let (description, schema) = if self.icons_only {
                     (
-                        r#"SVG pair or Android avd: [fromSVG,toSVG,ms?,easing?]. Defaults 300 linear. Group 1-3 as jobs:[{pair:[...]},{avd:[...]}]. Check results in order."#,
+                        r#"SVG pair or Android avd: [fromSVG,toSVG,ms?,easing?]. Defaults 300 linear. Group icons as jobs:[{pair:[...]},{avd:[...]}]. Check results in order."#,
                         json!({"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":false,
                             "properties":{"avd":{"type":"array","items":{}},"pair":{"type":"array","items":{}},
-                            "jobs":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object"}}}}),
+                            "jobs":{"type":"array","minItems":1,"items":{"type":"object"}}}}),
                     )
                 } else if self.projects.is_some() {
                     (
-                        r#"Reuse SVG text or store_asset IDs. Send {"pair":[from,to]} for SVG or {"avd":[from,to,300,"linear"]} for Android. Group 1-3 pairs in jobs. Check each result.
+                        r#"Reuse SVG text or store_asset IDs. Send {"pair":[from,to]} for SVG or {"avd":[from,to,300,"linear"]} for Android. Group pairs in jobs. Check each result.
 To edit, set remember:true on pair. Pass ref:[project_id,revision] to command validate or pipeline. Use the latest revision. Pipeline validates automatically. Double duration with ops:[{"op":"scale_time","factor":2}]. Use summary:false for details, image:true for previews, command spec with topic short for help."#,
                         crate::api::compact_schema(),
                     )
@@ -358,43 +416,48 @@ mod tests {
 
     #[test]
     fn icon_groups_are_ordered_and_isolate_errors() {
+        fn group_result(s: &mut Session, group: Value) -> Value {
+            let reply = s.call(group).unwrap();
+            assert_eq!(reply["isError"], false);
+            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        }
         let left = include_str!("../examples/play.svg");
         let right = include_str!("../examples/pause.svg");
         let mut s = Session::new(true);
         let svg = json!({"pair":[left,right]});
         let avd = json!({"avd":[left,right,200,"accelerate"]});
-        let group = json!({"jobs":[svg,{"pair":[left,"bad"]},avd]});
-        let result = s.icons(group.clone()).unwrap();
+        let group = json!({"jobs":[svg,{"pair":[left,"bad"]},avd,svg]});
+        let result = group_result(&mut s, group.clone());
         assert_eq!(result["ok"], false);
         assert_eq!(result["results"][0], s.icon(svg.clone()).unwrap());
         assert_eq!(result["results"][1]["ok"], false);
         assert!(result["results"][1]["code"].is_string());
         assert_eq!(result["results"][2], s.icon(avd.clone()).unwrap());
+        assert_eq!(result["results"][3], result["results"][0]);
         assert!(Session::new(false).call(group).is_err());
         let id = s
             .assets
             .manage(&json!({"command":"store_asset","svg":left}))
             .unwrap()["asset_id"]
             .take();
-        let result = s
-            .icons(json!({"jobs":[{"pair":[id,right]},{"avd":[id,right,200,"accelerate"]}]}))
-            .unwrap();
+        let result = group_result(
+            &mut s,
+            json!({"jobs":[{"pair":[id,right]},{"avd":[id,right,200,"accelerate"]}]}),
+        );
         assert_eq!(result["ok"], true);
         assert_eq!(result["results"][1], s.icon(avd).unwrap());
         for bad in [
             json!({"jobs":[]}),
-            json!({"jobs":[svg,svg,svg,svg]}),
             json!({"jobs":null}),
             json!({"jobs":[svg],"command":"animate"}),
         ] {
             assert!(s.call(bad).is_err());
         }
-        let invalid = s
-            .icons(
-                json!({"jobs":[{"command":"drop_asset","asset_id":id},{"jobs":[svg]},
+        let invalid = group_result(
+            &mut s,
+            json!({"jobs":[{"command":"drop_asset","asset_id":id},{"jobs":[svg]},
             {"pair":[left,right],"remember":true}]}),
-            )
-            .unwrap();
+        );
         assert!(
             invalid["results"]
                 .as_array()
@@ -403,6 +466,37 @@ mod tests {
                 .all(|v| v["ok"] == false)
         );
         assert!(s.icon(json!({"pair":[id,right]})).is_ok());
+    }
+
+    #[test]
+    fn icon_budget_includes_envelope_and_separators_and_allows_retry() {
+        let mut s = Session::new(true);
+        let job = json!({"avd":[include_str!("../examples/play.svg"),include_str!("../examples/pause.svg")]});
+        let jobs = vec![job; 4];
+        let expected = s.icons(jobs.clone(), OUTPUT_LIMIT).unwrap();
+        for limit in [expected.len() / 2, expected.len() - 1] {
+            assert!(s.icons(jobs.clone(), limit).is_err());
+        }
+        assert_eq!(s.icons(jobs, expected.len()).unwrap(), expected);
+    }
+
+    #[test]
+    fn dense_requests_are_rejected_before_parsing_but_quoted_markup_is_ignored() {
+        let dense = format!("[{}0]", r#"{"k":[] },"#.repeat(80_000));
+        assert!(dense.len() < INPUT_LIMIT);
+        assert!(!fits_request_memory(dense.as_bytes()));
+        let quoted = json!({"svg":format!("\\\"{dense}\\")}).to_string();
+        assert!(fits_request_memory(quoted.as_bytes()));
+        let lines = format!("{dense}\n{{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}}\n");
+        let mut output = Vec::new();
+        run(lines.as_bytes(), &mut output, MAX_LINE, Mode::Icons).unwrap();
+        let replies: Vec<Value> = serde_json::Deserializer::from_slice(&output)
+            .into_iter()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0]["error"]["code"], -32600);
+        assert_eq!(replies[1]["result"], json!({}));
     }
 
     #[test]
@@ -416,7 +510,8 @@ mod tests {
         let schema = &list["result"]["tools"][0]["inputSchema"];
         assert!(list["result"].to_string().len() < 650);
         assert_eq!(schema["properties"].as_object().unwrap().len(), 3);
-        assert_eq!(schema["properties"]["jobs"]["maxItems"], 3);
+        assert_eq!(schema["properties"]["jobs"]["minItems"], 1);
+        assert!(schema["properties"]["jobs"].get("maxItems").is_none());
         assert!(s.call(json!({"command":"spec"})).is_err());
         assert!(s.call(json!({"command":"inspect","svg":"bad"})).is_err());
     }

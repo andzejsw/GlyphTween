@@ -1,5 +1,5 @@
 GlyphTween • offline SVG motion
-- Reuse glyphtween mcp --icons for inline SVG pairs. Group 1-3 pair or avd jobs. Use mcp --compact for store_asset IDs and edits. Set remember:true once, then use ref:[project_id,revision]. See spec short session assets.
+- Reuse glyphtween mcp --icons for inline SVG pairs. Group pair or avd jobs. Use mcp --compact for store_asset IDs and edits. Set remember:true once, then use ref:[project_id,revision]. See spec short session assets.
 - Group independent CLI jobs into one JSON array for glyphtween batch requests.json. Avoid launching a process per file. See spec batch.
 - For one checked file run glyphtween morph a.svg b.svg --strict -o icon.svg --json
   Use -o icon.xml for Android. See spec windows for Node launch settings.

@@ -94,7 +94,7 @@ fn ordered(left: &[Outline], right: &[Outline], scale: f64) -> Vec<Option<usize>
     order
 }
 
-fn matches(
+pub(super) fn matches(
     a: Vec<Path>,
     b: Vec<Path>,
     map: Option<&[usize]>,
@@ -285,14 +285,18 @@ fn cap_anchors(endpoint: &Path) -> Result<Option<Vec<kurbo::Line>>, Error> {
         return Ok(None);
     }
     match style.get("stroke-linecap").map(String::as_str) {
-        Some(cap @ ("round" | "square")) => endpoint
-            .data
-            .cap_anchors(
+        Some(cap @ ("round" | "square")) => {
+            let radius = stroke_width(style) * 0.5;
+            let mut anchors = endpoint.data.cap_anchors(
                 cap == "square",
                 style.get("stroke-linejoin").is_some_and(|s| s == "round"),
-                stroke_width(style) * 0.5,
-            )
-            .map(Some),
+                radius,
+            )?;
+            if cap == "round" {
+                endpoint.data.add_curve_anchors(radius, &mut anchors)?;
+            }
+            Ok(Some(anchors))
+        }
         _ => Ok(None),
     }
 }
@@ -404,7 +408,17 @@ fn reconcile(mut a: Path, mut b: Path, result: &mut Prepared) -> Result<(), Erro
     Ok(())
 }
 
-pub(super) fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Prepared, Error> {
+#[cfg(test)]
+fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Prepared, Error> {
+    guided(from, to, map, &super::Guidance::default())
+}
+
+pub(super) fn guided(
+    from: &str,
+    to: &str,
+    map: Option<&[usize]>,
+    guide: &super::Guidance,
+) -> Result<Prepared, Error> {
     let a = Icon::normalize(from, None, true).map_err(|e| e.side("from"))?;
     let b = Icon::normalize(to, Some(a.viewport), true).map_err(|e| e.side("to"))?;
     let mut out = Prepared {
@@ -412,9 +426,44 @@ pub(super) fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Pre
         pairs: Vec::new(),
         warnings: Vec::new(),
     };
+    guide.check(a.paths.len())?;
+    if !guide.is_empty() && a.paths.len() != b.paths.len() {
+        return Err(Error::invalid(
+            "INVALID_ALIGNMENT",
+            "Use equal path counts with explicit alignment.",
+        ));
+    }
     let pairs = matches(a.paths, b.paths, map, false, &mut out.warnings)?;
+    if !guide.is_empty() && pairs.iter().any(|(a, b)| a.is_none() || b.is_none()) {
+        return Err(Error::invalid(
+            "INVALID_ALIGNMENT",
+            "Pair open paths with open paths and closed paths with closed paths before pinning anchors.",
+        ));
+    }
     for (i, pair) in pairs.into_iter().enumerate() {
         let at = |e: Error| e.at_path(i + 1);
+        if let Some(rule) = guide.get(i + 1) {
+            let (Some(mut p), Some(mut q)) = pair else {
+                return Err(at(Error::invalid(
+                    "INVALID_ALIGNMENT",
+                    "The selected path needs a matching target.",
+                )));
+            };
+            let independent = q.style.get("fill-rule").is_some_and(|s| s == "evenodd")
+                || q.style.get("fill").is_some_and(|s| s == "none");
+            let notes = Geometry::align_guided(
+                &mut p.data,
+                &mut q.data,
+                independent,
+                rule.subpaths.as_deref(),
+                &rule.pins,
+            )
+            .map_err(at)?;
+            out.warnings
+                .extend(notes.into_iter().map(|s| format!("Path {}: {s}", i + 1)));
+            out.pairs.push((Some(p), Some(q)));
+            continue;
+        }
         match pair {
             (Some(p), Some(q)) => reconcile(p, q, &mut out).map_err(at)?,
             (Some(p), None) => {

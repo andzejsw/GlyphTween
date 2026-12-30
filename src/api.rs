@@ -17,14 +17,18 @@ const COMMANDS: &[Command] = &[
     Command("edit", "svg ops", ""),
     Command("normalize", "svg", "viewBox cubic"),
     Command("check", "from to", ""),
-    Command("fix", "from to", "map"),
-    Command("morph", "from to", "duration_ms easing map frames size"),
+    Command("fix", "from to", "map align"),
+    Command(
+        "morph",
+        "from to",
+        "duration_ms easing map align frames size",
+    ),
     Command("reverse", "svg path", "subpath"),
     Command("shift", "svg path points", "subpath"),
     Command(
         "animate",
         "",
-        "from to keyframes duration_ms delay_ms loop reverse easing auto map",
+        "from to keyframes duration_ms delay_ms loop reverse easing auto map align",
     ),
     Command("frame", "at", "project svg"),
     Command("validate", "", "project svg frames size allow_empty_ends"),
@@ -77,6 +81,7 @@ fn shape(name: &str) -> Value {
         "project" => json!({"type":"object"}),
         "source" => json!({"type":["object","string"]}),
         "ops" => svg::edit_schema(),
+        "align" => json!({"$ref":"#/$defs/align"}),
         "easing" => json!({"type":"string","maxLength":65536}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
         "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
@@ -142,9 +147,8 @@ fn describe(command: Option<&str>) -> Value {
         if name == "animate" {
             variant["oneOf"] = json!([{"required":["from","to"],"not":{"required":["keyframes"]}},
                 {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]);
-            variant["if"] = json!({"required":["auto"],"properties":{"auto":{"const":true}}});
-            variant["then"] = json!({"properties":{"keyframes":{"maxItems":2}}});
-            variant["else"] = json!({"not":{"required":["map"]}});
+            variant["if"] = json!({"anyOf":[{"required":["map"]},{"required":["align"]}]});
+            variant["then"] = json!({"required":["auto"],"properties":{"auto":{"const":true},"keyframes":{"maxItems":2}}});
         }
         if name == "export" {
             for &(option, formats) in EXPORT_OPTIONS {
@@ -155,8 +159,12 @@ fn describe(command: Option<&str>) -> Value {
         }
         variants.push(variant);
     }
-    json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
-        "title":"GlyphTween request","oneOf":variants})
+    let mut schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
+        "title":"GlyphTween request","oneOf":variants});
+    if matches!(command, None | Some("animate" | "fix" | "morph")) {
+        schema["$defs"]["align"] = svg::Guidance::schema();
+    }
+    schema
 }
 
 struct Request(Value);
@@ -217,9 +225,6 @@ impl Request {
             .unwrap_or(NonZeroU32::new(300).unwrap());
         let mut warnings = Vec::new();
         let auto = self.flag("auto")?;
-        if self.has("map") && !auto {
-            return Err(issue("map requires auto."));
-        }
         let frames = if self.has("keyframes") {
             if self.has("from") || self.has("to") {
                 return Err(issue("Use keyframes or from/to."));
@@ -231,16 +236,25 @@ impl Request {
         if !(2..=256).contains(&frames.len()) {
             return Err(issue("Supply 2–256 keyframes."));
         }
+        if (self.has("map") || self.has("align")) && (!auto || frames.len() != 2) {
+            return Err(issue("map and align require auto with two inputs."));
+        }
         let delay = self.opt("delay_ms")?.unwrap_or(0);
         let repeat = self.flag("loop")?;
         let reverse = self.flag("reverse")?;
         let easing = self.opt("easing")?;
         let spec = if auto {
-            if frames.len() != 2 {
-                return Err(issue("Automatic repair requires two keyframes."));
-            }
-            let map = self.opt::<Vec<usize>>("map")?;
-            let prepared = svg::morph::prepare(&frames[0], &frames[1], map.as_deref())?;
+            let prepared = if frames.len() == 2 {
+                let map = self.opt::<Vec<usize>>("map")?;
+                svg::morph::prepare(
+                    &frames[0],
+                    &frames[1],
+                    map.as_deref(),
+                    &svg::Guidance::parse(self.0.get("align"))?,
+                )?
+            } else {
+                svg::morph::many(frames)?
+            };
             warnings = prepared.warnings;
             prepared
                 .motion
@@ -271,7 +285,12 @@ impl Request {
             motion,
             mut warnings,
             repairs,
-        } = svg::morph::prepare(self.text("from")?, self.text("to")?, map.as_deref())?;
+        } = svg::morph::prepare(
+            self.text("from")?,
+            self.text("to")?,
+            map.as_deref(),
+            &svg::Guidance::parse(self.0.get("align"))?,
+        )?;
         let spec = motion.sequence(duration, 0, false, false, self.opt("easing")?);
         let (svg, valid) =
             crate::morph::assess(spec.compile()?.animate(), frames, size, &mut warnings)?;
@@ -405,7 +424,12 @@ pub fn execute(request: Value) -> Result<Value, Error> {
         "check" => json!({"paths":Pair::parse(r.text("from")?,r.text("to")?)?.path_count()}),
         "fix" => {
             let map = r.opt::<Vec<usize>>("map")?;
-            let (pair, notes) = Pair::repair(r.text("from")?, r.text("to")?, map.as_deref())?;
+            let (pair, notes) = Pair::repair(
+                r.text("from")?,
+                r.text("to")?,
+                map.as_deref(),
+                &svg::Guidance::parse(fields.get("align"))?,
+            )?;
             let mut result = json!({"warnings":notes});
             for (key, at) in [("from", 0.), ("to", 1.)] {
                 if include(key) {
@@ -482,12 +506,15 @@ mod tests {
     }
 
     #[test]
-    fn auto_repair_requires_two_icons_and_enables_mapping() {
+    fn only_explicit_mapping_requires_an_automatic_pair() {
         let spec = variant("animate");
-        assert_eq!(spec["if"]["required"], json!(["auto"]));
-        assert_eq!(spec["if"]["properties"]["auto"]["const"], true);
+        assert_eq!(spec["then"]["required"], json!(["auto"]));
+        assert_eq!(spec["then"]["properties"]["auto"]["const"], true);
         assert_eq!(spec["then"]["properties"]["keyframes"]["maxItems"], 2);
-        assert_eq!(spec["else"]["not"]["required"], json!(["map"]));
+        assert_eq!(
+            spec["if"]["anyOf"],
+            json!([{"required":["map"]},{"required":["align"]}])
+        );
         assert_eq!(spec["properties"]["map"]["uniqueItems"], true);
         assert_eq!(spec["properties"]["map"]["minItems"], 1);
 

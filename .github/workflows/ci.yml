@@ -106,6 +106,9 @@ jobs:
           "./$name" run docs/morph.json
           "./$name" points examples/play-unsplit.svg --json
           "./$name" edit examples/play-unsplit.svg --ops docs/edit.json -o split.svg --json
+          "./$name" morph examples/play.svg examples/pause.svg --align docs/align.json --strict -o guided.svg --json
+          "./$name" animate examples/play-unsplit.svg examples/pause.svg examples/play-unsplit.svg --auto --project cycle.json
+          "./$name" validate cycle.json --strict --frames 17 --json
           "./$name" morph split.svg examples/pause.svg --strict -o split-pause.svg --json
           "./$name" morph examples/sun.svg examples/moon.svg --duration 400 --strict -o day-night.svg --json
           "./$name" validate day-night.svg --frames 13 --strict --json

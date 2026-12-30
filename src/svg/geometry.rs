@@ -1,9 +1,11 @@
 use super::{Error, number, valid_number};
 use svgtypes::{PathParser, PathSegment, Transform};
 mod align;
+mod anchors;
 mod editor;
 pub(crate) use editor::edit_schema;
 mod split;
+mod states;
 pub(super) use align::assignment;
 
 #[cfg(test)]
@@ -11,7 +13,7 @@ mod tests;
 
 pub(super) const MAX_COMMANDS: usize = 16_384;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Segment {
     Move([f64; 2]),
     Line([f64; 2]),
@@ -76,7 +78,7 @@ impl Segment {
     }
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Geometry(Vec<Segment>);
 
 impl Geometry {

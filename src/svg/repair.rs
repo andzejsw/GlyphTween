@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 const MAX_ASSIGNMENT: usize = 128;
 
-fn can_split(style: &Style) -> bool {
+pub(super) fn can_split(style: &Style) -> bool {
     !style.contains_key("stroke") && !style.get("fill").is_some_and(|s| s == "none")
 }
 
@@ -237,11 +237,13 @@ impl Pair {
         from: &str,
         to: &str,
         map: Option<&[usize]>,
+        guide: &super::Guidance,
     ) -> Result<(Self, Vec<String>), Error> {
         let mut a = Icon::normalize(from, None, true).map_err(|e| e.side("from"))?;
         let mut b = Icon::normalize(to, Some(a.viewport), true).map_err(|e| e.side("to"))?;
         let mut warnings = Vec::new();
-        if map.is_none() && a.paths.len() != b.paths.len() {
+        guide.check(a.paths.len())?;
+        if guide.is_empty() && map.is_none() && a.paths.len() != b.paths.len() {
             if a.paths.len() == 1 {
                 b.combine_disjoint()?;
             } else if b.paths.len() == 1 {
@@ -256,6 +258,12 @@ impl Pair {
                 return Err(at(style_error()));
             }
             let (n, m) = (left.data.stats().1, right.data.stats().1);
+            if n != m && guide.get(i + 1).is_some() {
+                return Err(at(Error::invalid(
+                    "INVALID_SUBPATH_MAP",
+                    "Use equal subpath counts for a guided pair. Split or combine contours before alignment.",
+                )));
+            }
             if n != m {
                 if !can_split(&left.style) || !matches!((n, m), (1, 2) | (2, 1)) {
                     return Err(at(Error::unsupported("SUBPATH_COUNT_MISMATCH","Match the outlines manually. Automatic splitting supports one solid polygon and two separated fills.").counts(n,m)));
@@ -272,7 +280,18 @@ impl Pair {
             }
             let evenodd = left.style.get("fill-rule").is_some_and(|s| s == "evenodd")
                 || left.style.get("fill").is_some_and(|s| s == "none");
-            let notes = Geometry::align(&mut left.data, &mut right.data, evenodd).map_err(at)?;
+            let notes = if let Some(rule) = guide.get(i + 1) {
+                Geometry::align_guided(
+                    &mut left.data,
+                    &mut right.data,
+                    evenodd,
+                    rule.subpaths.as_deref(),
+                    &rule.pins,
+                )
+            } else {
+                Geometry::align(&mut left.data, &mut right.data, evenodd)
+            }
+            .map_err(at)?;
             warnings.extend(notes.into_iter().map(|s| format!("Path {}: {s}", i + 1)));
         }
         a.check_size()?;

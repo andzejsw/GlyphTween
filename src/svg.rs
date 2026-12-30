@@ -2,6 +2,8 @@
 
 mod correspond;
 mod geometry;
+mod guidance;
+pub(crate) use guidance::Guidance;
 pub(crate) mod morph;
 mod normalize;
 pub(crate) mod pose;
@@ -30,6 +32,7 @@ pub(crate) fn sample_d(a: &str, b: &str, t: f64) -> Result<String, Error> {
 }
 type Style = BTreeMap<&'static str, String>;
 
+#[derive(Clone)]
 struct Path {
     style: Style,
     data: Geometry,

@@ -33,7 +33,9 @@ impl Motion {
             Self::Layers(mut tracks) => {
                 for track in &mut tracks {
                     track.reverse = reverse;
-                    track.keyframes[0].easing.clone_from(&easing);
+                    for key in track.keyframes.iter_mut().rev().skip(1) {
+                        key.easing.clone_from(&easing);
+                    }
                 }
                 Spec {
                     version: 2,
@@ -52,9 +54,16 @@ pub(crate) struct Prepared {
     pub warnings: Vec<String>,
     pub repairs: usize,
 }
+mod states;
+pub(crate) use states::many;
 
-pub(crate) fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Prepared, Error> {
-    match Pair::repair(from, to, map) {
+pub(crate) fn prepare(
+    from: &str,
+    to: &str,
+    map: Option<&[usize]>,
+    guide: &super::Guidance,
+) -> Result<Prepared, Error> {
+    match Pair::repair(from, to, map, guide) {
         Ok((pair, warnings)) => {
             // A successful classic repair operates on the whole icon pair.
             let repairs = usize::from(!warnings.is_empty() || Pair::parse(from, to).is_err());
@@ -79,7 +88,7 @@ pub(crate) fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Pre
         viewport,
         pairs,
         mut warnings,
-    } = correspond::prepare(from, to, map)?;
+    } = correspond::guided(from, to, map, guide)?;
     if pairs.len() > 128 {
         return Err(Error::unsupported(
             "MORPH_LIMIT",
@@ -161,13 +170,13 @@ pub(crate) fn prepare(from: &str, to: &str, map: Option<&[usize]>) -> Result<Pre
 // An absent paint inherits the other endpoint's hue at zero alpha. This
 // prevents a dark fringe when a stroke or fill is added to an icon.
 fn channel(
-    a: &Style,
-    b: &Style,
+    styles: &[&Style],
+    poses: &mut [Pose],
     base: &mut Style,
     name: &'static str,
     alpha: &'static str,
     default: &str,
-) -> Result<[(Option<String>, f64); 2], Error> {
+) -> Result<(), Error> {
     let extract = |style: &Style| -> (String, f64) {
         let value = style.get(name).map(String::as_str).unwrap_or(default);
         let opacity = numeric(style, alpha);
@@ -181,87 +190,120 @@ fn channel(
             v => (v.to_owned(), opacity),
         }
     };
-    let (mut x, ax) = extract(a);
-    let (mut y, ay) = extract(b);
+    let colors: Vec<_> = styles.iter().map(|s| extract(s)).collect();
     base.remove(alpha);
-    if x == "none" && y == "none" {
-        return Ok([(None, 1.), (None, 1.)]);
+    let Some((first, _)) = colors.iter().find(|(h, _)| h != "none") else {
+        return Ok(());
+    };
+    let varying = colors.iter().any(|(h, _)| h != "none" && h != first);
+    if varying {
+        if colors.iter().any(|(h, _)| h == "currentColor") {
+            return Err(Error::unsupported(
+                "UNRESOLVED_COLOR",
+                format!(
+                    "Set an explicit {name} color on each icon before interpolating currentColor."
+                ),
+            ));
+        }
+        base.remove(name);
+    } else {
+        base.insert(name, first.clone());
     }
-    if x == "none" {
-        x.clone_from(&y);
+    for (i, (h, a)) in colors.iter().enumerate() {
+        let hue = varying.then(|| {
+            if h != "none" {
+                return h.clone();
+            }
+            colors
+                .iter()
+                .enumerate()
+                .filter(|(_, c)| c.0 != "none")
+                .min_by_key(|(j, _)| i.abs_diff(*j))
+                .unwrap()
+                .1
+                .0
+                .clone()
+        });
+        if name == "fill" {
+            poses[i].fill = hue;
+            poses[i].fill_opacity = *a;
+        } else {
+            poses[i].stroke = hue;
+            poses[i].stroke_opacity = *a;
+        }
     }
-    if y == "none" {
-        y.clone_from(&x);
-    }
-    if x == y {
-        base.insert(name, x);
-        return Ok([(None, ax), (None, ay)]);
-    }
-    if x == "currentColor" || y == "currentColor" {
-        return Err(Error::unsupported(
-            "UNRESOLVED_COLOR",
-            format!(
-                "Set an explicit {name} color on both icons before interpolating currentColor."
-            ),
-        ));
-    }
-    base.remove(name);
-    Ok([(Some(x), ax), (Some(y), ay)])
+    Ok(())
 }
 
 fn numeric(style: &Style, key: &str) -> f64 {
     style.get(key).and_then(|v| v.parse().ok()).unwrap_or(1.)
 }
 
-pub(super) fn styles(a: &Style, b: &Style) -> Result<(Style, Pose, Pose), Error> {
-    if a == b {
-        return Ok((a.clone(), Pose::default(), Pose::default()));
-    }
+fn paints(styles: &[&Style]) -> Result<(Style, Vec<Pose>), Error> {
+    let a = styles[0];
+    let mut poses = vec![Pose::default(); styles.len()];
     let mut base = a.clone();
+    if styles.iter().all(|s| *s == a) {
+        return Ok((base, poses));
+    }
     for key in [
         "fill-rule",
         "stroke-linecap",
         "stroke-linejoin",
         "stroke-miterlimit",
     ] {
-        if a.get(key) == b.get(key) {
-            continue;
-        }
-        let visible = |style: &Style| {
+        let mut visible = styles.iter().filter(|s| {
             if key == "fill-rule" {
-                !style.get("fill").is_some_and(|v| v == "none")
+                !s.get("fill").is_some_and(|v| v == "none")
             } else {
-                style.contains_key("stroke")
+                s.contains_key("stroke")
             }
-        };
-        if visible(a) && visible(b) {
-            return Err(Error::unsupported(
-                "STYLE_MISMATCH",
-                format!("Use the same {key} on both visible paints."),
-            ));
-        }
-        if visible(b) {
+        });
+        if let Some(first) = visible.next() {
+            if visible.any(|s| s.get(key) != first.get(key)) {
+                return Err(Error::unsupported(
+                    "STYLE_MISMATCH",
+                    format!("Use the same {key} on all visible paints."),
+                ));
+            }
             base.remove(key);
-            if let Some(value) = b.get(key) {
+            if let Some(value) = first.get(key) {
                 base.insert(key, value.clone());
             }
         }
     }
-    let fills = channel(a, b, &mut base, "fill", "fill-opacity", "#000000")?;
-    let strokes = channel(a, b, &mut base, "stroke", "stroke-opacity", "none")?;
+    channel(
+        styles,
+        &mut poses,
+        &mut base,
+        "fill",
+        "fill-opacity",
+        "#000000",
+    )?;
+    channel(
+        styles,
+        &mut poses,
+        &mut base,
+        "stroke",
+        "stroke-opacity",
+        "none",
+    )?;
     base.remove("opacity");
-    let width_changes = a.get("stroke-width") != b.get("stroke-width");
+    let width_changes = styles
+        .iter()
+        .any(|s| s.get("stroke-width") != a.get("stroke-width"));
     if width_changes {
         base.remove("stroke-width");
     }
-    let pose = |s: &Style, i: usize| Pose {
-        fill: fills[i].0.clone(),
-        fill_opacity: fills[i].1,
-        stroke: strokes[i].0.clone(),
-        stroke_opacity: strokes[i].1,
-        stroke_width: width_changes.then(|| numeric(s, "stroke-width")),
-        opacity: numeric(s, "opacity"),
-        ..Pose::default()
-    };
-    Ok((base, pose(a, 0), pose(b, 1)))
+    for (pose, s) in poses.iter_mut().zip(styles) {
+        pose.stroke_width = width_changes.then(|| numeric(s, "stroke-width"));
+        pose.opacity = numeric(s, "opacity");
+    }
+    Ok((base, poses))
+}
+
+pub(super) fn styles(a: &Style, b: &Style) -> Result<(Style, Pose, Pose), Error> {
+    let (base, mut poses) = paints(&[a, b])?;
+    let end = poses.pop().unwrap();
+    Ok((base, poses.pop().unwrap(), end))
 }

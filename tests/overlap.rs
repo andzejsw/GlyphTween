@@ -44,6 +44,10 @@ fn verify(a: &str, b: &str, mid: &str, tracks: usize, warning: &str) {
                 let sample = execute(json!({"command":"frame", (key):out[key], "at":t})).unwrap();
                 let svg = sample["svg"].as_str().unwrap();
                 let actual = raster(svg);
+                // A tiny intersection can be too small to affect the aggregate
+                // error, yet visibly darker if the two strokes paint separately.
+                let peak_alpha = |pixels: &[u8]| pixels.iter().skip(3).step_by(4).copied().max();
+                assert_eq!(peak_alpha(&actual), peak_alpha(&expected), "{key} at {t}");
                 let error: u64 = actual
                     .iter()
                     .zip(&expected)
@@ -82,13 +86,62 @@ fn shared_stroke_moves_without_dimming_or_double_painting() {
 }
 
 #[test]
-fn nearest_round_cap_hides_a_point_on_a_curved_stroke() {
+fn a_curved_stroke_can_hide_a_round_cap_at_its_end_or_interior() {
     let paint = "stroke-linecap='round'";
     let curve = "M4 16 C4 8 20 8 20 16";
     let a = stroke(curve, paint);
-    let b = stroke(&format!("{curve} M6 4V20"), paint);
-    let mid = stroke(&format!("{curve} M5 10V18"), paint);
+    for (branch, half) in [("M4 12V20", "M4 14V18"), ("M6 4V20", "M6.25 7.75V15.75")] {
+        let b = stroke(&format!("{curve} {branch}"), paint);
+        let mid = stroke(&format!("{curve} {half}"), paint);
+        verify(&a, &b, &mid, 1, "Collapsed");
+    }
+}
+
+const LENS: &str = "M4 12 C4 4 20 4 20 12 C20 20 4 20 4 12 Z";
+
+#[test]
+fn curved_branch_grows_from_its_attachment_inside_a_closed_cubic() {
+    for join in ["round", "miter", "bevel"] {
+        let paint = format!(
+            "stroke-linecap='round' stroke-linejoin='{join}' opacity='.5' stroke-opacity='.75'"
+        );
+        // The attachment is at t = 1/4 on the first cubic, away from either join.
+        let a = stroke(LENS, &paint);
+        let b = stroke(&format!("{LENS} M6.5 7.5 C6.5 4 5 3 3 3"), &paint);
+        let mid = stroke(
+            &format!("{LENS} M6.5 7.5 C6.5 5.75 5.75 5.25 4.75 5.25"),
+            &paint,
+        );
+        verify(&a, &b, &mid, 1, "Collapsed");
+    }
+}
+
+#[test]
+fn a_single_cubic_loop_can_cover_a_translucent_round_cap() {
+    let paint = "stroke-linecap='round' stroke-opacity='.6'";
+    let base = "M12 16 C1 1 23 1 12 16 Z";
+    let a = stroke(base, paint);
+    let b = stroke(&format!("{base} M4 8H12"), paint);
+    let mid = stroke(&format!("{base} M6.453125 7.78125H10.453125"), paint);
     verify(&a, &b, &mid, 1, "Collapsed");
+}
+
+#[test]
+fn uncertain_coverage_on_curves_keeps_the_warned_crossfade() {
+    for (cap, base) in [
+        ("square", LENS),
+        ("round", "M11 12 C11 11 13 11 13 12 C13 13 11 13 11 12 Z"),
+    ] {
+        let paint = format!("stroke-linecap='{cap}' opacity='.5'");
+        let extra = format!("{base} M12 2V12");
+        let a = stroke(base, &paint);
+        let b = stroke(&extra, &paint);
+        let mid = icon(&format!(
+            "<g fill='none' stroke='#305080' stroke-width='2' stroke-linecap='{cap}'>
+             <path d='{base}' opacity='.25'/><path d='{extra}' opacity='.25'/></g>"
+        ));
+        verify(&a, &b, &mid, 2, "Crossfading");
+    }
 }
 
 #[test]

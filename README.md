@@ -95,19 +95,19 @@ glyphtween fix examples/play-unsplit.svg examples/pause.svg --output-dir fixed
 glyphtween check fixed/from.svg fixed/to.svg --json
 ```
 
-`--auto` fits the target to the source viewBox, converts shapes to cubic curves, pairs outlines, splits curves to equalize their counts, and selects winding and starting points. The `fix` command saves both repaired endpoints for inspection and reuse. Warnings on stderr flag ambiguous matches. Check an intermediate frame before shipping a complex morph.
+`--auto` fits icons to the first viewBox, converts shapes to cubic curves and matches outlines. For a pair it compares corners, positions and tangents before splitting curves to align commands. The `fix` command saves both repaired endpoints for inspection and reuse. Warnings on stderr flag ambiguous matches. Check an intermediate frame before shipping a complex morph.
 
 The `fix` command produces two strictly compatible paths. It can split a single convex filled polygon to match two separated convex polygons, as with the gap between the pause bars. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
 
-For icons that need more than two compatible SVG endpoints, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. The layered fallback allows 128 tracks.
+For pairs with changing paint or different path counts, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. The layered fallback allows 128 tracks.
 
-Overlapping strokes stay in one path when an extra contour can shrink invisibly. A butt cap disappears at zero length. Round caps can hide inside existing strokes, and square caps can hide on straight horizontal or vertical runs. If a cap could protrude or paints cannot interpolate, the tool warns and can crossfade the compound. Check the midpoint for changes in opacity.
+Overlapping strokes stay in one path when an extra contour can shrink invisibly. A butt cap disappears at zero length. Round caps can hide inside existing strokes, including covered points along cubic curves, and square caps can hide on straight horizontal or vertical runs. If a cap could protrude or paints cannot interpolate, the tool warns and can crossfade the compound. Check the midpoint for changes in opacity.
 
 To keep an editable timeline instead of writing the animated SVG directly, use `glyphtween animate examples/sun.svg examples/moon.svg --auto --project day-night.json`. Plain `animate` and `check` retain strict compatibility checks. Use explicit colors when interpolating between `currentColor` and a fixed color. Match the fill rule, line cap and join on visible paints.
 
 For disjoint filled targets, GlyphTween matches paths with the same paint as a group. It minimizes total squared movement of the paths' bounding boxes, accounting for subpath counts and closure. An ambiguous assignment produces a warning. A group with more than 128 paths falls back to stable ordering by subpath count and closure. Strokes and overlaps retain document order.
 
-To specify target order, pass a 1-based permutation such as `--map 2,1` to `fix` or `animate --auto`. This can affect paint order.
+Use `--map 2,1` to swap target paths in a pair. This can affect paint order. For finer control, `--align docs/align.json` sets the target subpath order and pins specific anchors. Both options work with `fix`, `morph` and two-input `animate --auto`. See [alignment and limits](docs/alignment.md).
 
 ```sh
 glyphtween reverse examples/play.svg --path 1 --subpath 2 -o reversed.svg
@@ -120,10 +120,11 @@ Edits address one path and one subpath, both indexed from 1. The default subpath
 
 ```sh
 glyphtween animate examples/play.svg examples/pause.svg examples/play.svg --duration 600 --easing ease-in-out --loop -o loop.svg
+glyphtween animate examples/play-unsplit.svg examples/pause.svg examples/play-unsplit.svg --auto --duration 700 --project cycle.json
 glyphtween export chevrons.svg --project docs/two-tracks.json
 ```
 
-Provide 2 to 256 compatible icons for an evenly spaced sequence. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](docs/timeline.md). The `--auto` flag operates on a pair. Prepare longer sequences with compatible paths first.
+Provide 2 to 256 icons for an evenly spaced sequence. Add `--auto` to align the entire sequence and fade missing paths. Each intermediate icon has one set of points shared by both neighboring intervals. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](docs/timeline.md).
 
 ### Animate layers
 

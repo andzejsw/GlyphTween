@@ -23,6 +23,7 @@ pub(crate) fn assess(
 pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let mut inputs = Vec::<PathBuf>::new();
     let (mut output, mut duration, mut easing, mut map) = (None, None, None, None);
+    let mut align = None;
     let (mut frames, mut size) = (None, None);
     let (mut auto, mut validate, mut strict, mut force, mut machine) =
         (false, false, false, false, false);
@@ -37,6 +38,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             }
             Long("easing") if easing.is_none() => easing = Some(args.value()?.string()?),
             Long("map") if map.is_none() => map = Some(edits::mapping(args.value()?.string()?)?),
+            Long("align") if align.is_none() => align = Some(args.value()?.into()),
             Long("auto") if !auto => auto = true,
             Long("validate") if !validate => validate = true,
             Long("strict") if !strict => strict = true,
@@ -66,7 +68,12 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
         motion,
         mut warnings,
         repairs,
-    } = svg::morph::prepare(&project::svg(a)?, &project::svg(b)?, map.as_deref())?;
+    } = svg::morph::prepare(
+        &project::svg(a)?,
+        &project::svg(b)?,
+        map.as_deref(),
+        &edits::guidance(align)?,
+    )?;
     let spec = motion.sequence(duration.unwrap_or(300), 0, false, false, easing);
     let mut svg = spec.compile()?.animate();
     let mut result = json!({"ok":true,"version":1,"repairs":repairs});

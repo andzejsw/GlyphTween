@@ -241,3 +241,87 @@ fn empty_holes_and_extra_islands_can_grow_or_shrink() {
         assert!(result["warnings"].to_string().contains("Collapsed"));
     }
 }
+
+#[test]
+fn automatic_sequences_keep_one_geometry_per_key_and_return_to_the_start() {
+    let play = include_str!("../examples/play-unsplit.svg");
+    let pause = include_str!("../examples/pause.svg");
+    for (a, b) in [(play, pause), (SUN, MOON), (MOON, SUN)] {
+        let request = json!({"command":"animate","keyframes":[a,b,a],"auto":true,"duration_ms":900,"easing":"ease-in"});
+        let result = execute(request.clone()).unwrap();
+        assert_eq!(result, execute(request).unwrap());
+        for track in result["project"]["tracks"].as_array().unwrap() {
+            let keys = &track["keyframes"];
+            assert_eq!(keys[0]["svg"], keys[2]["svg"]);
+            assert_eq!(keys[0]["pose"], keys[2]["pose"]);
+            assert_eq!(keys[0]["easing"], "ease-in");
+            assert_eq!(keys[1]["easing"], "ease-in");
+            assert!(keys[2].get("easing").is_none());
+        }
+        for (t, expected) in [(0., a), (0.5, b), (1., a)] {
+            compare(&raster(&frame(&result, t)), &raster(expected));
+        }
+        for t in [0.25, 0.49999, 0.50001, 0.75] {
+            frame(&result, t);
+        }
+    }
+}
+
+#[test]
+fn three_distinct_poses_keep_color_opacity_width_and_viewport_in_reverse() {
+    let end = icon(
+        "<g transform='translate(3 3)'><path d='M1 1L17 1L15 17L9 16L1 17Z' opacity='.6' fill='#0000ff80' stroke='black' stroke-width='2'/></g>",
+    );
+    let green = GREEN
+        .replace("0 0 24 24", "0 0 48 48")
+        .replace("<rect ", "<rect transform='scale(2)' ");
+    let result = execute(
+        json!({"command":"animate","keyframes":[RED,green,end],"auto":true,"reverse":true}),
+    )
+    .unwrap();
+    for (t, expected) in [(0., end.as_str()), (0.5, GREEN), (1., RED)] {
+        compare(&raster(&frame(&result, t)), &raster(expected));
+    }
+    for t in [0.25, 0.75] {
+        frame(&result, t);
+    }
+}
+
+#[test]
+fn guided_layered_pair_keeps_pin_when_paint_changes() {
+    let a = icon("<path d='M1 1 H20 V20 H1Z' fill='red'/>");
+    let b = a.replace("red", "green");
+    let result=execute(json!({"command":"morph","from":a,"to":b,"align":[{"pins":[[1,1,2]]}],"fields":["project","svg"]})).unwrap();
+    let target = &result["project"]["tracks"][0]["keyframes"][1]["svg"];
+    let points = execute(json!({"command":"points","svg":target})).unwrap();
+    assert_eq!(points["anchors"][0]["xy"], json!([20.0, 1.0]));
+    compare(&raster(&frame(&result, 1.)), &raster(&b));
+}
+
+#[test]
+fn automatic_sequences_check_key_indices_and_shared_grid_budget() {
+    let result = execute(json!({"command":"animate","keyframes":[RED,GREEN,"<svg>"],"auto":true}))
+        .unwrap_err();
+    assert!(result.hint.starts_with("Keyframe 3."), "{result:?}");
+    let many = icon(&"<path d='M1 1L4 1L2 4Z'/>".repeat(129));
+    assert_eq!(
+        execute(json!({"command":"animate","keyframes":[RED,many,GREEN],"auto":true}))
+            .unwrap_err()
+            .code,
+        "MORPH_LIMIT"
+    );
+    let mut keys = vec![RED.to_string(); 256];
+    keys[0] = icon(&format!("<path d='M1 1{}Z'/>", "l0.01 0.01 ".repeat(520)));
+    assert_eq!(
+        execute(json!({"command":"animate","keyframes":keys,"auto":true}))
+            .unwrap_err()
+            .code,
+        "ALIGNMENT_LIMIT"
+    );
+    assert_eq!(
+        execute(json!({"command":"animate","keyframes":[RED,GREEN,RED],"map":[1],"auto":true}))
+            .unwrap_err()
+            .code,
+        "INVALID_REQUEST"
+    );
+}

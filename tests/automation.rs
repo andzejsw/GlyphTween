@@ -247,6 +247,8 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let import = json!({"command":"import","source":include_str!("../examples/needle.xml"),"fields":["project"]});
     let edit = json!({"command":"edit","svg":TRIANGLE,"ops":serde_json::from_str::<Value>(include_str!("../docs/edit.json")).unwrap(),"fields":["edits","paths"]});
     let request = json!({"command":"animate","from":PLAY,"to":PAUSE,"fields":["svg"]});
+    let guided = guided_request();
+    let sequence = sequence_request();
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -262,6 +264,12 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
             "name":"glyphtween","arguments":import
         }}),
+        json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":guided
+        }}),
+        json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":sequence
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -269,7 +277,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 5);
+    assert_eq!(replies.len(), 7);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -294,6 +302,13 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, import, 0)
     );
+    for (reply, request) in replies[5..].iter().zip([guided, sequence]) {
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(text).unwrap(),
+            run(&dir, request, 0)
+        );
+    }
 }
 
 #[test]
@@ -340,4 +355,164 @@ fn edit_recipe_runs_in_parallel_batches_with_independent_failures() {
     );
     assert_eq!(results[1]["command"], 1);
     assert_eq!(results[2], json!({"version":1,"ok":true,"segments":4}));
+}
+
+const ALIGN: &str = include_str!("../docs/align.json");
+
+fn guided_request() -> Value {
+    let rules: Value = serde_json::from_str(ALIGN).unwrap();
+    json!({"command":"fix","from":PLAY,"to":PAUSE,"align":rules})
+}
+
+fn sequence_request() -> Value {
+    json!({"command":"animate","keyframes":[TRIANGLE,PAUSE,TRIANGLE],"auto":true,"fields":["project"]})
+}
+
+#[test]
+fn alignment_rules_work_from_files_inline_stdin_and_batch() {
+    let dir = tempfile::tempdir().unwrap();
+    let read = |path: &str| fs::read_to_string(dir.path().join(path)).unwrap();
+    for (name, data) in [
+        ("a.svg", PLAY),
+        ("b.svg", PAUSE),
+        ("c.svg", TRIANGLE),
+        ("rules.json", ALIGN),
+    ] {
+        fs::write(dir.path().join(name), data).unwrap();
+    }
+    cli(
+        &dir,
+        &[
+            "fix",
+            "a.svg",
+            "b.svg",
+            "--align",
+            "rules.json",
+            "--output-dir",
+            "out",
+        ],
+        "",
+        0,
+    );
+    let guided = run(&dir, guided_request(), 0);
+    assert_eq!(guided["to"], read("out/to.svg"));
+    cli(
+        &dir,
+        &["morph", "a.svg", "b.svg", "--align", ALIGN, "-o", "m.svg"],
+        "",
+        0,
+    );
+    cli(
+        &dir,
+        &[
+            "animate",
+            "a.svg",
+            "b.svg",
+            "--auto",
+            "--align",
+            "-",
+            "-o",
+            "a-out.svg",
+        ],
+        ALIGN,
+        0,
+    );
+    for file in ["a-out.svg", "m.svg"] {
+        let svg = read(file);
+        let doc = roxmltree::Document::parse(&svg).unwrap();
+        let data = doc
+            .descendants()
+            .find_map(|n| n.attribute("values").or_else(|| n.attribute("to")))
+            .unwrap();
+        let endpoint = read("out/to.svg");
+        let target = roxmltree::Document::parse(&endpoint).unwrap();
+        assert_eq!(
+            data.split(';').next_back(),
+            target.descendants().find_map(|n| n.attribute("d"))
+        );
+    }
+    cli(
+        &dir,
+        &[
+            "animate",
+            "c.svg",
+            "b.svg",
+            "c.svg",
+            "--auto",
+            "--project",
+            "motion.json",
+        ],
+        "",
+        0,
+    );
+    let sequence = run(&dir, sequence_request(), 0);
+    assert_eq!(
+        sequence["project"],
+        serde_json::from_str::<Value>(&read("motion.json")).unwrap()
+    );
+    let mut invalid = sequence_request();
+    invalid["align"] = guided_request()["align"].clone();
+    let items = json!([guided_request(), invalid, sequence_request()]);
+    let batch = cli(&dir, &["batch", "-", "--jobs", "3"], &items.to_string(), 3);
+    let response: Value = serde_json::from_str(&batch).unwrap();
+    assert_eq!(response["results"][0], guided);
+    assert_eq!(response["results"][1]["code"], "INVALID_REQUEST");
+    assert_eq!(response["results"][2], sequence);
+}
+
+#[test]
+fn invalid_rules_are_never_ignored_and_preserve_destinations() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, data) in [("a.svg", PLAY), ("b.svg", PAUSE), ("output.svg", "keep")] {
+        fs::write(dir.path().join(name), data).unwrap();
+    }
+    cli(
+        &dir,
+        &[
+            "animate",
+            "a.svg",
+            "b.svg",
+            "--align",
+            ALIGN,
+            "-o",
+            "output.svg",
+            "--force",
+        ],
+        "",
+        2,
+    );
+    cli(
+        &dir,
+        &[
+            "morph",
+            "a.svg",
+            "b.svg",
+            "--align",
+            r#"[{"pins":[[1,1,999]]}]"#,
+            "-o",
+            "output.svg",
+            "--force",
+        ],
+        "",
+        2,
+    );
+    assert_eq!(
+        fs::read_to_string(dir.path().join("output.svg")).unwrap(),
+        "keep"
+    );
+    for bad in [
+        json!([]),
+        json!([{}]),
+        json!([{"pins":[[1,1]]}]),
+        json!([{"path":2,"subpaths":[1]}]),
+        json!([{"subpaths":[1,2],"typo":1}]),
+        json!([{"pins":[[1,1,1]]},{"path":1,"subpaths":[1,2]}]),
+    ] {
+        let mut req = guided_request();
+        req["align"] = bad;
+        assert_eq!(
+            glyphtween::execute(req).unwrap_err().code,
+            "INVALID_ALIGNMENT"
+        );
+    }
 }

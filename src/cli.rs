@@ -23,7 +23,7 @@ Usage:
   glyphtween morph FROM.svg TO.svg -o OUT.svg [--auto] [--duration MS] [--validate | --strict] [--json]
   glyphtween migrate INPUT.json -o PROJECT.json
   glyphtween import SOURCE.shapeshifter|ICON.xml|ICON.svg -o PROJECT.json [--json]
-  glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
+  glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1] [--align FILE]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
   glyphtween export OUT [--project FILE] [--format FORMAT]
@@ -50,7 +50,9 @@ Options:
   --ops FILE          Ordered JSON edits from a file, stdin (-), or an inline array
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
-  --auto              Try to match and align input geometry before animation
+  --auto              Align geometry across 2–256 input icons
+  --align FILE        Pair subpaths or pin anchors via a JSON array, file or -
+                      for two inputs with fix, morph or animate --auto
   --map ORDER         Target path order (1-based, with fix, morph or animate --auto)
   --validate          Check the SVG before writing it with morph (13 samples)
   --strict            Fail on validation findings, preserving existing morph output
@@ -177,6 +179,7 @@ fn run() -> Result<(), Error> {
     let mut easing = None;
     let mut delay = None;
     let mut map = None;
+    let mut align = None;
 
     while let Some(arg) = args.next()? {
         match arg {
@@ -190,6 +193,9 @@ fn run() -> Result<(), Error> {
                 easing = Some(args.value()?.string()?)
             }
             Long("auto") if command == "animate" && !auto => auto = true,
+            Long("align") if command == "animate" && align.is_none() => {
+                align = Some(PathBuf::from(args.value()?))
+            }
             Long("map") if command == "animate" && map.is_none() => {
                 map = Some(edits::mapping(args.value()?.string()?)?)
             }
@@ -246,15 +252,19 @@ fn run() -> Result<(), Error> {
             if files.len() > 256 {
                 return Err(usage("Use at most 256 keyframes."));
             }
-            if map.is_some() && !auto {
-                return Err(usage("--map requires --auto."));
+            if (map.is_some() || align.is_some()) && (!auto || files.len() != 2) {
+                return Err(usage("--map and --align require --auto with two inputs."));
             }
             let duration = duration.unwrap_or(NonZeroU32::new(300).unwrap());
             use svg::morph::Motion;
             let motion = match files.as_slice() {
                 [a, b] if auto => {
-                    let prepared =
-                        svg::morph::prepare(&project::svg(a)?, &project::svg(b)?, map.as_deref())?;
+                    let prepared = svg::morph::prepare(
+                        &project::svg(a)?,
+                        &project::svg(b)?,
+                        map.as_deref(),
+                        &edits::guidance(align)?,
+                    )?;
                     for message in prepared.warnings {
                         eprintln!("{message}");
                     }
@@ -262,9 +272,11 @@ fn run() -> Result<(), Error> {
                 }
                 [a, b] => Some(Motion::Pair(project::inputs(a, b)?)),
                 _ if auto => {
-                    return Err(usage(
-                        "Use fix to prepare multiple keyframes. --auto accepts a pair.",
-                    ));
+                    let prepared = svg::morph::many(project::frames(&files)?)?;
+                    for message in prepared.warnings {
+                        eprintln!("{message}");
+                    }
+                    Some(prepared.motion)
                 }
                 _ => None,
             };

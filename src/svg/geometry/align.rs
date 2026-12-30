@@ -4,8 +4,11 @@ use super::{Error, Geometry, MAX_COMMANDS, Segment};
 use kurbo::{
     CubicBez, Line, ParamCurve, ParamCurveArea, ParamCurveExtrema, ParamCurveNearest, Point, Rect,
 };
+mod sequence;
+pub(super) use sequence::fit_to_reference;
+use sequence::{best_fit, invalid_pin};
 
-// Bound the quadratic start-point search and cubic subpath assignment.
+// Bound the quadratic sequence matching and cubic subpath assignment.
 pub(super) const MAX_CURVES: usize = 1024;
 pub(super) const MAX_SUBPATHS: usize = 128;
 
@@ -80,7 +83,7 @@ pub(super) fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
 }
 
 impl Contour {
-    fn is_point(&self) -> bool {
+    pub(super) fn is_point(&self) -> bool {
         let p = self.curves[0].p0;
         self.curves
             .iter()
@@ -100,7 +103,7 @@ impl Contour {
         }
     }
 
-    fn bounds(&self) -> Rect {
+    pub(super) fn bounds(&self) -> Rect {
         self.curves
             .iter()
             .map(ParamCurveExtrema::bounding_box)
@@ -115,7 +118,7 @@ impl Contour {
         }
     }
 
-    fn expand(&mut self, count: usize) {
+    pub(super) fn expand(&mut self, count: usize) {
         if self.curves.len() == count {
             return;
         }
@@ -142,19 +145,27 @@ impl Contour {
             for remaining in (2..=n).rev() {
                 // De Casteljau subdivision at the next parameter boundary.
                 let t = 1.0 / f64::from(remaining);
-                let a = tail.p0.lerp(tail.p1, t);
-                let b = tail.p1.lerp(tail.p2, t);
-                let c = tail.p2.lerp(tail.p3, t);
-                let d = a.lerp(b, t);
-                let e = b.lerp(c, t);
-                let mid = d.lerp(e, t);
-                out.push(CubicBez::new(tail.p0, a, d, mid));
-                tail = CubicBez::new(mid, e, c, tail.p3);
+                let (head, rest) = split_at(tail, t);
+                out.push(head);
+                tail = rest;
             }
             out.push(tail);
         }
         self.curves = out;
     }
+}
+
+fn split_at(curve: CubicBez, t: f64) -> (CubicBez, CubicBez) {
+    let a = curve.p0.lerp(curve.p1, t);
+    let b = curve.p1.lerp(curve.p2, t);
+    let c = curve.p2.lerp(curve.p3, t);
+    let d = a.lerp(b, t);
+    let e = b.lerp(c, t);
+    let mid = d.lerp(e, t);
+    (
+        CubicBez::new(curve.p0, a, d, mid),
+        CubicBez::new(mid, e, c, curve.p3),
+    )
 }
 
 // Minimum-cost assignment (Hungarian algorithm). Infinite costs forbid a match.
@@ -252,7 +263,11 @@ fn near(a: f64, b: f64) -> bool {
     a.is_finite() && b.is_finite() && (a - b).abs() <= 0.001 * a.max(b)
 }
 
-fn pair(a: &[Contour], b: &[Contour], warnings: &mut Vec<String>) -> Result<Vec<usize>, Error> {
+pub(super) fn pair(
+    a: &[Contour],
+    b: &[Contour],
+    warnings: &mut Vec<String>,
+) -> Result<Vec<usize>, Error> {
     if a.len() != b.len() {
         return Err(Error::unsupported(
             "SUBPATH_COUNT_MISMATCH",
@@ -297,13 +312,13 @@ fn pair(a: &[Contour], b: &[Contour], warnings: &mut Vec<String>) -> Result<Vec<
     Ok(order)
 }
 
-struct Fit {
-    shift: usize,
-    cost: f64,
-    ambiguous: bool,
+pub(super) struct Fit {
+    pub(super) shift: usize,
+    pub(super) cost: f64,
+    pub(super) ambiguous: bool,
 }
 
-fn best_shift(a: &Contour, b: &Contour) -> Fit {
+pub(super) fn best_shift(a: &Contour, b: &Contour) -> Fit {
     let n = a.curves.len();
     let mut best = Fit {
         shift: 0,
@@ -335,7 +350,7 @@ fn best_shift(a: &Contour, b: &Contour) -> Fit {
     best
 }
 
-fn area(c: &Contour) -> f64 {
+pub(super) fn area(c: &Contour) -> f64 {
     if !c.closed {
         return 0.;
     }
@@ -466,7 +481,17 @@ impl Geometry {
         b: &mut Self,
         evenodd: bool,
     ) -> Result<Vec<String>, Error> {
-        Self::align_impl(a, b, evenodd, false)
+        Self::align_guided(a, b, evenodd, None, &[])
+    }
+
+    pub(in crate::svg) fn align_guided(
+        a: &mut Self,
+        b: &mut Self,
+        evenodd: bool,
+        subpaths: Option<&[usize]>,
+        pins: &[[usize; 3]],
+    ) -> Result<Vec<String>, Error> {
+        Self::align_impl(a, b, evenodd, false, subpaths, pins)
     }
 
     pub(in crate::svg) fn align_components(
@@ -474,7 +499,7 @@ impl Geometry {
         b: &mut Self,
         evenodd: bool,
     ) -> Result<Vec<String>, Error> {
-        Self::align_impl(a, b, evenodd, true)
+        Self::align_impl(a, b, evenodd, true, None, &[])
     }
 
     fn align_impl(
@@ -482,13 +507,39 @@ impl Geometry {
         b: &mut Self,
         evenodd: bool,
         paired: bool,
+        subpaths: Option<&[usize]>,
+        pins: &[[usize; 3]],
     ) -> Result<Vec<String>, Error> {
         let mut left = contours(a)?;
         let mut right = contours(b)?;
         let mut warnings = Vec::new();
         // A collapsed placeholder must stay paired with the original contour,
         // even if some other (smaller) contour is closer to its center.
-        let order = if paired
+        let order = if let Some(map) = subpaths {
+            let mut seen = vec![false; right.len()];
+            if map.len() != left.len()
+                || map.len() != right.len()
+                || map
+                    .iter()
+                    .any(|&j| j == 0 || j > seen.len() || std::mem::replace(&mut seen[j - 1], true))
+            {
+                return Err(Error::invalid(
+                    "INVALID_SUBPATH_MAP",
+                    "List each target subpath exactly once, in source order, starting at 1.",
+                ));
+            }
+            if left
+                .iter()
+                .zip(map)
+                .any(|(p, &j)| p.closed != right[j - 1].closed)
+            {
+                return Err(Error::invalid(
+                    "INVALID_SUBPATH_MAP",
+                    "Pair open subpaths with open subpaths and closed with closed.",
+                ));
+            }
+            map.iter().map(|j| j - 1).collect()
+        } else if paired
             && left.len() == right.len()
             && left.iter().zip(&right).all(|(p, q)| p.closed == q.closed)
         {
@@ -496,40 +547,79 @@ impl Geometry {
         } else {
             pair(&left, &right, &mut warnings)?
         };
+        let mut constraints = vec![Vec::new(); left.len()];
+        for &[s, x, y] in pins {
+            if s == 0 || s > left.len() {
+                return Err(Error::invalid(
+                    "INVALID_PIN",
+                    format!(
+                        "Choose a source subpath from 1 to {} for each pin.",
+                        left.len()
+                    ),
+                ));
+            }
+            let (p, q) = (&left[s - 1], &right[order[s - 1]]);
+            let end = usize::from(!p.closed);
+            if x == 0 || x > p.curves.len() + end || y == 0 || y > q.curves.len() + end {
+                return Err(invalid_pin(s));
+            }
+            constraints[s - 1].push((x - 1, y - 1));
+        }
         let mut changed = false;
         let mut fits = Vec::new();
         let mut vote = 0.;
         let mut saving = 0.;
+        let mut forced = None;
         for (i, (p, &j)) in left.iter_mut().zip(&order).enumerate() {
             let q = &mut right[j];
             changed |= i != j || p.curves.len() != q.curves.len();
-            let n = p.curves.len().max(q.curves.len());
-            p.expand(n);
-            q.expand(n);
             // Every shift costs the same against a collapsed contour. Avoid
             // an expensive search and a misleading ambiguity diagnostic.
             if paired && (p.is_point() || q.is_point()) {
+                let n = p.curves.len().max(q.curves.len());
+                p.expand(n);
+                q.expand(n);
                 fits.push(None);
                 continue;
             }
-            let forward = best_shift(p, q);
+            let pins = &mut constraints[i];
+            pins.sort_unstable();
+            if pins.windows(2).any(|w| w[0].0 == w[1].0) {
+                return Err(invalid_pin(i + 1));
+            }
+            let forward = best_fit(p, q, pins, false);
             q.reverse();
-            let backward = best_shift(p, q);
+            let backward = best_fit(p, q, pins, true);
             q.reverse();
             let (x, y) = (area(p), area(q));
             let weight = x.abs().min(y.abs());
-            let reverse = if weight == 0.0 {
-                backward.cost < forward.cost
-            } else {
-                x.signum() != y.signum()
+            let reverse = match (&forward, &backward) {
+                (Some(f), Some(b)) => {
+                    saving += f.cost - b.cost;
+                    if weight == 0.0 {
+                        b.cost < f.cost
+                    } else {
+                        x.signum() != y.signum()
+                    }
+                }
+                (None, None) => return Err(invalid_pin(i + 1)),
+                _ => {
+                    let reverse = forward.is_none();
+                    if !evenodd && forced.replace(reverse).is_some_and(|prev| prev != reverse) {
+                        return Err(Error::invalid(
+                            "INVALID_PIN",
+                            "Choose pins that preserve relative winding across nonzero-filled subpaths.",
+                        ));
+                    }
+                    reverse
+                }
             };
             vote += if reverse { weight } else { -weight };
-            saving += forward.cost - backward.cost;
             fits.push(Some((forward, backward, reverse)));
         }
         // Reversing just one ring under nonzero fill can turn a hole solid.
         // Prefer the winding of the larger paired outlines, then point travel.
-        let global = vote > 0.0 || (vote == 0.0 && saving > 0.0);
+        let global = forced.unwrap_or(vote > 0.0 || (vote == 0.0 && saving > 0.0));
         let mut aligned = Vec::new();
         let mut targets: Vec<_> = right.into_iter().map(Some).collect();
         for (i, (j, fit)) in order.into_iter().zip(fits).enumerate() {
@@ -546,18 +636,19 @@ impl Geometry {
             if reverse != preferred {
                 warnings.push(format!("Preserved compound winding on subpath {}. Inspect intermediate frames for twisting.",i+1));
             }
-            let tie = near(forward.cost, backward.cost);
+            let tie = matches!((&forward,&backward), (Some(f),Some(b)) if near(f.cost,b.cost));
             let fit = if reverse {
                 q.reverse();
                 backward
             } else {
                 forward
-            };
+            }
+            .ok_or_else(|| invalid_pin(i + 1))?;
             if fit.ambiguous || (tie && fit.cost > 0.) {
                 warnings.push(format!("Subpath {} has multiple similar alignments. Check its direction and starting point.",i+1));
             }
-            changed |= reverse || fit.shift != 0;
-            q.curves.rotate_left(fit.shift);
+            changed |= reverse;
+            changed |= fit.apply(&mut left[i], &mut q)?;
             aligned.push(q);
         }
         if changed || a.check(b).is_err() {
@@ -659,15 +750,35 @@ mod tests {
 
     #[test]
     fn subdivision_keeps_the_entire_original_curve() {
+        use kurbo::ParamCurveArclen;
         let mut a = path("M0 0 C0 12 12 12 12 0");
         let mut b = path("M0 0 L4 3 L8 3 L12 0");
         let original = contours(&a).unwrap()[0].curves[0];
         Geometry::align(&mut a, &mut b, false).unwrap();
         a.check(&b).unwrap();
-        for (i, c) in contours(&a).unwrap()[0].curves.iter().enumerate() {
+        // The target polyline has successive lengths 5, 4 and 5.
+        // Recover the source parameters from its outer control handles.
+        let pieces = &contours(&a).unwrap()[0].curves;
+        assert_eq!(pieces.len(), 3);
+        let cuts = [0., pieces[0].p1.y / 12., 1. - pieces[2].p2.y / 12., 1.];
+        for (i, c) in pieces.iter().enumerate() {
+            let expected = [5., 4., 5.][i] / 14. * original.arclen(1e-10);
+            assert!((c.arclen(1e-10) - expected).abs() < 1e-6);
             for t in [0., 0.3, 0.7, 1.] {
-                assert!(original.eval((i as f64 + t) / 3.).distance(c.eval(t)) < 1e-12);
+                let u = cuts[i] + t * (cuts[i + 1] - cuts[i]);
+                assert!(original.eval(u).distance(c.eval(t)) < 1e-12);
             }
+        }
+    }
+
+    #[test]
+    fn fixed_reference_keeps_dense_knots_and_fits_the_shorter_leg() {
+        let reference = contours(&path("M0 0 H20 V1 V4 V8 H12")).unwrap().remove(0);
+        let mut other = contours(&path("M0 0 H20 V8 H12")).unwrap().remove(0);
+        fit_to_reference(&reference, &mut other);
+        assert_eq!(other.curves.len(), 5);
+        for (p, q) in other.curves.iter().zip(&reference.curves) {
+            assert!(p.p3.distance(q.p3) < 1e-12);
         }
     }
 

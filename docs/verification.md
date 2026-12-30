@@ -1,4 +1,4 @@
-# GlyphTween 1.4 verification
+# GlyphTween 1.5 verification
 
 ## Install or check a build
 
@@ -15,6 +15,8 @@ The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci
 Expect one path and `"ok":true`. Each platform job checks the executable is smaller than 2,000,000 bytes, extracts the archive into an empty directory, verifies its checksum and uses the packaged binary to import, validate and preview [Orbit](orbit.shapeshifter). The checksum detects corruption. Use a trusted build when installing.
 
 ## Reproduce the agent workflow
+
+The [alignment guide](alignment.md) includes a pinned pair and an automatic three-key cycle. The packaged CLI runs both in CI. Use `cargo test --locked --all-features --test alignment --test morph --test overlap --test automation` to check constraints, rendered frames, batch diagnostics and MCP requests.
 
 From a checkout with the CLI installed, choose unused output paths and run the following commands.
 
@@ -55,7 +57,7 @@ cargo test --locked --all-features --test automation
 
 Run `cargo test --locked --test svg_import --test vector_import --test android` to check the [XML workflows](xml.md). The optional AAPT2 test also exercises animated clipping, native trims, fractional timing, bounce and imported drawables. The [SDK instructions](../README.md#export-for-an-app-or-game) explain how to run it.
 
-For 1.4 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2. In 1.3 only Play to Pause and Morphing Animals exported to Android. The extra three use clips or trimming.
+For 1.5 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2.
 
 For each project we sampled nine evenly spaced times including both endpoints. At each time we exported a static VectorDrawable, re-imported it and rendered both versions to 128 px PNGs with GlyphTween. All 45 image pairs matched byte for byte. This checks the conversion within GlyphTween. Neither AAPT2 nor these samples verify playback on Android hardware.
 

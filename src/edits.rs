@@ -1,6 +1,6 @@
 use crate::{
     Error, HELP, project,
-    svg::{Icon, Pair},
+    svg::{Guidance, Icon, Pair},
     usage,
 };
 use lexopt::prelude::*;
@@ -18,8 +18,25 @@ pub fn mapping(value: String) -> Result<Vec<usize>, Error> {
         .collect()
 }
 
-pub fn repair(from: &Path, to: &Path, map: Option<&[usize]>) -> Result<Pair, Error> {
-    let (pair, notes) = Pair::repair(&project::svg(from)?, &project::svg(to)?, map)?;
+fn array(input: &Path) -> Result<serde_json::Value, Error> {
+    match input.to_str() {
+        Some(s) if s.trim_start().starts_with('[') => serde_json::from_str(s)
+            .map_err(|e| Error::invalid("INVALID_JSON", format!("Check the inline array. {e}"))),
+        _ => crate::automation::read(input),
+    }
+}
+
+pub fn guidance(input: Option<PathBuf>) -> Result<Guidance, Error> {
+    Guidance::parse(input.as_deref().map(array).transpose()?.as_ref())
+}
+
+pub fn repair(
+    from: &Path,
+    to: &Path,
+    map: Option<&[usize]>,
+    guide: &Guidance,
+) -> Result<Pair, Error> {
+    let (pair, notes) = Pair::repair(&project::svg(from)?, &project::svg(to)?, map, guide)?;
     for note in notes {
         eprintln!("{note}");
     }
@@ -34,6 +51,7 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let mut subpath = None;
     let mut shift = None;
     let mut map = None;
+    let mut align = None;
     let mut ops = None;
     let mut machine = false;
     let indexed = matches!(cmd, "points" | "shift" | "reverse");
@@ -44,6 +62,9 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             Long("json") if matches!(cmd, "points" | "edit") && !machine => machine = true,
             Long("ops") if cmd == "edit" && ops.is_none() => {
                 ops = Some(PathBuf::from(args.value()?))
+            }
+            Long("align") if cmd == "fix" && align.is_none() => {
+                align = Some(PathBuf::from(args.value()?))
             }
             Long("map") if cmd == "fix" && map.is_none() => {
                 map = Some(mapping(args.value()?.string()?)?)
@@ -76,7 +97,7 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             return Err(usage("Provide two input SVGs."));
         };
         let dir = output.ok_or_else(|| usage("Missing --output-dir."))?;
-        let pair = repair(a, b, map.as_deref())?;
+        let pair = repair(a, b, map.as_deref(), &guidance(align)?)?;
         let left = dir.join("from.svg");
         let right = dir.join("to.svg");
         std::fs::create_dir_all(&dir).map_err(|e| Error::file(&dir, e))?;
@@ -101,14 +122,7 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
         let destination = output.ok_or_else(|| usage("Missing --output."))?;
         if cmd == "edit" {
             let ops = ops.ok_or_else(|| usage("Missing --ops."))?;
-            let array = match ops.to_str() {
-                Some(s) if s.trim_start().starts_with('[') => {
-                    serde_json::from_str(s).map_err(|e| {
-                        Error::invalid("INVALID_JSON", format!("Check the inline edit array. {e}"))
-                    })?
-                }
-                _ => crate::automation::read(&ops)?,
-            };
+            let array = array(&ops)?;
             let mut result =
                 crate::execute(json!({"command":"edit","svg":project::svg(file)?,"ops":array}))?;
             project::write(&destination, result["svg"].as_str().unwrap(), force)?;

@@ -40,11 +40,11 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-In 1.4 the focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 306 for `animate` and 199 for `morph`. The full schema takes 2,186 tokens, up from 2,183 in 1.3. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+The 1.5 focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate` and 353 for `morph`. The full schema takes 2,367 tokens. Its three alignment options share a single definition. Cache the full schema when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
-Run `glyphtween run docs/morph.json` for a [compact example](morph.json), or use `glyphtween schema --command morph` for the request schema. The operation matches geometry and paint, builds a timeline, and validates the exported SVG. The defaults are 300 ms, 13 samples and 128 px per tile. Optional inputs include `duration_ms`, `easing`, `map`, `frames` and `size`. Keep the request’s easing string within 64 KiB.
+Run `glyphtween run docs/morph.json` for a [compact example](morph.json), or use `glyphtween schema --command morph` for the request schema. The operation matches geometry and paint, builds a timeline, and validates the exported SVG. The defaults are 300 ms, 13 samples and 128 px per tile. Optional inputs include `duration_ms`, `easing`, `map`, `align`, `frames` and `size`. Keep the request’s easing string within 64 KiB.
 
 The default reply includes `svg`, `warnings`, `repairs` and `valid`. Request `project` explicitly in `fields` for the editable timeline. Branch on `ok` first, then on `valid`. A successful operation can still flag clipping or other issues. Warnings include matching decisions even if `valid` is true. The repair count is zero or one for a single geometry-repair pass, or the number of tracks produced by layered repair.
 
@@ -52,8 +52,8 @@ When a local file is the goal, the CLI avoids sending SVG data back to the model
 
 | Operation | Tokens |
 |---|---:|
-| `morph` with SVG, project, warnings and repair count | 4,103 |
-| Default in-memory `morph` | 1,666 |
+| `morph` with SVG, project, warnings and repair count | 4,364 |
+| Default in-memory `morph` | 1,821 |
 | File CLI with `--validate -o target/day-night.svg --json` | 55 |
 | In-memory `"fields":["repairs","warnings"]` | 48 |
 | In-memory `"fields":["valid"]` | 13 |
@@ -67,6 +67,8 @@ When a local file is the goal, the CLI avoids sending SVG data back to the model
 5. Export the verified project using the destination format. Save the returned text or decoded PNG bytes in the calling application.
 
 For a short script, `auto` combines preparation and alignment with animation.
+
+Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequence. For a pair, use `map` to set target path order and `align` to specify [subpath order and anchor pairs](alignment.md). The same rules work with `fix`, `morph` and automatic two-key `animate`.
 
 ```json
 {

@@ -1,5 +1,7 @@
 # Animate a sequence
 
+For icons with different command counts, shapes or paints, use [automatic sequence alignment](alignment.md#align-a-sequence). Save the result with `--project` to adjust timing, poses and easing.
+
 Run this command from the repository root to make a looping play → pause → play icon.
 
 ```sh

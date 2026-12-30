@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**[Download GlyphTween v1.1.2](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.2)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
+**[Download GlyphTween v1.1.3](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.3)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
 
 An agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
 
@@ -21,81 +21,51 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 ## Benchmark against ShapeShifter
 
-### Live AI runs
+We timed [GlyphTween v1.1.3](https://github.com/andzejsw/GlyphTween/tree/e9c534a4697880989d24399f2b622bac3ba4d243) and [ShapeShifter v2.0.0](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) on Windows x64. We replayed the same nine Android XML export tasks three times per tool, alternating which tool went first.
 
-DeepSeek Flash completed nine Android XML exports in **27.536 s** with the [GlyphTween 1.1.2 CLI](https://github.com/andzejsw/GlyphTween/tree/36e71962865809c0e4db2f1074716e4be864731c) and **95.477 s** with [ShapeShifter 2.0.0](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) in automated Chrome. In this Windows x64 test, the CLI workflow was **3.47× faster end to end** and used **75.93% fewer tokens**.
+Across **27 pairs**, the CLI took **7.533 ms** at the median and the automated browser took **2,021.131 ms**. The resulting **268.30×** ratio includes startup, UI automation and file saving. For importing the artwork and building the animation alone, the ratio was **11.93×**.
 
-| Workflow | Median app time per export | Total tokens | Total time including AI |
-|---|---:|---:|---:|
-| GlyphTween CLI | 8.835 ms | 4,232 | 27.536 s |
-| ShapeShifter | 1,800.205 ms | 17,584 | 95.477 s |
-| GlyphTween MCP | 1.787 ms | 4,629 | 28.845 s |
-
-**Application time** excludes the model and its runner. The CLI test launched a new process per export. The editor test opened a fresh Chrome session per export. Browser startup, UI automation and the file download account for most of the **203.76×** difference between their medians. The MCP client reused one server across all nine requests.
-
-![Windows benchmark with live AI runs above separate instrumented replays. The replays took 7.326 ms per CLI export and 2,035.550 ms per ShapeShifter export at the median.](docs/benchmark.svg)
-
-### Instrumented replays
-
-We replayed the same actions with timing markers in both applications **without calling the model**. The animated bars show the median replay times on a shared, real-time scale. The full workflow took **7.326 ms** in GlyphTween and **2,035.550 ms** in ShapeShifter (**277.85×**). Importing the artwork and building the animation took **1.081 ms** and **13.800 ms** respectively (**12.77×**).
+![Median export times for GlyphTween CLI and ShapeShifter in Chrome across 27 paired replays, with a breakdown by stage.](docs/benchmark.svg)
 
 <details>
 <summary>Replay timings by stage and test method</summary>
 
-| Stage | GlyphTween CLI | ShapeShifter | Time saved | Speedup |
+| Stage | GlyphTween CLI | ShapeShifter | Time saved | Time ratio |
 |---|---:|---:|---:|---:|
-| Application startup | 4.513 ms | 421.659 ms | 417.146 ms | 93.43× |
-| Animation processing | 1.081 ms | 13.800 ms | 12.719 ms | 12.77× |
-| XML serialization | 0.050 ms | 0.700 ms | 0.650 ms | 14.00× |
-| File saving | 0.542 ms | 84.355 ms | 83.813 ms | 155.64× |
-| Other execution and UI overhead | 1.234 ms | 1,499.617 ms | 1,498.383 ms | 1,215.25× |
-| **Total application time** | **7.326 ms** | **2,035.550 ms** | **2,028.224 ms** | **277.85×** |
+| Application startup | 4.465 ms | 424.238 ms | 419.773 ms | 95.01× |
+| Animation processing | 1.131 ms | 13.500 ms | 12.369 ms | 11.93× |
+| XML serialization | 0.057 ms | 0.700 ms | 0.643 ms | 12.24× |
+| File saving | 0.555 ms | 84.162 ms | 83.607 ms | 151.59× |
+| Other execution and UI overhead | 1.234 ms | 1,498.672 ms | 1,497.438 ms | 1,214.68× |
+| **Total application time** | **7.533 ms** | **2,021.131 ms** | **2,013.598 ms** | **268.30×** |
 
-Each row shows the median of nine replays per tool. Time saved and speedup use the difference and ratio of the displayed medians. Stage medians can come from different runs, so they need not add up to the median total. All 18 replays reproduced their corresponding live XML files byte for byte.
+The chart shows the median of each stage. Time saved uses the difference between the displayed medians. Ratios divide the unrounded browser median by the unrounded CLI median. Stage medians can come from different trials, so they need not add up to the median total.
 
-Startup ends when the CLI enters Rust `main` or the editor's Import button becomes visible. Playwright drove a local build in headless Chrome 159. After pasting each SVG, it waited for the first path or the Morph button to appear. There were no fixed paste delays. File saving includes the browser download. Browser timer resolution was about 0.1 ms.
+The browser took more than 270 times the CLI time in **6 of 27 pairs**. The three rounds had median time ratios of 262.65×, 248.69× and 275.48×. All rounds count toward the overall result.
 
-</details>
+Startup ends when the CLI enters Rust `main` or the editor's Import button becomes visible. Playwright drove a local build in headless Chrome 159. It waited for the first path and then the Morph button after pasting the two SVGs. There were no fixed paste delays. All 54 replay outputs matched their reference XML files byte for byte.
 
-<details>
-<summary>Live tasks, token accounting and output checks</summary>
-
-On 30 December 2026, each workflow ran three transitions three times using the same inputs and task requirements. The transitions were play to pause (300 ms, linear), plus to minus (300 ms, fast-out-slow-in) and square to diamond (200 ms, accelerate). Each task used a fresh DeepSeek Flash session with high reasoning and a short guide for its interface.
-
-Totals cover nine tasks per workflow, including model calls, connection and runner overhead, and application execution. The MCP total includes one server startup and handshake. Token counts include cached inputs.
-
-| Time across nine tasks | GlyphTween CLI | ShapeShifter | GlyphTween MCP |
-|---|---:|---:|---:|
-| Runner startup | 12.253 s | 12.435 s | 12.247 s |
-| Connection | 0.948 s | 1.199 s | 1.465 s |
-| Model setup and dispatch | 5.476 s | 5.401 s | 5.412 s |
-| Model calls | 7.974 s | 60.022 s | 8.829 s |
-| Runner shutdown | 0.802 s | 0.863 s | 0.868 s |
-| Application including startup | 0.081 s | 15.556 s | 0.022 s |
-| Other runner time | 0.001 s | 0.002 s | 0.002 s |
-| **Total with AI** | **27.536 s** | **95.477 s** | **28.845 s** |
-
-Model calls include network and service latency. Rounding can affect the sums. All 27 tasks succeeded without retries. The exports passed timing, easing and endpoint checks and compiled and linked with Android SDK 36.
+The nine tasks used three transitions, each repeated three times. They were play to pause (300 ms, linear), plus to minus (300 ms, fast-out-slow-in) and square to diamond (200 ms, accelerate). The reference exports passed timing, easing and endpoint checks and compiled and linked with Android SDK 36.
 
 </details>
 
 <details>
 <summary>Separate Windows launcher and persistent MCP tests without AI</summary>
 
-**Windows launcher.** For file inputs, Node.js used `windowsHide: true` and `stdio: ['inherit', 'pipe', 'pipe']`. In 60 paired tests per build, we changed only stdin and alternated the launch order. Inheriting stdin was faster in every pair. Both tests used GlyphTween 1.1.2. Keep stdin piped when passing requests through it.
+**Windows launcher.** For file inputs, Node.js used `windowsHide: true` and `stdio: ['inherit', 'pipe', 'pipe']`. In 60 paired tests per build, we changed only stdin and alternated the launch order. Both builds used GlyphTween 1.1.3. Keep stdin piped when passing requests through it.
 
 | Median time | Piped stdin | Inherited stdin | Reduction |
 |---|---:|---:|---:|
-| Startup to Rust `main` (instrumented) | 12.656 ms | 4.279 ms | 66.19% |
-| Complete export (regular binary) | 16.009 ms | 7.730 ms | 51.71% |
+| Startup to Rust `main` (instrumented) | 11.487 ms | 3.774 ms | 67.15% |
+| Complete export (regular binary) | 14.232 ms | 6.546 ms | 54.01% |
 
-**Persistent MCP.** We started [`glyphtween mcp --compact`](docs/agents.md#optional-mcp-server) 30 times. Median startup and handshake took **4.474 ms**. The first export including startup took **5.885 ms** at the median. The 270 subsequent exports had a median of **1.038 ms** including file reads, the MCP round trip and saving the XML. All 300 exports matched the CLI output byte for byte.
+**Persistent MCP.** We started [`glyphtween mcp --icons`](docs/agents.md#optional-mcp-server) 30 times. Median startup and handshake took **4.181 ms**. The first export including startup took **5.443 ms** at the median. The 270 subsequent exports had a median of **1.050 ms** including file reads, the MCP round trip and saving the XML. All 300 exports matched the CLI output byte for byte.
 
 </details>
 
 ## Compact requests in 1.1.3
 
-Build this branch with `cargo install --path . --locked --features mcp`. Keep one server open. For compatible inline SVGs use `glyphtween mcp --icons`. For stored artwork and edits use `glyphtween mcp --compact`.
+Both release downloads include MCP. Keep one server open for repeated requests. For compatible inline SVGs use `glyphtween mcp --icons`. For stored artwork and edits use `glyphtween mcp --compact`.
 
 Group independent icons in one `jobs` array. The [batch limits](docs/agents.md#compact-requests-in-113) depend on request size and memory use. For example, after storing two SVGs in compact mode, substitute their returned IDs below.
 
@@ -205,7 +175,7 @@ With [stable Rust](https://rustup.rs/) and Git installed, run the following comm
 ```sh
 git clone https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
-git switch --detach refs/tags/v1.1.2
+git switch --detach refs/tags/v1.1.3
 cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg

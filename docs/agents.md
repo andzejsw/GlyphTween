@@ -265,7 +265,7 @@ fn main() {
 
 ## Optional MCP server
 
-Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.2) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure your stdio client once and reuse the server across calls. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
+Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.3) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure your stdio client once and reuse the server across calls. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
 
 ```json
 {

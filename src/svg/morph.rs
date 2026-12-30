@@ -38,6 +38,7 @@ impl Motion {
                     }
                 }
                 Spec {
+                    opacity: None,
                     version: 2,
                     duration_ms,
                     delay_ms,
@@ -50,11 +51,23 @@ impl Motion {
 }
 
 pub(crate) struct Prepared {
+    faded: bool,
     pub motion: Motion,
     pub warnings: Vec<String>,
     pub repairs: usize,
 }
 mod states;
+impl Prepared {
+    pub(crate) fn require_fidelity(self, strict: bool) -> Result<Self, Error> {
+        if strict && self.faded {
+            return Err(Error::unsupported(
+                "FIDELITY_LOSS",
+                "Automatic correspondence needs a fade. Match path counts and contours or allow fades.",
+            ));
+        }
+        Ok(self)
+    }
+}
 pub(crate) use states::many;
 
 pub(crate) fn prepare(
@@ -68,6 +81,7 @@ pub(crate) fn prepare(
             // A successful classic repair operates on the whole icon pair.
             let repairs = usize::from(!warnings.is_empty() || Pair::parse(from, to).is_err());
             return Ok(Prepared {
+                faded: false,
                 motion: Motion::Pair(pair),
                 warnings,
                 repairs,
@@ -163,6 +177,7 @@ pub(crate) fn prepare(
         warnings.push(format!("Faded {appearing} appearing and {disappearing} disappearing path(s). Inspect intermediate frames."));
     }
     Ok(Prepared {
+        faded: appearing + disappearing > 0,
         repairs: tracks.len(),
         motion: Motion::Layers(tracks),
         warnings,

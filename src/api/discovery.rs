@@ -21,6 +21,51 @@ pub(super) fn capabilities() -> Value {
     })
 }
 
+pub(super) fn points(r: &Request) -> Result<Value, Error> {
+    let source = match (r.has("svg"), r.has("project")) {
+        (true, false) if !r.has("track") && !r.has("index") => r.text("svg")?,
+        (false, true) => {
+            let Animation::Multi(_) = r.project()? else {
+                return Err(super::issue("points requires a v2 project"));
+            };
+            let track_id = r.text("track")?;
+            let index = r
+                .opt::<usize>("index")?
+                .ok_or_else(|| super::issue("points requires index"))?;
+            let tracks = r.0["project"]
+                .get("tracks")
+                .and_then(Value::as_array)
+                .ok_or_else(|| super::issue("project tracks must be an array"))?;
+            let track = tracks
+                .iter()
+                .find(|track| track.get("id").and_then(Value::as_str) == Some(track_id))
+                .ok_or_else(|| super::issue("project track not found"))?;
+            let keyframes = track
+                .get("keyframes")
+                .and_then(Value::as_array)
+                .ok_or_else(|| super::issue("track keyframes must be an array"))?;
+            let keyframe = index
+                .checked_sub(1)
+                .and_then(|index| keyframes.get(index))
+                .ok_or_else(|| super::issue("keyframe index out of range"))?;
+            keyframe
+                .get("svg")
+                .and_then(Value::as_str)
+                .ok_or_else(|| super::issue("keyframe svg must be a string"))?
+        }
+        _ => {
+            return Err(super::issue(
+                "Supply svg alone or a v2 project with track and one-based index.",
+            ));
+        }
+    };
+
+    crate::svg::Icon::normalize(source, None, true)?.points(
+        r.opt::<usize>("path")?.unwrap_or(1),
+        r.opt::<usize>("subpath")?.unwrap_or(1),
+    )
+}
+
 pub(super) fn describe(r: &Request) -> Result<Value, Error> {
     let (duration, delay, repeat) = r.project()?.timing();
     let data = &r.0["project"];
@@ -85,10 +130,12 @@ pub(super) fn describe(r: &Request) -> Result<Value, Error> {
             "Choose an existing track id in a version 2 project.",
         ));
     }
-    Ok(
-        json!({"project_version":data["version"],"duration_ms":duration,"delay_ms":delay,
-        "loop":repeat,"tracks":tracks}),
-    )
+    let mut out = json!({"project_version":data["version"],"duration_ms":duration,"delay_ms":delay,
+        "loop":repeat,"tracks":tracks});
+    if let Some(keys) = data["opacity"].as_array() {
+        out["opacity"] = json!(keys);
+    }
+    Ok(out)
 }
 
 // Run the real encoder. Unsupported target combinations are a useful answer;

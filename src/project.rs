@@ -109,6 +109,12 @@ pub enum Animation {
 }
 
 impl Animation {
+    pub(crate) fn require_fidelity(&self, strict: bool, svg: bool) -> Result<(), Error> {
+        match self {
+            Self::Simple(..) => Ok(()),
+            Self::Multi(t) => t.require_fidelity(strict, svg),
+        }
+    }
     pub(crate) fn timing(&self) -> (u32, u32, bool) {
         match self {
             Self::Simple(_, duration) => (duration.get(), 0, false),

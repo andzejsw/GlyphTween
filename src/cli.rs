@@ -19,12 +19,13 @@ Usage:
   glyphtween mcp                       Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
+  glyphtween points PROJECT.json --track ID --index N [--path N] [--subpath N]
   glyphtween measure INPUT.svg [--path N] [--subpath N] [--distance LENGTH] [--nearest X,Y] [--json]
   glyphtween measure PROJECT.json --track ID [--at FRACTION] [--path N] [--subpath N] [--distance LENGTH] [--nearest X,Y]
   glyphtween edit INPUT.svg --ops FILE.json|- (-o OUT.svg | --dry-run) [--json]
   glyphtween boolean INPUT.svg --operation union|subtract|intersect|exclude -o OUT.svg [--json]
   glyphtween outline INPUT.svg -o OUT.svg [--json]
-  glyphtween timeline PROJECT.json --ops FILE.json|- (-o OUT.json | --dry-run) [--changes] [--json]
+  glyphtween timeline PROJECT.json --ops FILE.json|- (-o OUT.json | --dry-run | --suggest) [--changes] [--json]
   glyphtween score PROJECT.json|ICON.svg [--reference IMAGE.png [--at FRACTION]]
                    [--frames N] [--size PX] [--allow-empty-ends] [--summary] [--key-aware]
                    [--retries 1..4 [-o BETTER.json [--force]]] [--json]
@@ -62,7 +63,9 @@ Options:
   --force             Allow replacing an existing output
   --json              Machine-readable result for supported commands
   --ops FILE          Ordered JSON edits from a file, stdin (-), or an inline array
+  --strict-fidelity   Reject generated fades or timing approximations in animate, morph, export and preflight
   --dry-run           Validate edit or timeline operations without writing, return JSON
+  --suggest           Preview a verified timeline recipe with missing repair options
   --changes           Include compact timeline changes in JSON
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
@@ -225,6 +228,7 @@ fn run() -> Result<(), Error> {
     let mut force = false;
     let mut json_flag = false;
     let mut auto = false;
+    let mut strict_fidelity = false;
     let mut repeat = false;
     let mut reverse = false;
     let mut easing = None;
@@ -243,6 +247,9 @@ fn run() -> Result<(), Error> {
             }
             Long("easing") if command == "animate" && easing.is_none() => {
                 easing = Some(args.value()?.string()?)
+            }
+            Long("strict-fidelity") if command == "animate" && !strict_fidelity => {
+                strict_fidelity = true
             }
             Long("auto") if command == "animate" && !auto => auto = true,
             Long("align") if command == "animate" && align.is_none() => {
@@ -323,6 +330,7 @@ fn run() -> Result<(), Error> {
                         map.as_deref(),
                         &edits::guidance(align)?,
                     )?;
+                    let prepared = prepared.require_fidelity(strict_fidelity)?;
                     for message in prepared.warnings {
                         eprintln!("{message}");
                     }
@@ -333,6 +341,7 @@ fn run() -> Result<(), Error> {
                     let rules = states.as_deref().map(edits::array).transpose()?;
                     let constraints = svg::States::parse(rules.as_ref(), files.len())?;
                     let prepared = svg::morph::many(project::frames(&files)?, constraints)?;
+                    let prepared = prepared.require_fidelity(strict_fidelity)?;
                     for message in prepared.warnings {
                         eprintln!("{message}");
                     }
@@ -365,6 +374,7 @@ fn run() -> Result<(), Error> {
                     ),
                 };
                 let motion = spec.compile()?;
+                motion.require_fidelity(strict_fidelity, true)?;
                 match out {
                     Some(file) => (file, motion.animate()),
                     None => (project, project::encode(&spec)?),
@@ -413,7 +423,7 @@ pub fn run_cli() -> ExitCode {
             && args.take_while(|s| s != "--").any(|s| {
                 s == "--json"
                     || ((cmd == "edit" || cmd == "timeline") && s == "--dry-run")
-                    || (cmd == "timeline" && s == "--changes")
+                    || (cmd == "timeline" && (s == "--changes" || s == "--suggest"))
             }));
     match run() {
         Ok(()) => ExitCode::SUCCESS,

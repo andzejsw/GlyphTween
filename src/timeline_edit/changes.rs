@@ -120,6 +120,10 @@ pub(crate) fn summarize(before: &Value, after: &Value) -> Value {
     if reordered {
         out.insert("reordered".into(), json!(true));
     }
+    let opacity = changed_indices(arr(before.get("opacity")), arr(after.get("opacity")));
+    if !opacity.is_empty() {
+        out.insert("opacity".into(), json!(opacity));
+    }
     if !timing.is_empty() {
         out.insert("timing".into(), json!(timing));
     }

@@ -16,7 +16,20 @@ pub struct Spec {
     pub delay_ms: u32,
     #[serde(default, rename = "loop")]
     pub repeat: bool,
+    #[serde(
+        default,
+        deserialize_with = "opacity_keys",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub opacity: Option<Vec<channel::Key>>,
     pub tracks: Vec<Track>,
+}
+
+// Omission means full opacity. Explicit null is not a channel.
+fn opacity_keys<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Vec<channel::Key>>, D::Error> {
+    Vec::deserialize(d).map(Some)
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -78,6 +91,7 @@ impl Spec {
             })
             .collect();
         Self {
+            opacity: None,
             version: 2,
             duration_ms,
             delay_ms,
@@ -110,7 +124,21 @@ impl Spec {
         let mut ids = BTreeSet::new();
         let mut tracks = Vec::new();
         let mut view = None;
-        let mut total = 0;
+        let opacity = self
+            .opacity
+            .as_deref()
+            .map(|keys| {
+                channel::Channel::compile(
+                    "opacity",
+                    keys,
+                    self.duration_ms,
+                    self.duration_ms,
+                    0,
+                    false,
+                )
+            })
+            .transpose()?;
+        let mut total = opacity.as_ref().map_or(0, |channel| channel.poses.len());
         for track in &self.tracks {
             if track.id.trim().is_empty() || !ids.insert(&track.id) {
                 return Err(invalid("Give each track a unique nonempty id."));
@@ -191,6 +219,7 @@ impl Spec {
             ));
         }
         Ok(Timeline {
+            opacity,
             roots,
             tracks,
             viewport: view.unwrap(),
@@ -397,6 +426,7 @@ const TRIM: [TrimField; 3] = [
 ];
 
 pub struct Timeline {
+    opacity: Option<channel::Channel>,
     roots: Vec<usize>,
     tracks: Vec<Motion>,
     viewport: [f64; 4],
@@ -406,9 +436,58 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub(crate) fn require_fidelity(&self, strict: bool, svg: bool) -> Result<(), Error> {
+        if !strict {
+            return Ok(());
+        }
+        let fail = |position: usize, property: &str, code: &str| {
+            Err(Error::unsupported(
+                "FIDELITY_LOSS",
+                format!(
+                    "{code} on {property} (track {position}). Use a single cubic easing or synchronize trim keys."
+                ),
+            ))
+        };
+        if let Some(channel) = &self.opacity
+            && let Some(code) = channel.approximations.codes().next()
+        {
+            return Err(Error::unsupported(
+                "FIDELITY_LOSS",
+                format!("{code} on project opacity. Use a single cubic easing."),
+            ));
+        }
+        for (index, motion) in self.tracks.iter().enumerate() {
+            if motion.hidden {
+                continue;
+            }
+            let position = index + 1;
+            if let Some(code) = motion.approximations.codes().next() {
+                return fail(position, "motion", code);
+            }
+            for (name, channel) in &motion.channels {
+                if name.as_str() == dash::SVG_DASH {
+                    if svg && channel.sampled_dash {
+                        return fail(position, "trim", "SVG_TRIM_GRID");
+                    }
+                    continue;
+                }
+                if let Some(code) = channel.approximations.codes().next() {
+                    return fail(position, name, code);
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn fidelity(&self, svg: bool, source: &serde_json::Value) -> serde_json::Value {
         use serde_json::json;
         let mut notes = Vec::new();
+        if let Some(alpha) = &self.opacity {
+            let codes: Vec<_> = alpha.approximations.codes().collect();
+            if !codes.is_empty() {
+                notes.push(json!({"project":true,"properties":{"opacity":codes}}));
+            }
+        }
         for (i, motion) in self.tracks.iter().enumerate() {
             if motion.hidden {
                 continue;

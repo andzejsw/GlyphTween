@@ -235,7 +235,12 @@ pub(crate) fn many(frames: Vec<String>, states: States) -> Result<Prepared, Erro
     let mut budget = 131072;
     let mut tracks = Vec::new();
     let mut next_source = 0;
+    let mut faded = false;
     for (i, column) in columns.into_iter().enumerate() {
+        faded |= rules
+            .iter()
+            .enumerate()
+            .any(|(i, rule)| column[rule.repeat.unwrap_or(i)].is_none());
         let source = if column[0].is_some() {
             next_source += 1;
             next_source
@@ -265,6 +270,7 @@ pub(crate) fn many(frames: Vec<String>, states: States) -> Result<Prepared, Erro
     notes.sort();
     notes.dedup();
     Ok(Prepared {
+        faded,
         repairs: tracks.len(),
         motion: Motion::Layers(tracks),
         warnings: notes,

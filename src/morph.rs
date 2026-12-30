@@ -24,6 +24,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let mut inputs = Vec::<PathBuf>::new();
     let (mut output, mut duration, mut easing, mut map) = (None, None, None, None);
     let mut align = None;
+    let mut strict_fidelity = false;
     let (mut frames, mut size) = (None, None);
     let (mut auto, mut validate, mut strict, mut force, mut machine) =
         (false, false, false, false, false);
@@ -41,6 +42,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             Long("align") if align.is_none() => align = Some(args.value()?.into()),
             Long("auto") if !auto => auto = true,
             Long("validate") if !validate => validate = true,
+            Long("strict-fidelity") if !strict_fidelity => strict_fidelity = true,
             Long("strict") if !strict => strict = true,
             Long("frames") if frames.is_none() => frames = Some(args.value()?.parse::<u32>()?),
             Long("size") if size.is_none() => size = Some(args.value()?.parse::<u32>()?),
@@ -68,14 +70,18 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
         motion,
         mut warnings,
         repairs,
+        ..
     } = svg::morph::prepare(
         &project::svg(a)?,
         &project::svg(b)?,
         map.as_deref(),
         &edits::guidance(align)?,
-    )?;
+    )?
+    .require_fidelity(strict_fidelity)?;
     let spec = motion.sequence(duration.unwrap_or(300), 0, false, false, easing);
-    let mut svg = spec.compile()?.animate();
+    let timeline = spec.compile()?;
+    timeline.require_fidelity(strict_fidelity, true)?;
+    let mut svg = timeline.animate();
     let mut result = json!({"ok":true,"version":1,"repairs":repairs});
     if validate || strict {
         let valid;

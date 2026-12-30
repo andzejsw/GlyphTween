@@ -23,6 +23,31 @@ fn effects() -> Value {
     ]})
 }
 
+fn edited_trace() -> Value {
+    let project: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
+    let ops: Value = serde_json::from_str(include_str!("../docs/proposal.json")).unwrap();
+    let proposed =
+        execute(json!({"command":"timeline","project":project,"ops":ops,"suggest":true})).unwrap();
+    assert_eq!(proposed["adjusted"], json!([1]));
+    let edited = execute(json!({"command":"timeline","project":project,"ops":proposed["ops"],"fields":["project","changes"]})).unwrap();
+    assert_eq!(edited["changes"], proposed["changes"]);
+    edited["project"].clone()
+}
+
+#[test]
+fn repaired_trace_exports_project_alpha_and_exact_android_trim() {
+    let project = edited_trace();
+    let out = execute(
+        json!({"command":"export","format":"avd","project":project,"strict_fidelity":true}),
+    )
+    .unwrap();
+    let xml = out["xml"].as_str().unwrap();
+    assert!(xml.contains(r#"android:alpha="0.4""#));
+    for property in ["alpha", "trimPathStart", "trimPathEnd"] {
+        assert!(xml.contains(&format!(r#"android:propertyName="{property}""#)));
+    }
+}
+
 #[test]
 fn checkmark_keeps_the_badge_alpha_and_independent_tick_fade() {
     let project: Value = serde_json::from_str(include_str!("../docs/checkmark.json")).unwrap();
@@ -184,6 +209,13 @@ fn android_resources_compile_and_link() {
     let avd =
         execute(json!({"command":"export","project":bounce["project"],"format":"avd"})).unwrap();
     fs::write(dest.join("bounce.xml"), avd["xml"].as_str().unwrap()).unwrap();
+    let edited =
+        execute(json!({"command":"export","project":edited_trace(),"format":"avd"})).unwrap();
+    fs::write(
+        dest.join("edited_trace.xml"),
+        edited["xml"].as_str().unwrap(),
+    )
+    .unwrap();
     let project = dir.path().join("effects.json");
     fs::write(&project, effects().to_string()).unwrap();
     for kind in ["vector", "avd"] {

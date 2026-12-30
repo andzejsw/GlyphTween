@@ -28,6 +28,31 @@ const SET: &str =
     r#"[{"op":"set_channel_key","track":"mark","property":"trim_end","index":2,"value":0.85}]"#;
 
 #[test]
+fn inspect_keys_and_preview_a_replayable_repair() {
+    let (_dir, input) = project();
+    let p = input.to_str().unwrap();
+    let before = fs::read(&input).unwrap();
+    let anchors = run(&["points", p, "--track", "mark", "--index", "2"]);
+    assert!(anchors.status.success());
+    assert_eq!(json_out(&anchors)["anchors"][1]["xy"], json!([9., 18.]));
+    let ops = r#"[{"op":"edit_paths","track":"mark","index":2,"ops":[{"op":"insert","segment":1,"at":0.5}]}]"#;
+    let preview = run(&["timeline", p, "--ops", ops, "--suggest", "-o", p, "--force"]);
+    assert!(preview.status.success());
+    assert_eq!(fs::read(&input).unwrap(), before);
+    let recipe = json_out(&preview);
+    assert_eq!(recipe["ops"][0]["repair"], true);
+    let replay = run(&[
+        "timeline",
+        p,
+        "--ops",
+        &recipe["ops"].to_string(),
+        "--dry-run",
+    ]);
+    assert!(replay.status.success());
+    assert_eq!(json_out(&replay)["changes"], recipe["changes"]);
+}
+
+#[test]
 fn timeline_preview_then_write() {
     let (_dir, input) = project();
     let p = input.to_str().unwrap();

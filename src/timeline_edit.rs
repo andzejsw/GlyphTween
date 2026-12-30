@@ -13,19 +13,30 @@ pub(crate) mod changes;
 mod channel_keys;
 mod intervals;
 mod layers;
+mod linked;
+pub(crate) mod suggest;
 
 // Required and optional fields drive both discovery and strict parsing.
 pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("add_track", "track", ""),
-    ("import_tracks", "source", "prefix parent"),
+    ("import_tracks", "source", "prefix parent fit"),
     ("remove_track", "track", ""),
     ("duplicate_track", "track new_id", ""),
     ("duplicate_group", "track new_id", ""),
     ("set_visibility", "track visible", ""),
     ("reparent_track", "track parent", ""),
-    ("edit_paths", "track ops", "index repair"),
+    ("edit_paths", "track ops", "index repair linked"),
     ("outline_track", "track", ""),
-    ("morph_tracks", "track to", "at end easing keep_target"),
+    (
+        "morph_tracks",
+        "track to",
+        "at end return_at easing keep_target cross_group",
+    ),
+    (
+        "morph_sets",
+        "tracks targets",
+        "at end return_at easing keep_target cross_group combine",
+    ),
     ("boolean_tracks", "tracks operation", "keep_target"),
     ("align_tracks", "tracks edge", "reference"),
     ("distribute_tracks", "tracks axis", "spacing"),
@@ -35,9 +46,11 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("reorder_track", "track index", ""),
     ("set_timing", "track", "start_ms duration_ms reverse"),
     ("scale_time", "factor", ""),
+    ("set_opacity", "keys", ""),
+    ("clear_opacity", "", ""),
     ("stagger_tracks", "tracks start_ms step_ms", ""),
     ("add_key", "track key", "repair"),
-    ("set_key", "track index", "at svg pose easing repair"),
+    ("set_key", "track index", "at svg pose easing repair linked"),
     ("remove_key", "track index", ""),
     ("copy_keys", "track first last to at", ""),
     ("move_keys", "track first last at", "property"),
@@ -78,8 +91,15 @@ pub(crate) fn schema() -> Value {
                 "source":{"type":"string","minLength":1},
                 "prefix":{"type":"string","minLength":1},
                 "repair":{"type":"boolean"},
+                "linked":{"type":"boolean"},
+                "fit":{"type":"boolean"},
                 "visible":{"type":"boolean"},
                 "keep_target":{"type":"boolean"},
+                "cross_group":{"type":"boolean"},
+                "combine":{"type":"boolean"},
+                "return_at":{"type":"number","exclusiveMinimum":0,"maximum":1},
+                "targets":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,
+                          "items":{"type":"string","minLength":1}},
                 "operation":{"enum":["union","subtract","intersect","exclude"]},
                 "edge":{"enum":["left","right","top","bottom","center","center_x","center_y"]},
                 "reference":{"enum":["selection","first","canvas"]},
@@ -122,9 +142,17 @@ pub(crate) fn schema() -> Value {
     {
         if required.starts_with("tracks ") {
             rule["properties"]["tracks"]["minItems"] = layers::minimum(op).into();
+            if op == "morph_sets" {
+                rule["properties"]["tracks"]["maxItems"] = 64.into();
+            }
         }
         if op == "set_key" {
-            rule["dependentRequired"] = json!({"repair":["svg"]});
+            rule["dependentRequired"] = json!({"repair":["svg"],"linked":["svg"]});
+        } else if op == "edit_paths" {
+            rule["dependentRequired"] = json!({"linked":["index"]});
+        } else if op == "set_opacity" {
+            rule["properties"]["keys"]["items"]["properties"]["value"] =
+                json!({"type":"number","minimum":0,"maximum":1});
         }
     }
     schema
@@ -283,7 +311,7 @@ fn update(
     budget: &mut Budget,
 ) -> Result<(), Error> {
     for name in fields.split_ascii_whitespace() {
-        if name == "repair" {
+        if matches!(name, "repair" | "linked") {
             continue;
         }
         if let Some(value) = data.get(name) {
@@ -313,6 +341,15 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
     if op == "scale_time" {
         return scale(project, &data["factor"], total);
     }
+    if op == "set_opacity" {
+        channel::validate("opacity", &parse::<Vec<channel::Key>>(&data["keys"])?)?;
+        project["opacity"] = budget.copy(&data["keys"])?;
+        return Ok(());
+    }
+    if op == "clear_opacity" {
+        project.as_object_mut().unwrap().remove("opacity");
+        return Ok(());
+    }
     if op == "import_tracks" {
         return bring::edit(project, data, budget);
     }
@@ -324,6 +361,7 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
             | "set_visibility"
             | "reparent_track"
             | "morph_tracks"
+            | "morph_sets"
             | "boolean_tracks"
             | "align_tracks"
             | "distribute_tracks"
@@ -469,13 +507,17 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
                 }
                 _ => {
                     let i = index(&data["index"], keys.len())?;
+                    if (data.get("repair").is_some() || data.get("linked").is_some())
+                        && data.get("svg").is_none()
+                    {
+                        return Err(invalid("Provide svg with repair or linked for set_key."));
+                    }
+                    let range = linked::span(keys, i, data)?;
                     update(&mut keys[i], data, optional, budget)?;
+                    linked::propagate(keys, i, range, budget)?;
                 }
             }
             order(keys)?;
-            if op == "set_key" && data.get("repair").is_some() && data.get("svg").is_none() {
-                return Err(invalid("Provide svg with repair for set_key."));
-            }
             repair(keys, data, budget)?;
         }
     }

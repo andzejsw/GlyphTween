@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.12.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**Release status** — GlyphTween 0.13.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -64,6 +64,13 @@ To change the last trim value without rewriting the other keys, use the [single-
 glyphtween timeline docs/trace.json --ops docs/trim-key.json -o short-trace.json --json
 glyphtween validate short-trace.json --key-aware --json
 glyphtween preflight short-trace.json --format svg --fidelity
+```
+
+An agent can [request a repair proposal](docs/agents.md#request-a-repair-proposal) before applying an edit. The example adds an anchor to one key and fades in the complete drawing. The proposal includes a compatible edit for the other key.
+
+```sh
+glyphtween points docs/trace.json --track mark --index 2
+glyphtween timeline docs/trace.json --ops docs/proposal.json --suggest
 ```
 
 For [layer operations](docs/project-artwork.md), select existing track IDs to morph two shapes, cut a hole, center artwork or distribute a selection. The [validation guide](docs/key-quality.md) shows how to find a defect that falls between evenly spaced frames.

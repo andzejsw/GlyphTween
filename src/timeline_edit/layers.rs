@@ -1,7 +1,9 @@
 //! Layer edits operate on the private project shared by one timeline recipe.
 mod artwork;
+mod cross;
 mod layout;
 mod outline;
+mod sets;
 mod transforms;
 use super::{Budget, array, check_id, find, invalid};
 use crate::{Error, svg::Icon};
@@ -10,7 +12,7 @@ use transforms::{compose, group_poses, uncompose};
 
 pub(super) fn minimum(op: &str) -> usize {
     match op {
-        "align_tracks" => 1,
+        "align_tracks" | "morph_sets" => 1,
         "distribute_tracks" => 3,
         _ => 2,
     }
@@ -34,7 +36,8 @@ fn selection(tracks: &[Value], data: &Value, op: &str) -> Result<Vec<usize>, Err
         if indices.contains(&i) {
             return Err(invalid("Select each track only once."));
         }
-        if let Some(&first) = indices.first()
+        if data["cross_group"] != true
+            && let Some(&first) = indices.first()
             && layer["parent"] != tracks[first]["parent"]
         {
             return Err(invalid(
@@ -63,7 +66,13 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
     let total = project["duration_ms"].as_u64().unwrap() as u32;
     let tracks = project["tracks"].as_array_mut().unwrap();
     let op = data["op"].as_str().unwrap();
-    if matches!(op, "morph_tracks" | "boolean_tracks") {
+    if op == "morph_tracks" {
+        return morph_pair(tracks, data, total, budget);
+    }
+    if op == "morph_sets" {
+        return sets::edit(tracks, data, total, budget);
+    }
+    if op == "boolean_tracks" {
         return artwork::edit(tracks, selection(tracks, data, op)?, data, total, budget);
     }
     if matches!(op, "align_tracks" | "distribute_tracks") {
@@ -120,12 +129,46 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
     }
 }
 
+fn morph_pair(
+    tracks: &mut Vec<Value>,
+    data: &Value,
+    total: u32,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    let cross = data
+        .get("cross_group")
+        .map(super::parse::<bool>)
+        .transpose()?
+        .unwrap_or(false);
+    let indices = selection(tracks, data, "morph_tracks")?;
+    let target = indices[1];
+    let original = if cross {
+        cross::map_target(tracks, indices[0], target, total, budget)?
+    } else {
+        None
+    };
+    artwork::edit(tracks, indices, data, total, budget)?;
+    if data["keep_target"] == true
+        && let Some(saved) = original
+    {
+        tracks[target] = saved;
+    }
+    Ok(())
+}
+
 fn edit_paths(track: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Error> {
     let keys = track["keyframes"].as_array_mut().unwrap();
     let selected = data
         .get("index")
         .map(|v| super::index(v, keys.len()))
         .transpose()?;
+    let linked = match selected {
+        Some(i) => Some((i, super::linked::span(keys, i, data)?)),
+        None if data.get("linked").is_some() => {
+            return Err(invalid("Provide index with linked for edit_paths."));
+        }
+        None => None,
+    };
     // Apply identical de Casteljau splits to neighbors when we know exactly
     // which edges the recipe subdivides. Other edits stay on the selected key.
     let ops = &data["ops"];
@@ -153,6 +196,8 @@ fn edit_paths(track: &mut Value, data: &Value, budget: &mut Budget) -> Result<()
     for (i, key) in keys.iter_mut().enumerate() {
         let recipe = if selected.is_none_or(|j| i == j) {
             ops
+        } else if linked.as_ref().is_some_and(|(_, range)| range.contains(&i)) {
+            continue;
         } else if splits.as_array().is_some_and(|v| !v.is_empty()) {
             &splits
         } else {
@@ -170,6 +215,9 @@ fn edit_paths(track: &mut Value, data: &Value, budget: &mut Budget) -> Result<()
             .take();
         budget.charge(&svg, 1)?;
         key["svg"] = svg;
+    }
+    if let Some((index, range)) = linked {
+        super::linked::propagate(keys, index, range, budget)?;
     }
     super::repair(keys, data, budget)
 }
@@ -278,7 +326,7 @@ fn ancestors<'a>(
     let mut path = Vec::new();
     while !id.is_null() {
         let i = find(tracks, id)?;
-        if i == child {
+        if i == child || path.contains(&i) {
             return Err(invalid("Reparenting would create a parent cycle."));
         }
         path.push(i);

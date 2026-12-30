@@ -107,6 +107,20 @@ Use `cargo build --release --locked` in each checkout. Keep a copy of the binary
 
 From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
+### v0.13 preview
+
+On Windows x64 with Rust 1.101.0, the default executable grew from 2,161,152 to 2,203,136 bytes. The MCP build grew from 2,172,416 to 2,213,376 bytes. No dependency was added. The following medians cover 32 alternating rounds. All five workloads returned identical output in both versions.
+
+| Batch | 0.12.0 preview ms | 0.13.0 preview ms |
+|---|---:|---:|
+| 256 play-to-pause repairs | 14.6 | 14.6 |
+| 160 sun-to-moon round trips | 48.3 | 48.8 |
+| 24 validated morphs | 151.9 | 151.5 |
+| 128 exports of 32 SVG frames | 33.3 | 33.7 |
+| 10 nine-frame previews | 89.5 | 89.0 |
+
+Across eight documented projects and twelve imports, all 180 PNGs matched 0.12 byte for byte. Repair results matched for all 121 ordered SVG pairs. One and four workers returned identical ordered results for 2,531 requests including malformed inputs. Additional checks compared 160 endpoints across transformed groups and 280 frames outside edited holds. The Android SDK check includes the [repair example](agents.md#request-a-repair-proposal) with animated project opacity.
+
 ### v0.12 preview
 
 On Windows x64 with Rust 1.101.0, the default executable grew from 2,114,048 to 2,161,152 bytes. The MCP build grew from 2,124,800 to 2,172,416 bytes. No dependency was added.

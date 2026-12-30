@@ -978,6 +978,14 @@ fn mcp_operations_match_library() {
     let ops = [
         json!({"command": "describe", "project": project, "track": "mark", "channel": "trim_end"}),
         json!({"command": "measure", "svg": PLAY, "nearest": [1, 2]}),
+        json!({"command":"points","project":project,"track":"mark","index":2,"fields":["anchors"]}),
+        json!({"command":"preflight","project":project,"format":"svg","strict_fidelity":true}),
+        json!({"command":"timeline","project":project,"suggest":true,"ops":[
+            {"op":"edit_paths","track":"mark","index":1,"ops":[{"op":"insert","segment":2,"at":0.4}]}
+        ]}),
+        json!({"command":"timeline","project":project,"fields":["changes"],"ops":[
+            {"op":"set_opacity","keys":[{"at":0,"value":0.5},{"at":1,"value":1}]}
+        ]}),
         json!({"command":"measure","project":project,"track":"mark","at":0.65,"nearest":[12,12]}),
         json!({"command":"timeline","project":project,"dry_run":true,
             "ops":serde_json::from_str::<Value>(include_str!("../docs/edit-key.json")).unwrap()}),

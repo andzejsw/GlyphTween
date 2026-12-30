@@ -92,6 +92,7 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let mut out = None;
     let mut file = None;
     let mut opts = Options::default();
+    let mut strict_fidelity = false;
     while let Some(arg) = args.next()? {
         match arg {
             Value(value) if out.is_none() => out = Some(PathBuf::from(value)),
@@ -101,6 +102,7 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             }
             Long("frames") if opts.frames.is_none() => opts.frames = Some(args.value()?.parse()?),
             Long("fps") if opts.fps.is_none() => opts.fps = Some(args.value()?.parse()?),
+            Long("strict-fidelity") if !strict_fidelity => strict_fidelity = true,
             Long("json") if !opts.json => opts.json = true,
             Long("columns") if opts.columns.is_none() => {
                 opts.columns = Some(args.value()?.parse()?)
@@ -119,6 +121,7 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let format = opts.validate()?;
     let input = file.unwrap_or_else(|| PathBuf::from("animation.glyphtween.json"));
     let project = project::load(&input)?;
+    project.require_fidelity(strict_fidelity, format == Format::Svg)?;
     let count = match opts.fps {
         Some(rate) => web::frame_count(&project, rate)?,
         None => opts.frames.unwrap_or(12),

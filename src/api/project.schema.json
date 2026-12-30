@@ -23,6 +23,7 @@
         "duration_ms": {"type": "integer", "minimum": 1, "maximum": 4294967295},
         "delay_ms": {"type": "integer", "minimum": 0, "maximum": 4294967295},
         "loop": {"type": "boolean"},
+        "opacity": {"$ref": "#/$defs/fractionKeys"},
         "tracks": {
           "type": "array",
           "items": {"$ref": "#/$defs/track"},

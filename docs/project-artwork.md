@@ -1,6 +1,6 @@
 # Edit selected project tracks
 
-These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. For morphs, Boolean operations and layout, select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. Use [reparent_track](layers.md#change-parents-and-keep-world-motion) first when moving between groups.
+These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. For morphs, Boolean operations and layout, select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. For morphs between parents, opt into `"cross_group":true`. GlyphTween maps the target into the source's coordinate system. Non-shared ancestors must be visible, opaque, unclipped and stationary with representable transforms. For manual placement, use [reparent_track](layers.md#change-parents-and-keep-world-motion).
 
 ## Morph two tracks
 
@@ -31,7 +31,7 @@ GlyphTween matches compatible paths and interpolates paint, translation, scale, 
 
 ### Morph during a hold
 
-On an animated source, reserve a trailing hold where the SVG and pose are identical. The default `at` is the beginning of that hold and the default `end` is 1. The target must be static, with no independent channels. Match its SVG paint, path order and contour structure to the source. GlyphTween fits differing curve counts, preserves the earlier source motion and keeps the source channels. These channels continue to override the corresponding pose fields throughout the morph.
+On an animated source, choose an interval where the SVG and pose are identical. The default `at` is the beginning of the final hold and the default `end` is 1. The target must be static, with no independent channels. Match its SVG paint, path order and contour structure to the source. GlyphTween fits differing curve counts, preserves the surrounding source motion and keeps the source channels. These channels continue to override the corresponding pose fields throughout the morph.
 
 For a two-key animated source and a hidden static sibling named `target`, this recipe moves the source's final key to 55% and holds that shape until 65%. The morph ends at 95%.
 
@@ -42,7 +42,27 @@ For a two-key animated source and a hidden static sibling named `target`, this r
 ]
 ```
 
-An interval that overlaps earlier motion fails. Use `keep_target` to retain the target layer.
+For a hold from 20% through 70%, use the following operation to reach the target at 45% and return at 60%. The rest of the hold and the outgoing easing remain intact.
+
+```json
+[
+  {"op":"morph_tracks","track":"mark","to":"target","at":0.3,"end":0.45,"return_at":0.6}
+]
+```
+
+An internal interval needs `at < end < return_at <= hold end`. Omit `return_at` to return at the end of an internal hold. A final hold stays at the target unless you request a return. The specified easing controls the outward leg and the return is linear. An interval that overlaps existing motion fails. Use `keep_target` to retain the target layer.
+
+## Morph a selection
+
+```json
+[
+  {"op":"morph_sets","tracks":["left","right"],"targets":["top","bottom"],"at":0.1,"end":0.9}
+]
+```
+
+Supply 1–64 IDs per side, with no repeats across the two lists. Equal lists morph in order, preserving separate paint and layer IDs for each source. Each pair follows the same hold, timing, `keep_target` and `cross_group` rules as `morph_tracks`. A failure rejects the whole recipe.
+
+Unequal lists combine each side into one compound path before morphing. Use `"combine":true` for the same behavior with equal lists, or `false` to require pairs. A combined selection needs static, untrimmed artwork with matching paint. The first member supplies the layer and paint order. Check overlapping contours for fill-rule changes and intervening layers for occlusion. Keeping multiple targets requires pairwise mode.
 
 ## Boolean operations
 
@@ -57,11 +77,15 @@ Use a recipe like this with `glyphtween timeline work.json --ops cut.json -o res
 
 List two or more tracks in operand order, each containing one filled path. Compound paths are allowed. The first track receives the result and supplies its paint and opacity. Local transforms are applied to the geometry in the shared parent's coordinates. The [Boolean rules](path-ops.md#cut-a-hole) for `union`, `subtract`, `intersect` and `exclude` also apply here. Outline strokes first.
 
-Boolean operations and morphs between static tracks replace the source keys and fold static channels into the result. Use identical SVG text and identical poses across each static operand's keys, with constant channel values. Apply trimming after editing, since path alignment can move a contour's starting point. Both operations consume the other tracks by default. Set `keep_target` to `true` to retain them with their existing visibility. Hidden artwork is available as input.
+For `boolean_tracks`, the first track can animate `fill`, `fill_opacity` and `opacity` through poses or independent channels. Keep its geometry and transforms fixed and use static cutters. The result retains the source's paint animation.
+
+Fully static Boolean operations and morphs replace the source keys and fold static channels into the result. Use identical SVG text and identical poses across each static operand's keys, with constant channel values. Apply trimming after editing, since path alignment can move a contour's starting point. Both operations consume the other tracks by default. Set `keep_target` to `true` to retain them with their existing visibility. Hidden artwork is available as input.
 
 ## Add artwork and outline strokes
 
 Use `import_tracks` to append a static SVG or Android VectorDrawable to a v2 project with the same viewBox. Supply the XML text in `source`. Existing tracks and project timing stay intact. Imported tracks span the project. Set `parent` to an existing track to attach the imported roots to it. Omit it for root-level placement. If conversion requires a warning, run standalone `import` to inspect it first.
+
+Set `"fit":true` to center a different viewBox inside the project viewport with uniform scaling. The mapping is applied once to each imported root before any destination parent transform. Child transforms and clip geometry stay in their local coordinates. Without `fit`, a mismatched viewport fails validation.
 
 ```json
 [

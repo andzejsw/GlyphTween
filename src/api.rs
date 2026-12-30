@@ -21,17 +21,17 @@ const COMMANDS: &[Command] = &[
     Command(
         "preflight",
         "project",
-        "format at frames fps size columns fidelity",
+        "format at frames fps size columns fidelity strict_fidelity",
     ),
     Command("inspect", "svg", ""),
-    Command("points", "svg", "path subpath"),
+    Command("points", "", "svg project track index path subpath"),
     Command(
         "measure",
         "",
         "svg project track at path subpath distance nearest",
     ),
     Command("edit", "svg ops", "dry_run"),
-    Command("timeline", "project ops", "dry_run"),
+    Command("timeline", "project ops", "dry_run suggest"),
     Command("normalize", "svg", "viewBox cubic"),
     Command("boolean", "svg operation", ""),
     Command("outline", "svg", ""),
@@ -40,14 +40,14 @@ const COMMANDS: &[Command] = &[
     Command(
         "morph",
         "from to",
-        "duration_ms easing map align frames size",
+        "duration_ms easing map align frames size strict_fidelity",
     ),
     Command("reverse", "svg path", "subpath"),
     Command("shift", "svg path points", "subpath"),
     Command(
         "animate",
         "",
-        "from to keyframes duration_ms delay_ms loop reverse easing auto map align states",
+        "from to keyframes duration_ms delay_ms loop reverse easing auto map align states strict_fidelity",
     ),
     Command("frame", "at", "project svg"),
     Command(
@@ -61,7 +61,11 @@ const COMMANDS: &[Command] = &[
         "project svg frames size allow_empty_ends retries reference_png at key_aware",
     ),
     Command("preview", "", "project svg frames size columns"),
-    Command("export", "project", "format at frames fps size columns"),
+    Command(
+        "export",
+        "project",
+        "format at frames fps size columns strict_fidelity",
+    ),
     Command("migrate", "project", ""),
     Command("import", "source", ""),
 ];
@@ -96,6 +100,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
         ],
         "describe" => &[
             "project_version",
+            "opacity",
             "duration_ms",
             "delay_ms",
             "loop",
@@ -110,7 +115,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
         ],
         "edit" => &["svg", "edits", "paths", "warnings"],
-        "timeline" => &["project", "edits", "tracks", "changes"],
+        "timeline" => &["project", "edits", "tracks", "changes", "ops", "adjusted"],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
@@ -161,7 +166,7 @@ fn shape(name: &str) -> Value {
         "align" => r##"{"$ref":"#/$defs/align"}"##,
         "easing" => r#"{"type":"string","maxLength":65536}"#,
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" | "key_aware" | "fidelity"
-        | "dry_run" => r#"{"type":"boolean"}"#,
+        | "dry_run" | "suggest" | "strict_fidelity" => r#"{"type":"boolean"}"#,
         "track" => r#"{"type":"string","minLength":1}"#,
         "channel" => return json!({"enum":svg::timeline::channel::PROPERTIES}),
         "distance" => r#"{"type":"number","minimum":0}"#,
@@ -176,7 +181,7 @@ fn shape(name: &str) -> Value {
         "at" => r#"{"type":"number","minimum":0,"maximum":1}"#,
         "duration_ms" => r#"{"type":"integer","minimum":1,"maximum":4294967295}"#,
         "delay_ms" => r#"{"type":"integer","minimum":0,"maximum":4294967295}"#,
-        "path" | "subpath" => r#"{"type":"integer","minimum":1}"#,
+        "path" | "subpath" | "index" => r#"{"type":"integer","minimum":1}"#,
         "points" => r#"{"type":"integer","minimum":0}"#,
         "frames" => r#"{"type":"integer","minimum":2,"maximum":120}"#,
         "retries" => r#"{"type":"integer","minimum":0,"maximum":4}"#,
@@ -249,6 +254,14 @@ fn describe(command: Option<&str>) -> Value {
         }
         if name == "describe" {
             variant["dependentRequired"] = fragment(r#"{"channel":["track"]}"#);
+        }
+        if name == "points" {
+            variant["oneOf"] = fragment(
+                r#"[
+                {"required":["svg"],"not":{"anyOf":[{"required":["track"]},{"required":["project"]},{"required":["index"]}]}},
+                {"required":["project","track","index"],"not":{"required":["svg"]},"properties":{"project":{"required":["version"],"properties":{"version":{"const":2}}}}}
+            ]"#,
+            );
         }
         if name == "measure" {
             variant["oneOf"] = fragment(
@@ -363,6 +376,7 @@ impl Request {
         let duration = self
             .opt::<NonZeroU32>("duration_ms")?
             .unwrap_or(NonZeroU32::new(300).unwrap());
+        let strict = self.flag("strict_fidelity")?;
         let mut warnings = Vec::new();
         let auto = self.flag("auto")?;
         let frames = if self.has("keyframes") {
@@ -399,6 +413,7 @@ impl Request {
                 let states = svg::States::parse(self.0.get("states"), frames.len())?;
                 svg::morph::many(frames, states)?
             };
+            let prepared = prepared.require_fidelity(strict)?;
             warnings = prepared.warnings;
             prepared
                 .motion
@@ -408,6 +423,7 @@ impl Request {
         };
         // Even a warnings-only request must check the complete timeline.
         let timeline = spec.compile()?;
+        timeline.require_fidelity(strict, true)?;
         let mut result = json!({"warnings":warnings});
         if include("svg") {
             result["svg"] = Value::String(timeline.animate());
@@ -425,19 +441,23 @@ impl Request {
         let (frames, size, _) = self.resolution()?;
         let frames = if self.has("frames") { frames } else { 13 };
         let map = self.opt::<Vec<usize>>("map")?;
+        let strict = self.flag("strict_fidelity")?;
         let svg::morph::Prepared {
             motion,
             mut warnings,
             repairs,
+            ..
         } = svg::morph::prepare(
             self.text("from")?,
             self.text("to")?,
             map.as_deref(),
             &svg::Guidance::parse(self.0.get("align"))?,
-        )?;
+        )?
+        .require_fidelity(strict)?;
         let spec = motion.sequence(duration, 0, false, false, self.opt("easing")?);
-        let (svg, valid) =
-            crate::morph::assess(spec.compile()?.animate(), frames, size, &mut warnings)?;
+        let timeline = spec.compile()?;
+        timeline.require_fidelity(strict, true)?;
+        let (svg, valid) = crate::morph::assess(timeline.animate(), frames, size, &mut warnings)?;
         let mut result = json!({"warnings":warnings,"repairs":repairs,"valid":valid});
         if include("svg") {
             result["svg"] = Value::String(svg);
@@ -462,6 +482,7 @@ impl Request {
         {
             return Err(issue("An export option does not apply to this format."));
         }
+        project.require_fidelity(self.flag("strict_fidelity")?, format == "svg")?;
         let fps = self.opt::<u32>("fps")?;
         if let Some(rate) = fps {
             if self.has("frames") {
@@ -582,7 +603,8 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     if r.has("easing") && r.text("easing")?.len() > 64 * 1024 {
         return Err(issue("Simplify the easing text to 64 KiB or less."));
     }
-    let dry_run = r.flag("dry_run")?;
+    let suggest = r.flag("suggest")?;
+    let dry_run = r.flag("dry_run")? || suggest;
     let mut result = match name {
         "project-schema" => payload("schema", project_schema()),
         "capabilities" => discovery::capabilities(),
@@ -594,8 +616,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
             svg::path_ops::boolean(r.text("svg")?, r.text("operation")?)?.into(),
         ),
         "outline" => payload("svg", svg::path_ops::outline(r.text("svg")?)?.into()),
-        "points" => Icon::normalize(r.text("svg")?, None, true)?
-            .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
+        "points" => discovery::points(&r)?,
         "measure" => {
             let (icon, matrix) = match (r.has("svg"), r.has("project")) {
                 (true, false) if !r.has("at") && !r.has("track") => (
@@ -624,6 +645,10 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         }
         "edit" => Icon::normalize(r.text("svg")?, None, true)?
             .apply_edits(&fields["ops"], !dry_run && include("svg"))?,
+        "timeline" if suggest => crate::timeline_edit::suggest::suggest(
+            edited.as_ref().ok_or_else(|| issue("Missing project."))?,
+            &fields["ops"],
+        )?,
         "timeline" => {
             let mut project = edited.ok_or_else(|| issue("Missing project."))?;
             let original =

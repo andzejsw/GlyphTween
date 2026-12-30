@@ -1,0 +1,19 @@
+[
+  {
+    "op": "edit_paths",
+    "track": "mark",
+    "index": 2,
+    "ops": [
+      {"op": "insert", "segment": 2, "at": 0.5},
+      {"op": "move", "point": 3, "to": [15, 10]}
+    ]
+  },
+  {
+    "op": "set_opacity",
+    "keys": [
+      {"at": 0, "value": 0.4, "easing": "ease-out"},
+      {"at": 0.5, "value": 1},
+      {"at": 1, "value": 1}
+    ]
+  }
+]

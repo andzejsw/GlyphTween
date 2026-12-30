@@ -481,8 +481,20 @@ impl Timeline {
                 .unwrap();
             }
         }
+        // Composite the entire drawing once so overlapping roots fade together.
+        let groups = self.opacity.as_ref().map_or(0, |alpha| {
+            Samples::new(&alpha.times, &alpha.easings, t, &clock, |at| Sample {
+                interval: 0,
+                fraction: 0.,
+                pose: alpha.sample(at),
+            })
+            .groups(&mut out, android)
+        });
         for &root in &self.roots {
             self.layer(root, t, &clock, &mut out, android);
+        }
+        for _ in 0..groups {
+            out.push_str("</g>\n");
         }
         out.push_str("</svg>\n");
         out

@@ -170,6 +170,7 @@ pub(super) fn compile(
         // inside an interval. A varying offset can still require sampling.
         ordered_ends: shared(&end),
         output: Channel {
+            sampled_dash: false,
             approximations: Default::default(),
             times: vec![],
             poses: vec![],
@@ -183,6 +184,7 @@ pub(super) fn compile(
             builder.append(b)?;
             builder.output.easings.push(easing);
         } else {
+            builder.output.sampled_dash = true;
             builder.split(a, b, 0)?;
             let out = &mut builder.output;
             out.easings.resize(out.times.len() - 1, Easing::default());

@@ -1,5 +1,7 @@
 # Check short transitions and holds
 
+Project-wide opacity keys also contribute samples. A finding from that clock uses `"property":"project.opacity"` with no track ID or track index.
+
 Use `--key-aware` with `validate` or [`score`](score.md) on a native version 2 project. In [JSON, Rust and MCP](agents.md), set `"key_aware": true`. SVG and version 1 inputs support the usual evenly spaced checks. Migrate version 1 before requesting key-aware checks.
 
 ```sh

@@ -45,6 +45,7 @@ pub struct Key {
 }
 
 pub(super) struct Channel {
+    pub(super) sampled_dash: bool,
     pub(super) approximations: crate::timing::Approximations,
     pub(super) times: Vec<f64>,
     pub(super) easings: Vec<Easing>,
@@ -86,7 +87,7 @@ pub(crate) fn validate(name: &str, keys: &[Key]) -> Result<(), Error> {
 }
 
 impl Channel {
-    fn compile(
+    pub(super) fn compile(
         name: &str,
         keys: &[Key],
         total: u32,
@@ -184,6 +185,7 @@ impl Channel {
             }
         }
         Ok(Self {
+            sampled_dash: false,
             approximations,
             times,
             easings,

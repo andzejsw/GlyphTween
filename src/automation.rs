@@ -235,6 +235,11 @@ pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
                 let name = key.to_owned();
                 req[&name] = args.value()?.string()?.into()
             }
+            Long("strict-fidelity")
+                if cmd == "preflight" && req.get("strict_fidelity").is_none() =>
+            {
+                req["strict_fidelity"] = true.into()
+            }
             Long("fidelity") if cmd == "preflight" && req.get("fidelity").is_none() => {
                 req["fidelity"] = true.into();
             }

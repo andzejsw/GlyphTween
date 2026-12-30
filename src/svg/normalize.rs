@@ -16,6 +16,52 @@ pub struct Icon {
 }
 
 impl Icon {
+    // Keep imported geometry and pivot coordinates local. Adjust only root
+    // transforms, so nested clips, stroke widths and translations scale once.
+    pub(crate) fn fit_import(
+        spec: &mut super::timeline::Spec,
+        destination: &str,
+    ) -> Result<(), Error> {
+        let target = Self::normalize(destination, None, false)?.viewport;
+        let source = Self::normalize(&spec.tracks[0].keyframes[0].svg, None, false)?.viewport;
+        if source == target {
+            return Ok(());
+        }
+        let scale = (target[2] / source[2]).min(target[3] / source[3]);
+        let rebase = |svg: &mut String| -> Result<(), Error> {
+            let mut icon = Self::normalize(svg, None, false)?;
+            icon.viewport = target;
+            *svg = icon.render();
+            Ok(())
+        };
+        for track in &mut spec.tracks {
+            if track.parent.is_none() && !track.channels.is_empty() {
+                return Err(Error::invalid(
+                    "INVALID_TIMELINE_EDIT",
+                    "Fit static imports before adding channels.",
+                ));
+            }
+            if let Some(clip) = &mut track.clip_svg {
+                rebase(clip)?;
+            }
+            for key in &mut track.keyframes {
+                rebase(&mut key.svg)?;
+                if track.parent.is_some() {
+                    continue;
+                }
+                let p = &mut key.pose;
+                for i in 0..2 {
+                    let offset =
+                        target[i] + target[i + 2] / 2. - scale * (source[i] + source[i + 2] / 2.);
+                    p.scale[i] *= scale;
+                    p.translate[i] = scale * (p.translate[i] + p.pivot[i]) + offset - p.pivot[i];
+                }
+                p.validate()?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn normalize(input: &str, target: Option<[f64; 4]>, cubic: bool) -> Result<Self, Error> {
         let doc = document(input)?;
         let root = doc.root_element();

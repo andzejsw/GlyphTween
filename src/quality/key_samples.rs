@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Context {
-    track_index: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    track_index: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     track: Option<String>,
     property: String,
@@ -76,6 +77,72 @@ impl Plan {
         };
         let mut points = BTreeMap::new();
         let mut midpoints = BTreeMap::new();
+        let mut clock = |owner: Option<(usize, &crate::svg::timeline::Track)>,
+                         property: &str,
+                         keys: &[(f64, Option<&str>)]|
+         -> Result<(), Error> {
+            let (start, span, reverse) = owner.map_or((0, spec.duration_ms, false), |(_, t)| {
+                (
+                    t.start_ms,
+                    t.duration_ms.unwrap_or(spec.duration_ms - t.start_ms),
+                    t.reverse,
+                )
+            });
+            let time = |at: f64| {
+                let t = if reverse { 1. - at } else { at };
+                (f64::from(start) + t * f64::from(span)) / f64::from(spec.duration_ms)
+            };
+            for (j, &(at, easing)) in keys.iter().enumerate() {
+                let context = |kind| Context {
+                    track_index: owner.map(|(i, _)| i + 1),
+                    // Keep findings compact even if a project uses very long IDs.
+                    track: owner
+                        .and_then(|(_, track)| (track.id.len() <= 256).then(|| track.id.clone())),
+                    property: property.into(),
+                    key: j + 1,
+                    kind,
+                };
+                let t = time(at);
+                let slot = points.entry(t.to_bits()).or_insert_with(|| context("key"));
+                if slot.kind != "key" {
+                    *slot = context("key");
+                }
+                if let Some((end, _)) = keys.get(j + 1) {
+                    let u = time(*end);
+                    let inside = |fraction| t.min(u) + fraction * (u - t).abs();
+                    // Keep this clock's midpoint even when another clock
+                    // (such as an opacity key) subdivides the same interval.
+                    midpoints
+                        .entry(inside(0.5).to_bits())
+                        .or_insert_with(|| context("midpoint"));
+                    if let Some(easing) = easing {
+                        let pieces = timing::segments(easing, reverse)?;
+                        for pair in pieces.windows(2) {
+                            let (a, b) = (&pair[0], &pair[1]);
+                            if (a.to - a.from).signum() != (b.to - b.from).signum() {
+                                points
+                                    .entry(inside(a.end).to_bits())
+                                    .or_insert_with(|| context("extremum"));
+                            }
+                        }
+                    }
+                }
+                if points.len() > limit || midpoints.len() > limit {
+                    return Err(overflow());
+                }
+            }
+            Ok(())
+        };
+        if let Some(keys) = &spec.opacity {
+            clock(
+                None,
+                "project.opacity",
+                &keys
+                    .iter()
+                    .map(|k| (k.at, k.easing.as_deref()))
+                    .collect::<Vec<_>>(),
+            )?;
+        }
         let tracks: BTreeMap<_, _> = spec.tracks.iter().map(|t| (t.id.as_str(), t)).collect();
         for (i, track) in spec.tracks.iter().enumerate() {
             let mut ancestors =
@@ -83,54 +150,8 @@ impl Plan {
             if ancestors.any(|t| t.hidden) {
                 continue;
             }
-            let start = track.start_ms;
-            let span = track.duration_ms.unwrap_or(spec.duration_ms - start);
-            let time = |at: f64| {
-                let t = if track.reverse { 1. - at } else { at };
-                (f64::from(start) + t * f64::from(span)) / f64::from(spec.duration_ms)
-            };
-            let mut clock = |property: &str, keys: &[(f64, Option<&str>)]| -> Result<(), Error> {
-                for (j, &(at, easing)) in keys.iter().enumerate() {
-                    let context = |kind| Context {
-                        track_index: i + 1,
-                        // Keep findings compact even if a project uses very long IDs.
-                        track: (track.id.len() <= 256).then(|| track.id.clone()),
-                        property: property.into(),
-                        key: j + 1,
-                        kind,
-                    };
-                    let t = time(at);
-                    let slot = points.entry(t.to_bits()).or_insert_with(|| context("key"));
-                    if slot.kind != "key" {
-                        *slot = context("key");
-                    }
-                    if let Some((end, _)) = keys.get(j + 1) {
-                        let u = time(*end);
-                        let inside = |fraction| t.min(u) + fraction * (u - t).abs();
-                        // Keep this clock's midpoint even when another clock
-                        // (such as an opacity key) subdivides the same interval.
-                        midpoints
-                            .entry(inside(0.5).to_bits())
-                            .or_insert_with(|| context("midpoint"));
-                        if let Some(easing) = easing {
-                            let pieces = timing::segments(easing, track.reverse)?;
-                            for pair in pieces.windows(2) {
-                                let (a, b) = (&pair[0], &pair[1]);
-                                if (a.to - a.from).signum() != (b.to - b.from).signum() {
-                                    points
-                                        .entry(inside(a.end).to_bits())
-                                        .or_insert_with(|| context("extremum"));
-                                }
-                            }
-                        }
-                    }
-                    if points.len() > limit || midpoints.len() > limit {
-                        return Err(overflow());
-                    }
-                }
-                Ok(())
-            };
             clock(
+                Some((i, track)),
                 "keyframes",
                 &track
                     .keyframes
@@ -140,6 +161,7 @@ impl Plan {
             )?;
             for (name, keys) in &track.channels {
                 clock(
+                    Some((i, track)),
                     name,
                     &keys
                         .iter()

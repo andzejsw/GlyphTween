@@ -28,6 +28,7 @@ glyphtween frame --project docs/two-tracks.json --at 0.6 -o lower-peak.svg
 
 ## Edit the project
 
+- To fade every layer together, add an optional top-level `opacity` array of 2–256 keys with numeric `value` from 0 to 1, increasing `at` from 0 to 1 and optional outgoing `easing`. The opacity follows the full project clock and applies once after compositing. For constant opacity repeat the value at both endpoints. See the [example recipe](proposal.json).
 - Give each track a unique `id`. Set its optional `start_ms` and `duration_ms` within the project duration. A track holds its first frame before it starts and its last frame after it ends.
 - Within each track, list keyframes in increasing order from `"at": 0` to `"at": 1`. These fractions refer to **that track's duration**. Set `svg` to the complete SVG string. Use the same `viewBox` throughout and keep path order, command structure and styles consistent within each track.
 - Set `easing` on the keyframe that starts each interval. Choose `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` or `cubic-bezier(x1,y1,x2,y2)`. Keep all four control values between 0 and 1. Quote the Bézier expression when passing it to `--easing` in a shell.
@@ -90,22 +91,23 @@ glyphtween export retimed.svg --project retimed.json
 
 The input is a version 2 project. For version 1 first run `glyphtween migrate old.json -o project.json`. Saved project files use compact UTF-8 JSON with a trailing newline. Existing indented JSON remains valid.
 
-Pass a file, an inline JSON array or `-` for stdin to `--ops`. The [request API](agents.md) takes `command` set to `timeline`, a `project` object and the same `ops` array. Use `fields` to select `project`, `edits`, `tracks` or `changes`. The CLI’s `--json` report contains the output path and counts. Use [dry runs and change reports](agents.md#preview-an-edit) to check a recipe before saving.
+Pass a file, an inline JSON array or `-` for stdin to `--ops`. The [request API](agents.md) takes `command` set to `timeline`, a `project` object and the same `ops` array. Use `fields` to select `project`, `edits`, `tracks` or `changes`. The CLI’s `--json` report contains the output path and counts. Use [dry runs and change reports](agents.md#preview-an-edit) to check a recipe before saving. Use [`--suggest`](agents.md#request-a-repair-proposal) for a validated proposal with `ops` and `adjusted`.
 
 Each operation is an object with an `op` and the fields below. A track reference is its string id. Indices start at 1 and refer to the current order after previous edits. Fractions use the track’s own 0–1 time range.
 
 | Operation | Fields and behavior |
 |---|---|
 | `add_track` | Append a complete track object in `track`. Use a unique id. |
-| [`import_tracks`](project-artwork.md#add-artwork-and-outline-strokes) | Merge inline SVG or VectorDrawable XML in `source`. Optional `prefix` and `parent` control naming and placement. |
+| [`import_tracks`](project-artwork.md#add-artwork-and-outline-strokes) | Merge inline SVG or VectorDrawable XML in `source`. Use `fit` to center and scale a different viewBox. Optional `prefix` and `parent` control naming and placement. |
 | `remove_track` | Remove `track` after removing or reparenting its children. |
 | `duplicate_track` | Append a copy of `track` with `new_id`. Children stay with their existing parent. |
 | `duplicate_group` | Copy the subtree rooted at `track` with `new_id`. Child IDs use the new root ID followed by a slash and their old ID. |
 | `set_visibility` | Set `visible` on `track` to true or false. Hidden layers are still validated. |
 | `reparent_track` | Change `parent` on `track` while keeping its world transform. The new hierarchy controls clipping and opacity. |
-| `edit_paths` | Apply geometry `ops` to every key on `track`, or supply a one-based `index` for one key. Optional `repair` keeps neighboring commands compatible. [Example](edit-key.json) |
+| `edit_paths` | Apply geometry `ops` to every key on `track`, or supply a one-based `index` for one key. With `index`, `linked` also edits adjacent identical SVGs. Optional `repair` keeps neighboring commands compatible. [Example](edit-key.json) |
 | [`outline_track`](project-artwork.md#add-artwork-and-outline-strokes) | Convert fixed stroke geometry on `track` into filled paths. |
-| [`morph_tracks`](project-artwork.md#morph-two-tracks) | Morph `track` into `to` over an optional local interval from `at` to `end`. Set `keep_target` to retain the target. |
+| [`morph_tracks`](project-artwork.md#morph-two-tracks) | Morph `track` into `to` over an optional local interval from `at` to `end`. Use `return_at` for a return leg or `cross_group` across fixed groups. Set `keep_target` to retain the target. |
+| [`morph_sets`](project-artwork.md#morph-a-selection) | Morph `tracks` into `targets` in order. Set `combine` for one compound morph. |
 | [`boolean_tracks`](project-artwork.md#boolean-operations) | Apply `operation` to `tracks` in order. Other operands are consumed unless `keep_target` is true. |
 | [`align_tracks`, `distribute_tracks`](project-artwork.md#align-and-distribute) | Align geometric bounds by `edge` or distribute along an `axis`. |
 | `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
@@ -115,7 +117,7 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `set_timing` | Set any of `start_ms`, `duration_ms` or `reverse` for `track`. A null duration ends at the project boundary. |
 | `scale_time` | Multiply the duration and each track boundary by a positive `factor`, rounding to the nearest millisecond. Initial delay stays fixed. |
 | `add_key` | Insert a complete `key` object in `track`. Optional `repair` reconciles geometry. |
-| `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. Optional `repair` requires `svg`. |
+| `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. Optional `repair` and `linked` require `svg`. |
 | `remove_key` | Delete the key at `index` in `track`. Preserve the two endpoints. |
 | `copy_keys` | Copy keys `first` through `last` inclusive from `track` to track id `to`, starting at `at`. Relative spacing is preserved. Avoid time collisions. |
 | `copy_channel` | Copy the independent `property` from `track` to `to`, replacing that destination channel. |
@@ -123,6 +125,7 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `move_keys`, `retime_keys` | On `track`, move `first` through `last` to `at`. Retiming also needs `end`. Add `property` to target one independent channel. |
 | `add_hold`, `remove_hold` | Select `track`, `index` and optional `property`. Adding a pause also requires `at`. See [hold examples](intervals.md). |
 | `stagger_tracks` | Set successive start times for `tracks` using `start_ms` and `step_ms`. See [timing recipes](intervals.md). |
+| `set_opacity`, `clear_opacity` | Replace the project-wide `opacity` array with `keys`, or remove it. No track ID is required. |
 | `set_channel` | Replace one independent `property` on `track` with `keys`. Leave the original poses and SVGs intact. |
 | `insert_channel_key` | Insert a `value` at a new `at` fraction in an existing `track` and `property`. Optional `easing` controls the following interval. |
 | `set_channel_key` | Change any of `at`, `value` or `easing` at a one-based `index` in the selected `track` and `property`. Use `"easing":null` to restore linear easing. [Example](trim-key.json) |

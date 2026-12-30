@@ -46,6 +46,29 @@ Request `"fidelity":true` for a successful preflight to list timing notices by t
 
 Use `preflight` with the same project and options as `export`. It runs the encoder in memory and discards the asset. A target limitation returns `ok: true`, `compatible: false` and a `diagnostic` object with a code and hint. Bad projects or options still fail with `ok: false`. Only export when both `ok` and `compatible` are true. Use `validate` or `score` separately to check sampled artwork.
 
+Use `--strict-fidelity` or `"strict_fidelity":true` for `animate`, `morph`, `preflight` and `export`. When creating artwork, this rejects automatic crossfades for unmatched shapes. Apply it at creation time because saved projects cannot distinguish those fades from intentional opacity. For existing projects it checks visible motion and project opacity for easing approximations, and SVG output for sampled trim intervals. Exact synchronized trim can pass even when `--fidelity` lists the combined grid. Export and creation fail with `FIDELITY_LOSS` (exit 3) before writing. Preflight returns `compatible:false` and a diagnostic. Use `--strict` separately to enforce sampled quality.
+
+## Request a repair proposal
+
+Inspect the last geometry key of the [trace](trace.json). The [proposed edit](proposal.json) adds an anchor there and animates the whole drawing's opacity. A single-key insertion leaves the first key with fewer commands.
+
+```sh
+glyphtween points docs/trace.json --track mark --index 2
+glyphtween timeline docs/trace.json --ops docs/proposal.json --suggest
+```
+
+The response contains `"adjusted":[1]` and an executable `ops` array with `repair` enabled on operation 1. Review `changes`. Both geometry keys now contain a matching split, and `changes.opacity` lists the three new project keys. Save only the returned `ops` array as `approved.json` and apply it against the same source.
+
+```sh
+glyphtween timeline docs/trace.json --ops approved.json --changes -o edited.json
+glyphtween validate edited.json --frames 17 --key-aware --strict --json
+glyphtween preflight edited.json --format avd --strict-fidelity
+```
+
+In JSON or MCP, send the original `timeline` request with `"suggest":true`. For a minimal response, request `"fields":["ops","adjusted"]`. Replay with the returned operations and omit `suggest` and `dry_run`. A suggestion always runs without saving. A valid recipe comes back unchanged with an empty `adjusted` list.
+
+GlyphTween can add missing `repair` flags for geometry edits, `fit` for imports or `cross_group` for morphs. It respects explicit false values and checks the whole proposed recipe. If validation still fails, the original error is returned. For long recipes the bounded search can enable more than the minimum set of flags. Review the one-based indices before replaying.
+
 ## Preview an edit
 
 Preview the [geometry recipe](edit-key.json) on the [checkmark](trace.json) with `glyphtween timeline docs/trace.json --ops docs/edit-key.json --dry-run`. The two reported keys reflect subdivision on both keys and a change of position only on the second.
@@ -58,7 +81,7 @@ Both `edit` and `timeline` accept `--dry-run` without `-o`. No destination is wr
 
 A timeline preview includes `changes` by default. On a normal request, select it explicitly. It compares the input and final project by track ID. Empty categories are omitted and changes that cancel out return `{}`.
 
-- `added` and `removed` list IDs. `reordered` is true if surviving tracks changed relative order. `timing` lists changed project timing fields.
+- `added` and `removed` list IDs. `reordered` is true if surviving tracks changed relative order. `timing` lists changed project timing fields. When project opacity changes, `opacity` lists the affected one-based key positions.
 - `updated` lists each changed track with its changed `fields`, geometry `keys` and independent `channels`. Key indices are one-based positions. An insertion can also change the positions that follow it. A normalized SVG can differ in text while keeping the same outline.
 
 Use `edit_paths` with `index` to change one key. A point edit produces cubic geometry. For lines, different commands or added anchors, enable `"repair":true` to reconcile the whole track. The same flag works on `add_key` and on `set_key` when replacing `svg`. Repair keeps the authored order, direction, timing and poses. It can subdivide matching curves, but incompatible viewBoxes, paint, path counts, contour counts or closures require a separate edit. Check the motion around an edited key with `validate --key-aware`.
@@ -124,25 +147,25 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 |---|---|---|
 | `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `mcp`, `limits` |
 | `project-schema` | none | `schema` |
-| `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks` |
-| `preflight` | Export options plus optional `fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
+| `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks`, optional `opacity` |
+| `preflight` | Export options plus optional `fidelity` and `strict_fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
-| [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
+| [`points`](geometry.md) | `svg` or v2 `project` with `track` and `index`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
 | [`measure`](geometry.md) | `svg` or v2 `project` with `track` and optional `at`. Optional `path`, `subpath`, `distance`, `nearest` | `path`, `subpath`, `closed`, `segments`, `length`, `bounds`, `winding`, optional `point` and `nearest` |
 | [`edit`](geometry.md) | `svg`, `ops` array, optional `dry_run` | `svg`, `edits`, `paths`, `warnings`, optional `dry_run` |
-| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes, optional `dry_run` | `project`, `edits`, `tracks`, optional `changes` and `dry_run` |
+| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes, optional `dry_run` or `suggest` | `project`, `edits`, `tracks`, optional `changes` and `dry_run`. Proposals return `ops`, `adjusted`, `changes` and `dry_run` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
 | [`boolean`](path-ops.md) | `svg`, `operation` as `union`, `subtract`, `intersect` or `exclude` | `svg` |
 | [`outline`](path-ops.md) | `svg` with at least one visible stroke | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |
-| `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences | `svg`, `project`, `warnings` |
-| `morph` | `from`, `to` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
+| `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences and `strict_fidelity` | `svg`, `project`, `warnings` |
+| `morph` | `from`, `to`, optional `strict_fidelity` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
 | [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at`, `key_aware` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, optional `sampling` and `project` |
 | [`validate`](key-quality.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `key_aware` | `valid`, counts and `warnings`. With `key_aware` on v2 projects, `sampling`, `findings` and `total_findings` |
 | `preview` | `project` or `svg` | `png_base64` |
-| `export` | `project`, optional `format` | `svg`, `xml`, `zip_base64` or `frames` (PNG frames use base64) |
+| `export` | `project`, optional `format` and `strict_fidelity` | `svg`, `xml`, `zip_base64` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
 | `import` | `source` as a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
 

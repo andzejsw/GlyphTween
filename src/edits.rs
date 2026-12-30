@@ -148,7 +148,10 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let mut ops = None;
     let mut machine = false;
     let mut dry_run = false;
+    let mut suggest = false;
     let mut changes = false;
+    let mut track = None;
+    let mut index = None;
     let indexed = matches!(cmd, "points" | "shift" | "reverse");
     let recipe = matches!(cmd, "edit" | "timeline");
     while let Some(arg) = args.next()? {
@@ -157,7 +160,14 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             Long("force") if cmd != "points" && !force => force = true,
             Long("json") if (cmd == "points" || recipe) && !machine => machine = true,
             Long("dry-run") if recipe && !dry_run => dry_run = true,
+            Long("suggest") if cmd == "timeline" && !suggest => suggest = true,
             Long("changes") if cmd == "timeline" && !changes => changes = true,
+            Long("track") if cmd == "points" && track.is_none() => {
+                track = Some(args.value()?.string()?)
+            }
+            Long("index") if cmd == "points" && index.is_none() => {
+                index = Some(args.value()?.parse::<usize>()?)
+            }
             Long("ops") if recipe && ops.is_none() => ops = Some(PathBuf::from(args.value()?)),
             Long("align") if cmd == "fix" && align.is_none() => {
                 align = Some(PathBuf::from(args.value()?))
@@ -210,12 +220,27 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             return Err(usage("Provide one input file."));
         };
         if cmd == "points" {
-            let result = crate::execute(json!({"command":"points","svg":project::svg(file)?,
-                "path":path.unwrap_or(1),"subpath":subpath.unwrap_or(1)}))?;
+            let mut request =
+                json!({"command":"points","path":path.unwrap_or(1),"subpath":subpath.unwrap_or(1)});
+            match (track, index) {
+                (Some(id), Some(i)) => {
+                    request["project"] = crate::automation::read(file)?;
+                    request["track"] = id.into();
+                    request["index"] = i.into();
+                }
+                (None, None) => request["svg"] = project::svg(file)?.into(),
+                _ => {
+                    return Err(usage(
+                        "Use --track and --index together for project points.",
+                    ));
+                }
+            }
+            let result = crate::execute(request)?;
             println!("{result}");
             return Ok(());
         }
         if recipe {
+            dry_run |= suggest;
             if output.is_none() && !dry_run {
                 return Err(usage("Provide --output or --dry-run."));
             }
@@ -223,6 +248,9 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             let mut request = json!({"command":cmd});
             request["ops"] = array(&ops)?;
             let timeline = cmd == "timeline";
+            if suggest {
+                request["suggest"] = true.into();
+            }
             if dry_run {
                 request["dry_run"] = true.into();
             } else if changes {

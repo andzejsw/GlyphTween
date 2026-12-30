@@ -1,5 +1,6 @@
 //! Combine leaf artwork without flattening its animated ancestors.
 mod hold;
+mod paint;
 use super::{Budget, Error, Value, group_poses, invalid, transforms::is_transform};
 use crate::{
     svg::{
@@ -36,7 +37,11 @@ pub(super) fn edit(
     // A previous add_track may have supplied malformed channels or a different
     // viewBox. Check before consuming tracks and removing their old channels.
     operands.compile()?;
-    let animated = morph && !fixed(&operands.tracks[0]);
+    let paint_only = !morph && !fixed(&operands.tracks[0]);
+    if paint_only {
+        paint::separate(&mut operands.tracks[0])?;
+    }
+    let animated = morph && (!fixed(&operands.tracks[0]) || data.get("return_at").is_some());
     let keys = if animated {
         let mut keys = hold::insert(
             &operands.tracks[0],
@@ -65,9 +70,13 @@ pub(super) fn edit(
     };
     budget.charge(&keys, 6)?;
     let source = &mut tracks[indices[0]];
-    source["keyframes"] = keys;
-    if !animated {
-        source.as_object_mut().unwrap().remove("channels");
+    if paint_only {
+        paint::restore(source, &keys, budget)?;
+    } else {
+        source["keyframes"] = keys;
+        if !animated {
+            source.as_object_mut().unwrap().remove("channels");
+        }
     }
     if !keep {
         // Operands can be in any order, including before the source.
@@ -75,6 +84,61 @@ pub(super) fn edit(
         for &i in indices[1..].iter().rev() {
             tracks.remove(i);
         }
+    }
+    Ok(())
+}
+
+// Merge a set in the first member's parent coordinates. Reuse the normal
+// geometry editor so incompatible paints cannot silently become one paint.
+pub(super) fn collapse(
+    tracks: &mut Vec<Value>,
+    ids: &[Value],
+    total: u32,
+    budget: &mut Budget,
+    cross: bool,
+) -> Result<(), Error> {
+    let data = json!({"tracks":ids,"cross_group":cross});
+    let mut indices = super::selection(tracks, &data, "morph_sets")?;
+    let first = indices[0];
+    let mut group = scene(Vec::new(), total);
+    for &i in &indices {
+        if i != first && cross {
+            super::cross::map_target(tracks, first, i, total, budget)?;
+        }
+        budget.charge(&tracks[i], 6)?;
+        let mut t: Track = parse(&tracks[i])?;
+        t.parent = None;
+        t.hidden = false;
+        if !fixed(&t)
+            || t.channels.keys().any(|k| k.starts_with("trim_"))
+            || t.keyframes.iter().any(|k| {
+                k.pose.trim_start != 0. || k.pose.trim_end != 1. || k.pose.trim_offset != 0.
+            })
+        {
+            return Err(invalid(
+                "Combine static untrimmed artwork or morph pairs independently.",
+            ));
+        }
+        group.tracks.push(t);
+    }
+    let frame = group.compile()?.frame(0.);
+    let count = svg::xml(&frame)?
+        .descendants()
+        .filter(|n| n.has_tag_name("path"))
+        .count();
+    if !(2..=257).contains(&count) {
+        return Err(invalid("Combine between 2 and 257 paths."));
+    }
+    let ops = Value::Array(vec![json!({"op":"combine"}); count - 1]);
+    let mut result = svg::Icon::normalize(&frame, None, true)?.apply_edits(&ops, true)?;
+    let svg = result["svg"].take();
+    let keys = json!([{"at":0,"svg":svg},{"at":1,"svg":svg}]);
+    budget.charge(&keys, 4)?;
+    tracks[first]["keyframes"] = keys;
+    tracks[first].as_object_mut().unwrap().remove("channels");
+    indices[1..].sort_unstable();
+    for &i in indices[1..].iter().rev() {
+        tracks.remove(i);
     }
     Ok(())
 }
@@ -107,7 +171,9 @@ fn operand(layer: &Value, t: &mut Track, morph: bool) -> Result<Pose, Error> {
             "Apply trim after editing. Realigning a contour can change its starting point.",
         ));
     }
-    let group = group_poses(layer, true)?.swap_remove(0);
+    // Independent paint was detached before combining geometry. Its clock
+    // need not line up with the geometry keys used to resolve transforms.
+    let group = group_poses(layer, t.channels.contains_key("opacity"))?.swap_remove(0);
     t.channels
         .retain(|name, _| name != "opacity" && !(morph && is_transform(name)));
     for k in &mut t.keyframes {
@@ -124,6 +190,7 @@ fn operand(layer: &Value, t: &mut Track, morph: bool) -> Result<Pose, Error> {
 
 fn scene(tracks: Vec<Track>, duration_ms: u32) -> Spec {
     Spec {
+        opacity: None,
         version: 2,
         duration_ms,
         delay_ms: 0,

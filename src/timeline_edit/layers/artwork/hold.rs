@@ -1,4 +1,4 @@
-use super::{Error, Pose, Track, Value, invalid};
+use super::{Error, Track, Value, invalid};
 use crate::svg::timeline::Keyframe;
 use crate::timeline_edit::parse;
 
@@ -32,69 +32,70 @@ pub(super) fn insert(
             "source geometry track has no keyframe; add a source shape first",
         ));
     };
-    let hold_start = source
-        .keyframes
-        .iter()
-        .rev()
-        .take_while(|k| k.svg == last_source.svg && k.pose == last_source.pose)
-        .last()
-        .unwrap()
-        .at;
-    let at = data
-        .get("at")
-        .map(parse::<f64>)
-        .transpose()?
-        .unwrap_or(hold_start);
-    let end = data.get("end").map(parse::<f64>).transpose()?.unwrap_or(1.);
-    let easing = match &data["easing"] {
-        Value::Null => None,
-        Value::String(value) => Some(value.clone()),
-        _ => return Err(invalid("data.easing must be a string or null")),
-    };
-    if !(hold_start >= 0.0 && at >= hold_start && at < end && end <= 1.0) {
-        return Err(invalid(
-            "Choose a static trailing hold with at < end <= 1. Use add_hold or retime_keys to make room.",
-        ));
-    }
     let Value::Array(raw_keys) = &original["keyframes"] else {
         return Err(invalid(
             "source JSON track has no keyframes array; pass the unmodified source track",
         ));
     };
-    let keep = source.keyframes.partition_point(|k| k.at < at);
-    let added = if end < 1.0 { 3 } else { 2 };
-    if keep + added > 256 {
+    let easing = match &data["easing"] {
+        Value::Null => None,
+        Value::String(value) => Some(value.clone()),
+        _ => return Err(invalid("data.easing must be a string or null")),
+    };
+    let explicit_at = data.get("at").map(parse::<f64>).transpose()?;
+    let end = data.get("end").map(parse::<f64>).transpose()?.unwrap_or(1.);
+    let explicit_return = data.get("return_at").map(parse::<f64>).transpose()?;
+    let src = &source.keyframes;
+    let same = |a: &Keyframe, b: &Keyframe| a.svg == b.svg && a.pose == b.pose;
+    let at = explicit_at.unwrap_or_else(|| {
+        src.iter()
+            .rev()
+            .take_while(|k| same(k, last_source))
+            .last()
+            .unwrap()
+            .at
+    });
+    let held = src.partition_point(|k| k.at <= at).saturating_sub(1);
+    let held_key = &src[held];
+    let hold_end = src[held..]
+        .iter()
+        .take_while(|k| same(k, held_key))
+        .last()
+        .unwrap()
+        .at;
+    // Internal holds resume the old animation. Leave the key controlling the
+    // outgoing easing in place when the return lands on its boundary.
+    let return_at = explicit_return.or_else(|| (hold_end < 1.).then_some(hold_end));
+    if !(0. <= at && at < end && end <= hold_end)
+        || return_at.is_some_and(|back| !(end < back && back <= hold_end))
+    {
         return Err(invalid(
-            "Move the morph earlier in the hold or reduce the source to fit 256 keys.",
+            "Choose a static hold with at < end. For an internal hold use end < return_at <= hold end. Use add_hold or retime_keys to make room.",
         ));
     }
-    let mut keys = Vec::with_capacity(keep + added);
-    keys.extend_from_slice(&raw_keys[..keep]);
-    let to_value = |key: Keyframe| -> Result<Value, Error> {
-        serde_json::to_value(key).map_err(|_| {
-            invalid("failed to serialize generated keyframe; check pose serialization")
+    let prefix = src.partition_point(|k| k.at < at);
+    let mut keys = raw_keys[..prefix].to_vec();
+    let key = |frame: &Keyframe, at: f64, easing: Option<String>| {
+        serde_json::to_value(Keyframe {
+            at,
+            easing,
+            ..frame.clone()
         })
+        .map_err(|_| invalid("Failed to serialize morph key."))
     };
-    let target_pose: Pose = target_key.pose.clone();
-    keys.push(to_value(Keyframe {
-        at,
-        svg: last_source.svg.clone(),
-        pose: last_source.pose.clone(),
-        easing,
-    })?);
-    keys.push(to_value(Keyframe {
-        at: end,
-        svg: target_key.svg.clone(),
-        pose: target_pose.clone(),
-        easing: None,
-    })?);
-    if end < 1.0 {
-        keys.push(to_value(Keyframe {
-            at: 1.0,
-            svg: target_key.svg.clone(),
-            pose: target_pose,
-            easing: None,
-        })?);
+    keys.push(key(held_key, at, easing)?);
+    keys.push(key(target_key, end, None)?);
+    if let Some(back) = return_at {
+        let suffix = src.partition_point(|k| k.at < back);
+        if src[suffix].at != back {
+            keys.push(key(held_key, back, None)?);
+        }
+        keys.extend_from_slice(&raw_keys[suffix..]);
+    } else if end < 1. {
+        keys.push(key(target_key, 1., None)?);
+    }
+    if keys.len() > 256 {
+        return Err(invalid("Reduce the source to fit 256 keys."));
     }
     Ok(Value::Array(keys))
 }

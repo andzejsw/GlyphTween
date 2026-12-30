@@ -43,6 +43,18 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
     if existing_tracks.len() + spec.tracks.len() > 128 {
         return Err(invalid("Keep the merged project within 128 tracks."));
     }
+    if obj
+        .get("fit")
+        .map(super::parse::<bool>)
+        .transpose()?
+        .unwrap_or(false)
+    {
+        let target = existing_tracks
+            .first()
+            .and_then(|t| t["keyframes"][0]["svg"].as_str())
+            .ok_or_else(|| invalid("Fit imports into a project with an existing viewport."))?;
+        crate::svg::Icon::fit_import(&mut spec, target)?;
+    }
     // Bound repeated prefixes and references before constructing the ID table.
     let mut remaining = budget.0;
     let mut reserve = |len| {

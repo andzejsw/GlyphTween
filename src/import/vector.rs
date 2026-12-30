@@ -236,6 +236,7 @@ pub(super) fn convert(doc: &Document<'_>) -> Result<(Spec, Vec<String>), Error> 
     ];
     add_tracks(&vector, None, viewport, &mut tracks, &mut 0)?;
     let spec = Spec {
+        opacity: None,
         version: 2,
         duration_ms: 1000,
         delay_ms: 0,

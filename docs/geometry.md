@@ -2,6 +2,10 @@
 
 Use `points` to see the anchors and `measure` to locate a point on a curve. Send an ordered list of operations to `edit` for a static, normalized SVG ready for `check`, `morph` or another editing pass. The same operations work inside [timeline edits](timeline.md#edit-a-project) with `edit_paths` on all geometry keys of a track or on one selected `index`.
 
+For a v2 project, run `glyphtween points docs/trace.json --track mark --index 2`. Supply `project`, `track` and a one-based key `index` in JSON. The anchor coordinates belong to the authored SVG before track poses, parent transforms, trimming or playback reversal. Use `measure` at a time for project coordinates.
+
+To change every adjacent key with identical SVG text, set `"linked":true` on an indexed `edit_paths` or on `set_key` with `svg`. Only the geometry propagates. Each neighboring key keeps its timing, easing and pose. Matching stops at the first differing SVG on either side. Use `repair` separately to reconcile command counts across the track.
+
 ## Cut a triangle into two paths
 
 ```sh

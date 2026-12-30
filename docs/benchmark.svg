@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="886" viewBox="0 0 960 886" role="img" aria-labelledby="title desc" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title id="title">Application benchmark · Median time from launch to Android XML export</title>
-  <desc id="desc">Median launch to saved XML over nine replays per tool, excluding AI time. GlyphTween CLI took 8.828 ms with the optimized Windows launcher. ShapeShifter took 1,851.722 ms including Chrome startup and UI automation. The bars fill in real time. Separate tests with a persistent GlyphTween MCP server took 6.829 ms for the first export including startup and 1.282 ms for a warm export including file I/O.</desc>
-  <!-- GlyphTween 1.1.1 exported the five path animations. Both bars use the same linear time scale. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="1246" viewBox="0 0 960 1246" role="img" aria-labelledby="title desc" font-family="Inter, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="title">Android XML export on Windows · Live AI runs and instrumented replays</title>
+  <desc id="desc">In nine live DeepSeek Flash tasks per workflow, the GlyphTween CLI took 27.536 s including AI and ShapeShifter took 95.477 s. Their median application times were 8.835 ms and 1,800.205 ms. The animated bars show separate instrumented replays without AI. The CLI took 7.326 ms and the browser workflow took 2,035.550 ms, including Chrome startup and UI automation. The final panel shows independent CLI startup and persistent MCP tests.</desc>
+  <!-- GlyphTween 1.1.2 exported the three icon animations and two replay bars. -->
   <style>
     text { font-variant-numeric: tabular-nums }
     .still { display:none }
@@ -13,14 +13,45 @@
     </linearGradient>
     <clipPath id="lane"><rect width="870" height="18" rx="2"/></clipPath>
   </defs>
-  <rect width="960" height="716" rx="20" fill="url(#background)"/>
-  <g fill="none" stroke="#a9b5d8" stroke-width="2.6" stroke-linecap="round" transform="translate(46 22)">
-    <circle cx="14" cy="18" r="13"/><path d="M10 0h8M14 1v3M24 7l2-2M14 18l6-6"/>
-    <circle cx="14" cy="18" r="1" fill="#a9b5d8"/>
+  <g id="live-runs">
+    <rect width="960" height="312" rx="20" fill="url(#background)"/>
+    <g transform="translate(45 26)" stroke="#68edc9" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" fill="none">
+      <path d="M1 17H8L14 3L21 30L26 17H33"/>
+    </g>
+    <text x="91" y="52" font-weight="700" font-size="32" fill="#f3f5ff">Live AI runs</text>
+    <text x="45" y="86" font-size="20" fill="#c4cde8">DeepSeek Flash · 9 Android XML exports per workflow · Windows x64</text>
+    <g fill="#c4cde8" font-weight="600" font-size="19" text-anchor="end">
+      <text x="45" y="130" text-anchor="start">Workflow</text>
+      <text x="514" y="130">Median app time</text>
+      <text x="697" y="130">Total tokens</text>
+      <text x="915" y="130">Total with AI</text>
+    </g>
+    <path d="M45 144H915M45 266H915" stroke="#424c6a"/>
+    <g font-size="22" text-anchor="end" fill="#f3f5ff">
+      <g transform="translate(0 174)">
+        <circle cx="51" cy="-7" r="5.5" fill="#68edc9"/>
+        <text x="70" text-anchor="start" font-weight="600">GlyphTween CLI</text>
+        <text x="514">8.835 ms</text>
+        <text x="697">4,232</text>
+        <text x="915" fill="#68edc9" font-weight="700">27.536 s</text>
+      </g>
+      <g transform="translate(0 212)">
+        <circle cx="51" cy="-7" r="5.5" fill="#baa9ff"/>
+        <text x="70" text-anchor="start" font-weight="600">ShapeShifter</text>
+        <text x="514">1,800.205 ms</text>
+        <text x="697">17,584</text>
+        <text x="915" fill="#baa9ff" font-weight="700">95.477 s</text>
+      </g>
+      <g transform="translate(0 250)">
+        <circle cx="51" cy="-7" r="5.5" fill="#ffd596"/>
+        <text x="70" text-anchor="start" font-weight="600">GlyphTween MCP</text>
+        <text x="514">1.787 ms</text>
+        <text x="697">4,629</text>
+        <text x="915" fill="#ffd596" font-weight="700">28.845 s</text>
+      </g>
+    </g>
+    <text x="45" y="295" font-size="19" fill="#c4cde8">CLI vs ShapeShifter<tspan dx="25" fill="#68edc9" font-weight="700">3.47×</tspan> faster end to end<tspan dx="25" fill="#68edc9" font-weight="700">203.76×</tspan> faster excluding AI time</text>
   </g>
-  <text x="89" y="50" font-weight="700" font-size="32" fill="#f3f5ff">Application benchmark</text>
-  <text x="45" y="84" font-size="20" fill="#c4cde8">Median of 9 Android XML exports per tool · Windows x64</text>
-  <path d="M45 108H915" stroke="#363e60"/>
   <g transform="translate(757 35) scale(1.5)">
     <g class="still"><path d="M6 4 L12 8 L12 16 L6 20 Z M12 8 L18 12 L18 12 L12 16 Z" fill="#70efcf"/></g>
     <g class="motion">
@@ -45,121 +76,133 @@
       </path>
     </g>
   </g>
+  <g id="instrumented" transform="translate(0 326)">
+    <rect width="960" height="716" rx="20" fill="url(#background)"/>
+    <g fill="none" stroke="#a9b5d8" stroke-width="2.6" stroke-linecap="round" transform="translate(46 22)">
+      <circle cx="14" cy="18" r="13"/><path d="M10 0h8M14 1v3M24 7l2-2M14 18l6-6"/>
+      <circle cx="14" cy="18" r="1" fill="#a9b5d8"/>
+    </g>
+    <text x="89" y="50" font-weight="700" font-size="32" fill="#f3f5ff">Instrumented replays</text>
+    <text x="45" y="84" font-size="20" fill="#c4cde8">Median of 9 exports per tool · Bars show elapsed time at real speed</text>
+    <text x="915" y="49" text-anchor="end" font-size="21" font-weight="650" fill="#c4cde8">No AI calls</text>
+    <path d="M45 108H915" stroke="#363e60"/>
   <g transform="translate(45 138)">
-    <g fill="none" stroke="#68edc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="30" height="24" rx="4"/><path d="M7 10l5 5-5 5M17 20h7"/></g>
-    <text x="47" y="24" font-size="26" font-weight="650" fill="#f4f6ff">GlyphTween<tspan dx="12" font-size="19" font-weight="400" fill="#abb5d5">v1.1.1 · CLI · Optimized launcher</tspan></text>
-    <text x="870" y="27" text-anchor="end" font-size="39" font-weight="700" fill="#68edc9">8.828<tspan font-size="25" font-weight="550"> ms</tspan></text>
-    <g transform="translate(0 46)" clip-path="url(#lane)">
-      <rect width="870" height="18" fill="#303955"/>
-      <rect width="4.1475" height="18" fill="#68edc9" opacity="0.45"/>
-      <rect class="still" width="4.1475" height="18" fill="#68edc9"/>
-      <g class="motion">
-        <path d="M0 9 L4.1475 9" fill="none" stroke="#68edc9" stroke-width="18">
-          <animate attributeName="d" values="M0 9 L0 9;M0 9 L0 9;M0 9 L4.1475 9;M0 9 L4.1475 9" keyTimes="0;0.07;0.071471283;1" calcMode="linear" dur="6000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+      <g fill="none" stroke="#68edc9" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="30" height="24" rx="4"/><path d="M7 10l5 5-5 5M17 20h7"/></g>
+      <text x="47" y="24" font-size="26" font-weight="650" fill="#f4f6ff">GlyphTween<tspan dx="12" font-size="19" font-weight="400" fill="#abb5d5">v1.1.2 · CLI · Inherited stdin</tspan></text>
+      <text x="870" y="27" text-anchor="end" font-size="39" font-weight="700" fill="#68edc9">7.326<tspan font-size="25" font-weight="550"> ms</tspan></text>
+      <g transform="translate(0 46)" clip-path="url(#lane)">
+        <rect width="870" height="18" fill="#303955"/>
+        <rect width="3.1311" height="18" fill="#68edc9" opacity="0.45"/>
+        <rect class="still" width="3.1311" height="18" fill="#68edc9"/>
+        <g class="motion">
+          <path d="M0 9 L3.1311 9" fill="none" stroke="#68edc9" stroke-width="18">
+          <animate attributeName="d" values="M0 9 L0 9;M0 9 L0 9;M0 9 L3.1311 9;M0 9 L3.1311 9" keyTimes="0;0.07;0.071220983;1" calcMode="linear" dur="6000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
         </path>
+        </g>
       </g>
     </g>
-  </g>
   <g transform="translate(45 235)">
-    <g fill="none" stroke="#baa9ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="30" height="24" rx="4"/><path d="M2 10H30M7 6.5h.2M12 6.5h.2"/></g>
-    <text x="47" y="24" font-size="26" font-weight="650" fill="#f4f6ff">ShapeShifter<tspan dx="12" font-size="19" font-weight="400" fill="#abb5d5">v2.0.0 · Automated Chrome</tspan></text>
-    <text x="870" y="27" text-anchor="end" font-size="39" font-weight="700" fill="#baa9ff">1,851.722<tspan font-size="25" font-weight="550"> ms</tspan></text>
-    <g transform="translate(0 46)" clip-path="url(#lane)">
-      <rect width="870" height="18" fill="#303955"/>
-      <rect width="870" height="18" fill="#baa9ff" opacity="0.45"/>
-      <rect class="still" width="870" height="18" fill="#baa9ff"/>
-      <g class="motion">
-        <path d="M0 9 L870 9" fill="none" stroke="#baa9ff" stroke-width="18">
-          <animate attributeName="d" values="M0 9 L0 9;M0 9 L0 9;M0 9 L870 9;M0 9 L870 9" keyTimes="0;0.07;0.378620317;1" calcMode="linear" dur="6000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+      <g fill="none" stroke="#baa9ff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="3" width="30" height="24" rx="4"/><path d="M2 10H30M7 6.5h.2M12 6.5h.2"/></g>
+      <text x="47" y="24" font-size="26" font-weight="650" fill="#f4f6ff">ShapeShifter<tspan dx="12" font-size="19" font-weight="400" fill="#abb5d5">v2.0.0 · Automated Chrome</tspan></text>
+      <text x="870" y="27" text-anchor="end" font-size="39" font-weight="700" fill="#baa9ff">2,035.550<tspan font-size="25" font-weight="550"> ms</tspan></text>
+      <g transform="translate(0 46)" clip-path="url(#lane)">
+        <rect width="870" height="18" fill="#303955"/>
+        <rect width="870" height="18" fill="#baa9ff" opacity="0.45"/>
+        <rect class="still" width="870" height="18" fill="#baa9ff"/>
+        <g class="motion">
+          <path d="M0 9 L870 9" fill="none" stroke="#baa9ff" stroke-width="18">
+          <animate attributeName="d" values="M0 9 L0 9;M0 9 L0 9;M0 9 L870 9;M0 9 L870 9" keyTimes="0;0.07;0.4092584;1" calcMode="linear" dur="6000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
         </path>
+        </g>
+      </g>
+    </g>
+    <g font-size="18" fill="#b9c3e1" text-anchor="middle">
+    <g transform="translate(45 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">0</text></g>
+    <g transform="translate(258.7 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">0.5 s</text></g>
+    <g transform="translate(472.4 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">1 s</text></g>
+    <g transform="translate(686.1 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">1.5 s</text></g>
+    <g transform="translate(899.81 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">2 s</text></g>
+    </g>
+    <path d="M0 362H960V696Q960 716 940 716H20Q0 716 0 696Z" fill="#222b49"/>
+    <path d="M804 362H960V696Q960 716 940 716H804Z" fill="#263c4f"/>
+    <g font-size="19" font-weight="650" fill="#e1e6fa" text-anchor="end">
+      <text x="45" y="403" text-anchor="start">Stage (ms)</text>
+      <text x="482" y="403" fill="#68edc9">GlyphTween</text>
+      <text x="646" y="403" fill="#baa9ff">ShapeShifter</text>
+      <text x="781" y="403">Time saved</text>
+      <text x="930" y="403" fill="#85f0d7">Speedup</text>
+    </g>
+    <path d="M45 420H930M45 642H930" fill="none" stroke="#525d81"/>
+    <g fill="#e4e9fc" font-size="20">
+    <g transform="translate(0 452)">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 19V5Q3 3 5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19ZM3 8H21M9 16L12 12L15 16"/></g>
+        <text x="76">Application startup</text>
+        <text x="482" text-anchor="end">4.513</text>
+        <text x="646" text-anchor="end">421.659</text>
+        <text x="781" text-anchor="end">417.146</text>
+        <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">93.43×</text>
+      </g>
+    <g transform="translate(0 494)">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 12C3 3 10 3 13 12S22 21 22 12M3 12C3 21 10 21 13 12S22 3 22 12"/></g>
+        <text x="76">Animation processing</text>
+        <text x="482" text-anchor="end">1.081</text>
+        <text x="646" text-anchor="end">13.800</text>
+        <text x="781" text-anchor="end">12.719</text>
+        <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">12.77×</text>
+      </g>
+    <g transform="translate(0 536)">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M7 6L1 12L7 18M17 6L23 12L17 18M14 3L10 21"/></g>
+        <text x="76">XML serialization</text>
+        <text x="482" text-anchor="end">0.050</text>
+        <text x="646" text-anchor="end">0.700</text>
+        <text x="781" text-anchor="end">0.650</text>
+        <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">14.00×</text>
+      </g>
+    <g transform="translate(0 578)">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 15V20H21V15M12 2V15M6 9L12 15L18 9"/></g>
+        <text x="76">File saving</text>
+        <text x="482" text-anchor="end">0.542</text>
+        <text x="646" text-anchor="end">84.355</text>
+        <text x="781" text-anchor="end">83.813</text>
+        <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">155.64×</text>
+      </g>
+    <g transform="translate(0 620)">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M4 3L20 11L13 13L11 20ZM14 14L21 21"/></g>
+        <text x="76">Other execution and UI overhead</text>
+        <text x="482" text-anchor="end">1.234</text>
+        <text x="646" text-anchor="end">1,499.617</text>
+        <text x="781" text-anchor="end">1,498.383</text>
+        <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">1,215.25×</text>
+      </g>
+    <g transform="translate(0 686)" font-weight="700" font-size="22">
+        <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#f4f6ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><circle cx="12" cy="12" r="9.5"/><path d="M12 6V12L16 14"/></g>
+        <text x="76">Total application time</text>
+        <text x="482" text-anchor="end" fill="#68edc9">7.326</text>
+        <text x="646" text-anchor="end" fill="#baa9ff">2,035.550</text>
+        <text x="781" text-anchor="end">2,028.224</text>
+        <rect x="815" y="-30" width="134" height="44" rx="8" fill="#68edc9"/>
+        <text x="930" text-anchor="end" fill="#0c2e30" font-weight="700">277.85×</text>
       </g>
     </g>
   </g>
-  <g font-size="18" fill="#b9c3e1" text-anchor="middle">
-    <g transform="translate(45 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">0</text></g>
-    <g transform="translate(279.92 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">0.5 s</text></g>
-    <g transform="translate(514.83 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">1 s</text></g>
-    <g transform="translate(749.75 307)"><path d="M0 0v7" stroke="#7382ad" stroke-width="1.5"/><text y="30">1.5 s</text></g>
-  </g>
-  <path d="M0 362H960V696Q960 716 940 716H20Q0 716 0 696Z" fill="#222b49"/>
-  <path d="M804 362H960V696Q960 716 940 716H804Z" fill="#263c4f"/>
-  <g font-size="19" font-weight="650" fill="#e1e6fa" text-anchor="end">
-    <text x="45" y="403" text-anchor="start">Stage (ms)</text>
-    <text x="482" y="403" fill="#68edc9">GlyphTween</text>
-    <text x="646" y="403" fill="#baa9ff">ShapeShifter</text>
-    <text x="781" y="403">Time saved</text>
-    <text x="930" y="403" fill="#85f0d7">Speedup</text>
-  </g>
-  <path d="M45 420H930M45 642H930" fill="none" stroke="#525d81"/>
-  <g fill="#e4e9fc" font-size="20">
-    <g transform="translate(0 452)">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 19V5Q3 3 5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19ZM3 8H21M9 16L12 12L15 16"/></g>
-      <text x="76">Application startup</text>
-      <text x="482" text-anchor="end">5.082</text>
-      <text x="646" text-anchor="end">526.761</text>
-      <text x="781" text-anchor="end">521.679</text>
-      <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">103.65×</text>
+  <g id="controls" transform="translate(0 1056)">
+    <rect width="960" height="190" rx="20" fill="#151d36"/>
+    <text x="45" y="39" font-size="25" font-weight="650" fill="#f3f5ff">Separate tests without AI</text>
+    <text x="915" y="39" font-size="19" fill="#c4cde8" text-anchor="end">Median times · Windows x64</text>
+    <path d="M45 57H915M480 77V169" stroke="#414d6d"/>
+    <g font-size="20" fill="#c4cde8">
+      <text x="45" y="91" fill="#68edc9" font-weight="650">CLI startup · 60 instrumented pairs</text>
+      <text x="45" y="127">Piped stdin</text>
+      <text x="45" y="162">Inherited stdin</text>
+      <text x="514" y="91" fill="#ffd596" font-weight="650">Persistent MCP · 30 sessions</text>
+      <text x="514" y="127">First export with startup</text>
+      <text x="514" y="162">Warm export · 270 calls</text>
     </g>
-    <g transform="translate(0 494)">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 12C3 3 10 3 13 12S22 21 22 12M3 12C3 21 10 21 13 12S22 3 22 12"/></g>
-      <text x="76">Animation processing</text>
-      <text x="482" text-anchor="end">1.171</text>
-      <text x="646" text-anchor="end">16.800</text>
-      <text x="781" text-anchor="end">15.629</text>
-      <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">14.35×</text>
-    </g>
-    <g transform="translate(0 536)">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M7 6L1 12L7 18M17 6L23 12L17 18M14 3L10 21"/></g>
-      <text x="76">XML serialization</text>
-      <text x="482" text-anchor="end">0.054</text>
-      <text x="646" text-anchor="end">0.700</text>
-      <text x="781" text-anchor="end">0.646</text>
-      <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">12.96×</text>
-    </g>
-    <g transform="translate(0 578)">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M3 15V20H21V15M12 2V15M6 9L12 15L18 9"/></g>
-      <text x="76">File saving</text>
-      <text x="482" text-anchor="end">0.945</text>
-      <text x="646" text-anchor="end">93.826</text>
-      <text x="781" text-anchor="end">92.881</text>
-      <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">99.29×</text>
-    </g>
-    <g transform="translate(0 620)">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#a7b5d8" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><path d="M4 3L20 11L13 13L11 20ZM14 14L21 21"/></g>
-      <text x="76">Other execution and UI overhead</text>
-      <text x="482" text-anchor="end">1.511</text>
-      <text x="646" text-anchor="end">1,195.825</text>
-      <text x="781" text-anchor="end">1,194.314</text>
-      <text x="930" text-anchor="end" fill="#85f0d7" font-weight="700">791.41×</text>
-    </g>
-    <g transform="translate(0 686)" font-weight="700" font-size="22">
-      <g transform="translate(44 -18) scale(0.90)" fill="none" stroke="#f4f6ff" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9"><circle cx="12" cy="12" r="9.5"/><path d="M12 6V12L16 14"/></g>
-      <text x="76">Total application time</text>
-      <text x="482" text-anchor="end" fill="#68edc9">8.828</text>
-      <text x="646" text-anchor="end" fill="#baa9ff">1,851.722</text>
-      <text x="781" text-anchor="end">1,842.894</text>
-      <rect x="815" y="-30" width="134" height="44" rx="8" fill="#68edc9"/>
-      <text x="930" text-anchor="end" fill="#0c2e30" font-weight="700">209.76×</text>
-    </g>
-  </g>
-  <g transform="translate(0 730)">
-    <rect width="960" height="156" rx="20" fill="#151d36"/>
-    <g transform="translate(44 23)" fill="none" stroke="#ffd596" stroke-width="2.3" stroke-linecap="round">
-      <rect x="1" y="1" width="29" height="11" rx="3"/><rect x="1" y="17" width="29" height="11" rx="3"/>
-      <path d="M7 6.5h2M7 22.5h2M21 6.5h3M21 22.5h3"/>
-    </g>
-    <text x="89" y="47" font-size="26" font-weight="650" fill="#f3f5ff">Persistent MCP</text>
-    <text x="915" y="46" font-size="19" text-anchor="end" fill="#c4cde8">30 sessions · 270 warm exports</text>
-    <path d="M45 67H915M303 82V137M659 82V137" stroke="#394361"/>
-    <g font-size="19" fill="#c4cde8" text-anchor="middle">
-      <text x="164" y="96">Startup + handshake</text>
-      <text x="481" y="96">First export including startup</text>
-      <text x="790" y="96">Warm export</text>
-    </g>
-    <g font-size="28" fill="#f4f6ff" text-anchor="middle" font-weight="650">
-      <text x="164" y="132">5.230 ms</text>
-      <text x="481" y="132">6.829 ms</text>
-      <text x="790" y="132" fill="#ffd596">1.282 ms</text>
+    <g font-size="23" text-anchor="end" fill="#f3f5ff" font-weight="650">
+      <text x="442" y="127">12.656 ms</text>
+      <text x="442" y="162" fill="#68edc9">4.279 ms</text>
+      <text x="915" y="127">5.885 ms</text>
+      <text x="915" y="162" fill="#ffd596">1.038 ms</text>
     </g>
   </g>
 </svg>

@@ -54,7 +54,7 @@ def agent_guide(exe, windows):
         + " from this folder or its absolute path.",
         output(exe, "spec"),
         "## Reuse one MCP session",
-        output(exe, "spec", "session", "assets"),
+        output(exe, "spec", "short", "session", "assets"),
         "## Independent CLI requests",
         output(exe, "spec", "batch"),
     ]
@@ -87,14 +87,23 @@ def verify(folder, name, version):
         {"id": 2, "method": "tools/list", "params": {}},
         {"id": 3, "method": "tools/call", "params": {"name": "glyphtween", "arguments": request}},
     ]
-    lines = "".join(json.dumps({"jsonrpc": "2.0", **msg}) + "\n" for msg in messages)
-    replies = subprocess.check_output([exe, "mcp"], input=lines.encode(), timeout=20)
-    init, listing, call = [json.loads(line)["result"] for line in replies.splitlines()]
-    result = json.loads(call["content"][0]["text"])
-    if (init["serverInfo"]["version"] != version or listing["tools"][0]["name"] != "glyphtween"
-            or call["isError"] or not result["ok"] or result != json.loads(output(exe, "run", example))):
-        raise ValueError("Packaged MCP morph did not match the CLI")
-    print(f"Verified CLI and MCP morph on {name} {version}")
+    expected = json.loads(output(exe, "run", example))
+    for flags in ([], ["--compact"]):
+        if flags:
+            request["pair"] = [request.pop(k) for k in ("from", "to", "duration_ms", "easing")]
+        lines = "".join(json.dumps({"jsonrpc": "2.0", **msg}) + "\n" for msg in messages)
+        replies = subprocess.check_output([exe, "mcp", *flags], input=lines.encode(), timeout=20)
+        init, listing, call = [json.loads(line)["result"] for line in replies.splitlines()]
+        tool = listing["tools"][0]
+        result = json.loads(call["content"][0]["text"])
+        if (init["serverInfo"]["version"] != version or tool["name"] != "glyphtween"
+                or ("pair" in tool["inputSchema"].get("properties", {})) != bool(flags)
+                or call["isError"] or not result["ok"] or result != expected):
+            raise ValueError(f"Packaged MCP morph {flags} did not match the CLI")
+    adapter = Path("src/api/android-client.mjs").read_text(encoding="utf-8")
+    if output(exe, "spec", "android-client").strip() != adapter.strip():
+        raise ValueError("Packaged Android adapter differs from source")
+    print(f"Verified CLI, plain and compact MCP morph on {name} {version}")
 
 
 def package(host, destination):

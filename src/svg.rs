@@ -43,15 +43,67 @@ struct Path {
     data: Geometry,
 }
 
+#[derive(Clone)]
 struct Tween {
     style: Style,
     from: Geometry,
     to: Geometry,
 }
 
+#[derive(Clone)]
 pub struct Pair {
     view_box: [f64; 4],
     paths: Vec<Tween>,
+}
+
+/// Parsed geometry only. Timing, validation and export run on every request.
+#[derive(Default)]
+pub(crate) struct PairCache(std::cell::RefCell<std::collections::VecDeque<ParsedPair>>);
+
+struct ParsedPair {
+    from: String,
+    to: String,
+    pair: Pair,
+    used: std::time::Instant,
+}
+
+impl PairCache {
+    fn parse(&self, from: &str, to: &str) -> Result<Pair, Error> {
+        // Bound both the source text and the expanded geometry. Larger pairs
+        // use the ordinary parser without copying or retaining anything.
+        if from.len() + to.len() > 8192 {
+            return Pair::parse(from, to);
+        }
+        let now = std::time::Instant::now();
+        let mut entries = self.0.borrow_mut();
+        entries.retain(|p| now.duration_since(p.used).as_secs() < 900);
+        if let Some(hit) = entries.iter_mut().find(|p| p.from == from && p.to == to) {
+            hit.used = now;
+            return Ok(hit.pair.clone());
+        }
+        let pair = Pair::parse(from, to)?;
+        if pair.paths.len() <= 16
+            && pair.paths.iter().map(|p| p.from.stats().0).sum::<usize>() <= 256
+            && pair
+                .paths
+                .iter()
+                .flat_map(|p| p.style.values())
+                .map(String::len)
+                .sum::<usize>()
+                <= 8192
+        {
+            if entries.len() == 8 {
+                entries.pop_front();
+            }
+            entries.push_back(ParsedPair {
+                from: from.into(),
+                to: to.into(),
+                pair: pair.clone(),
+                used: now,
+            });
+        }
+        Ok(pair)
+    }
 }
 
 impl Pair {

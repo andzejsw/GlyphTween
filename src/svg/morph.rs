@@ -89,6 +89,7 @@ pub(crate) use states::many;
 /// Cubic geometry for the exact SVG inputs resolved by the current session.
 #[derive(Default, Clone, Copy)]
 pub(crate) struct Cached<'a> {
+    pub pairs: Option<&'a super::PairCache>,
     pub from: Option<&'a super::Icon>,
     pub to: Option<&'a super::Icon>,
     pub svg: Option<&'a super::Icon>,

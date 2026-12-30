@@ -1,6 +1,10 @@
 # Using GlyphTween from an agent
 
-Use an existing GlyphTween tool connection for repeated work. Configure clients to keep one [compact MCP](docs/agents.md#compact-mcp-in-11) process open with `glyphtween mcp --compact`. Pass SVG text. Store shared artwork once with `store_asset`, then use `from_id` and `to_id`. For editable work set `"remember":true` once, then replace it with `project_id` and the latest `revision`. Request previews with `"image":true`. Save the project before disconnecting. Plain MCP takes inline inputs on every call.
+Use an existing GlyphTween tool connection for repeated work. Keep one [compact MCP](docs/agents.md#compact-mcp-in-11) process open with `glyphtween mcp --compact`. Pass SVG text or store shared artwork once with `store_asset`. When the tool advertises `pair` and `avd`, use one object like `{"avd":["a1","a2",200,"accelerate"]}` with the returned IDs. Use `pair` for SVG. Omit default timing (300 ms, linear). See `spec short`.
+
+For editable work set `"remember":true` once on `pair`. Pass the returned `project_id` and latest `revision` as `"ref":["p1",1]` on later commands. Use `summary:false` for details and `image:true` for previews. Save before disconnecting. Older compact servers accept named fields. Plain MCP takes inline inputs on every call.
+
+For Android file exports with an existing Node.js MCP client, use [the adapter](docs/agents.md#file-based-clients) from `glyphtween spec android-client`. Read approved files in parallel with `readPair`, then use `androidIcon` with an action such as `avd play.svg pause.svg 300 linear`. Only the adapter accepts this action string.
 
 For independent CLI jobs use one `glyphtween batch requests.json` with an array of inline requests. For several formats from one animation set `formats` on a single request. For one file pair use `glyphtween morph a.svg b.svg -o icon.xml --strict --json` or `animate` for compatible inputs. In Node.js on Windows use `stdio: ['inherit', 'pipe', 'pipe']` for file inputs. Keep stdin piped for JSON sent via stdin and for MCP.
 

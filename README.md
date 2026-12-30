@@ -93,6 +93,18 @@ Model calls include network and service latency. Rounding can affect the sums. A
 
 </details>
 
+## Compact requests in 1.1.3
+
+Build this branch with `cargo install --path . --locked --features mcp` to try the new shortcuts. Start one `glyphtween mcp --compact` session. After storing two SVGs with `store_asset`, send their returned IDs in a single tool call.
+
+```json
+{"avd":["a1","a2",200,"accelerate"]}
+```
+
+This returns Android XML. Use `{"pair":["a1","a2"]}` for SVG. Both default to 300 ms and linear easing. For repeated edits, add `"remember":true` to `pair`, then use `{"command":"validate","ref":["p1",1]}` with the returned project ID and revision. See [compact requests](docs/agents.md#compact-requests-in-113) or run `glyphtween spec short`.
+
+Node.js hosts can get the [file adapter](docs/agents.md#file-based-clients) with `glyphtween spec android-client`. It reads approved input files in parallel and accepts short actions like `avd play.svg pause.svg 300 linear` over an existing MCP connection.
+
 ## Agent workflows in 1.1.2
 
 For repeated work, configure your client to keep one [compact MCP session](docs/agents.md#optional-mcp-server) open. Store [shared SVGs](docs/agents.md#reuse-artwork-in-compact-mcp) once and edit a remembered project by ID and revision. Plain `glyphtween mcp` keeps the stateless interface.

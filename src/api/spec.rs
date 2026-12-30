@@ -10,6 +10,18 @@ IDs are automatic. Omit fields when remembering a project. Use describe with fie
 
 const TOPICS: &[(&str, &str)] = &[
     ("session", SESSION),
+    ("android-client", include_str!("android-client.mjs")),
+    (
+        "short",
+        r#"Compact MCP only. Send one object. Use pair for SVG or avd for Android XML. Supply SVG text or store_asset IDs, never paths. Append milliseconds, easing or both in that order. Defaults are 300 and linear.
+{"avd":["a1","a2"]}
+{"avd":["a1","a2","fast-out-slow-in"]}
+{"pair":["a1","a2",200,"accelerate"],"remember":true}
+For edits use the returned project_id and latest revision in ref.
+{"command":"validate","ref":["p1",1]}
+With ref, validate and pipeline without format return summaries. Use summary:false for details or fields to select them. Use command morph for checked pairs.
+For a Node.js host, spec android-client prints a file adapter. Use readPair with a map of approved names to paths. Pass androidIcon the client, the resulting inputs and an action like "avd play.svg pause.svg 300 linear"."#,
+    ),
     (
         "batch",
         r#"CLI only. Run glyphtween batch requests.json or pipe the array to glyphtween batch -.
@@ -35,7 +47,7 @@ For run - or batch - pass input and keep stdin piped. MCP needs pipes for stdin 
     ),
     (
         "avd",
-        "glyphtween morph a.svg b.svg -o icon.xml\n300 ms linear. Override with --duration MS --easing NAME. MCP morph with \"format\":\"avd\" returns xml.",
+        "glyphtween morph a.svg b.svg -o icon.xml\n300 ms linear. Override with --duration MS --easing NAME. Compact MCP animate shortcut {\"avd\":[from,to,ms,easing]}. See spec short.",
     ),
     (
         "svg",

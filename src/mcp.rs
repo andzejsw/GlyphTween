@@ -2,6 +2,7 @@
 
 mod assets;
 mod projects;
+mod short;
 use crate::Error;
 use projects::Projects;
 use serde_json::{Value, json};
@@ -91,6 +92,7 @@ impl Session {
     fn call(&mut self, mut args: Value) -> Result<Value, Error> {
         let mut image = false;
         let mut value = if let Some(store) = &mut self.projects {
+            short::expand(&mut args)?;
             if let Some(flag) = args.as_object_mut().and_then(|o| o.remove("image")) {
                 if args["command"] != "preview" || !flag.is_boolean() {
                     return Err(Error::invalid(
@@ -180,11 +182,8 @@ impl Session {
             "tools/list" => {
                 let (description, schema) = if self.projects.is_some() {
                     (
-                        r#"Animate SVGs offline. Reuse this compact session.
-For shared SVGs first call store_asset with svg once per input, then use returned IDs as from_id/to_id in every animate or morph. For one pair send SVG text in from/to.
-To validate or edit later, set remember:true on the first animate call for each transition. Omit fields. Pass the returned project_id and latest revision to validate or edit without remember.
-Pipeline validates automatically. Put only timeline edits in ops. To double duration use pipeline with ops:[{"op":"scale_time","factor":2}] and summary:true. Read valid from the reply. Get duration via describe with fields:["duration_ms"].
-Use formats for multiple outputs, image:true for previews. For help use spec with a focused topic like "timeline set_key" or "session assets". Skip large schemas unless needed."#,
+                        r#"Animate SVGs offline. Reuse SVG text or store_asset IDs. Send {"pair":[from,to]} for SVG or {"avd":[from,to,300,"linear"]} for Android XML. Time in ms and easing are optional.
+To edit, set remember:true on pair. Pass ref:[project_id,revision] to command validate or pipeline. Use the latest revision. Pipeline validates automatically. Double duration with ops:[{"op":"scale_time","factor":2}]. Use summary:false for details, image:true for previews, command spec with topic short for help."#,
                         crate::api::compact_schema(),
                     )
                 } else {
@@ -277,6 +276,22 @@ mod tests {
             let tool = &listing["result"]["tools"][0];
             let guide = tool["description"].as_str().unwrap();
             assert!(guide.contains("Reuse"));
+            let schema = &tool["inputSchema"];
+            for key in ["pair", "avd", "ref"] {
+                let prop = &schema["properties"][key];
+                assert_eq!(prop.is_object(), compact);
+                if compact {
+                    assert_eq!(prop["type"], "array");
+                    assert_eq!(prop["minItems"], 2);
+                    assert_eq!(prop["maxItems"], if key == "ref" { 2 } else { 4 });
+                }
+            }
+            if compact {
+                assert_eq!(
+                    schema["anyOf"],
+                    json!([{"required":["command"]},{"required":["pair"]},{"required":["avd"]}])
+                );
+            }
             for key in ["store_asset", "remember", "project_id", "revision"] {
                 assert_eq!(guide.contains(key), compact, "{key}");
             }

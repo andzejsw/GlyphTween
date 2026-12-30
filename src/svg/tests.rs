@@ -4,6 +4,50 @@ fn icon(d: &str) -> String {
     format!("<svg viewBox='0 0 24 24'><path d='{d}'/></svg>")
 }
 
+#[test]
+fn parsed_pairs_reuse_only_matching_inputs_and_expire() {
+    let cache = PairCache::default();
+    let left = icon("M1 1L4 5");
+    let right = icon("M2 3L6 7");
+    let pair = cache.parse(&left, &right).unwrap();
+    for (a, b) in [(&left, &right), (&right, &left), (&left, &left)] {
+        let cached = cache.parse(a, b).unwrap();
+        let fresh = Pair::parse(a, b).unwrap();
+        for t in [0., 0.5, 1.] {
+            assert_eq!(cached.frame(t), fresh.frame(t));
+        }
+    }
+    assert!(cache.parse(&left, "<svg/>").is_err());
+    assert_eq!(cache.0.borrow().len(), 3);
+    // A freshly booted test host may have less than 15 minutes on its clock.
+    let Some(expired) = std::time::Instant::now().checked_sub(std::time::Duration::from_secs(901))
+    else {
+        return;
+    };
+    for entry in cache.0.borrow_mut().iter_mut() {
+        entry.used = expired;
+    }
+    let again = cache.parse(&left, &right).unwrap();
+    assert_eq!(pair.frame(0.5), again.frame(0.5));
+    assert_eq!(cache.0.borrow().len(), 1);
+}
+
+#[test]
+fn parsed_pairs_bound_source_and_geometry_storage() {
+    let cache = PairCache::default();
+    let heavy = icon(&format!("M0 0{}", "L1 2".repeat(256)));
+    let padded = icon(&format!("M0 0L1 2{}", " ".repeat(8192)));
+    for svg in [heavy, padded] {
+        cache.parse(&svg, &svg).unwrap();
+        assert!(cache.0.borrow().is_empty());
+    }
+    for i in 0..10 {
+        let svg = icon(&format!("M0 0L1 {i}"));
+        cache.parse(&svg, &svg).unwrap();
+    }
+    assert_eq!(cache.0.borrow().len(), 8);
+}
+
 fn assert_normalized(raw: &str, expected: &str) {
     let pair = Pair::parse(&icon(raw), &icon(expected)).unwrap();
     let svg = pair.frame(0.5);

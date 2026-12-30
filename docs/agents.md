@@ -324,6 +324,51 @@ The command validates the edited timeline and checks the requested target. It ac
 
 When `ok`, `valid` and `compatible` are true, read `svg`, `xml`, `frames` or `zip_base64` according to the selected format. For an editable result include `project` in `fields`. A blocked stage returns `stage` and detailed reports without an artifact or updated project, even with field selection. Check `validation.warnings` and `preflight.diagnostic`. Invalid input returns the normal error envelope.
 
+## Compact requests in 1.1.3
+
+With `glyphtween mcp --compact`, check for `pair`, `avd` and `ref` in the tool's input properties. Older servers still accept the named command form. The CLI, JSON API and plain MCP continue to use named commands. Run `glyphtween spec short` for the short reference.
+
+Send one object per tool call. Use inline SVG strings, [stored asset IDs](#reuse-artwork-in-compact-mcp) or a mix of both. The server never opens a filename supplied in a request.
+
+| Tool arguments | Result |
+|---|---|
+| `{"pair":["a1","a2"]}` | SVG, 300 ms, linear, without a duplicate project |
+| `{"avd":["a1","a2","fast-out-slow-in"]}` | Android XML, 300 ms, named easing |
+| `{"avd":["a1","a2",200,"accelerate"]}` | Android XML, 200 ms |
+| `{"command":"morph","pair":["a1","a2"],"strict_fidelity":true}` | Checked SVG with validation status, repairs and warnings |
+| `{"pair":["a1","a2"],"remember":true}` | Editable project ID and revision with warnings |
+| `{"command":"validate","ref":["p1",1]}` | Short validation report |
+| `{"command":"pipeline","ref":["p1",1],"ops":[{"op":"scale_time","factor":2}]}` | Edit, validation, preflight and updated revision on success |
+| `{"command":"export","ref":["p1",2],"format":"avd"}` | Android XML for that revision |
+
+Use the actual IDs and revision returned by the current connection. The last two array positions accept duration in milliseconds and easing, in that order. A third item alone can be either a duration or an easing name. Short forms also accept underscores in preset names, such as `fast_out_slow_in`. Unknown presets still fail.
+
+Both shortcuts use `animate` by default. For validation during creation, specify `"command":"morph"`. Use `pair` with `format` or `formats` for other exports. The `avd` shortcut already selects Android XML. Avoid supplying the same input or timing option twice.
+
+With `ref`, `validate` and `pipeline` without an explicit format return summaries by default. Pass `"summary":false` for full detail or use `fields` to request particular values. Explicit export formats still return the requested artwork. Validation and revision checks run before a project edit takes effect.
+
+### File-based clients
+
+For a Node.js host, save the [included adapter](../src/api/android-client.mjs) with `glyphtween spec android-client > android-client.mjs`. It uses the client's existing MCP connection and Node's built-in file reader. Supply a fixed map of approved names and paths. The two files load in parallel. Reuse the resulting inputs while the artwork stays unchanged, or supply a map of names to stored asset IDs.
+
+The model can return `["avd play.svg pause.svg 300 linear"]` to an action runner. The client passes the string as data to the adapter. Never execute it as a shell command. Use an array such as `["start icon.svg","end icon.svg",200,"accelerate"]` for names containing spaces.
+
+```js
+import { readPair, androidIcon } from './android-client.mjs';
+import { writeFile } from 'node:fs/promises';
+
+const inputs = await readPair(new Map([
+  ['play.svg', './play.svg'], ['pause.svg', './pause.svg']
+]));
+const result = await androidIcon(client, inputs, 'avd play.svg pause.svg 300 linear');
+await writeFile('icon.xml', result.xml, { flag: 'wx' });
+console.log({ ok: result.ok, warnings: result.warnings });
+```
+
+The host chooses the output path. Return errors and warnings to the model. Compact sessions reuse the parsed geometry of up to eight small SVG pairs for timing changes. Exact source text and direction must match. The server still validates timing and generates a new export on each call, and discards the geometry after 15 minutes of inactivity on the next lookup.
+
+Shorter messages reduce the text exchanged with the server. Total billed tokens also depend on tool discovery, model reasoning and retries.
+
 ## Compact MCP in 1.1
 
 Launch the MCP-enabled executable with arguments `["mcp","--compact"]`. The same `glyphtween` tool advertises argument names and basic types. The server still checks the full request. Use plain `mcp` for full discovery and the stateless JSON contract. The following extensions require compact mode.

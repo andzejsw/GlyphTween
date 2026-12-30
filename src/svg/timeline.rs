@@ -115,6 +115,13 @@ impl Spec {
     }
 
     pub fn compile(&self) -> Result<Timeline, Error> {
+        self.compile_cached(None)
+    }
+
+    pub(crate) fn compile_cached(
+        &self,
+        pairs: Option<&super::PairCache>,
+    ) -> Result<Timeline, Error> {
         if self.version != 2
             || self.duration_ms == 0
             || self.tracks.is_empty()
@@ -146,7 +153,7 @@ impl Spec {
             if track.id.trim().is_empty() || !ids.insert(&track.id) {
                 return Err(invalid("Give each track a unique nonempty id."));
             }
-            let t = track.compile(self.duration_ms)?;
+            let t = track.compile(self.duration_ms, pairs)?;
             let pair = &t.intervals[0];
             if view
                 .replace(pair.view_box)
@@ -259,7 +266,7 @@ struct Span {
 }
 
 impl Track {
-    fn compile(&self, total: u32) -> Result<Motion, Error> {
+    fn compile(&self, total: u32, pairs: Option<&super::PairCache>) -> Result<Motion, Error> {
         let duration = self
             .duration_ms
             .unwrap_or_else(|| total.saturating_sub(self.start_ms));
@@ -325,7 +332,10 @@ impl Track {
                 times.len() - 1,
                 &pieces,
             );
-            let geometry = Pair::parse_interval(&pair[0].svg, &pair[1].svg, intervals.last())?;
+            let geometry = match pairs {
+                Some(cache) if frames.len() == 2 => cache.parse(&pair[0].svg, &pair[1].svg)?,
+                _ => Pair::parse_interval(&pair[0].svg, &pair[1].svg, intervals.last())?,
+            };
             for piece in pieces {
                 approximations.include(piece.approximations);
                 let at = if piece.end == 1. {

@@ -1,5 +1,5 @@
 GlyphTween • offline SVG motion
-- Reuse the connected tool. With MCP enabled keep one glyphtween mcp --compact session open. Send SVG text. Use store_asset for shared artwork. Set remember:true once, then use project_id and revision. See spec session assets.
+- Reuse one glyphtween mcp --compact session. Use pair for SVG or avd for Android. Pass SVG text or store_asset IDs. Set remember:true once, then use ref:[project_id,revision]. See spec short session assets.
 - Group independent CLI jobs into one JSON array for glyphtween batch requests.json. Avoid launching a process per file. See spec batch.
 - For one checked file run glyphtween morph a.svg b.svg --strict -o icon.svg --json
   Use -o icon.xml for Android. See spec windows for Node launch settings.

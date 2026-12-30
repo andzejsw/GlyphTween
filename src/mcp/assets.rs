@@ -10,6 +10,7 @@ const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Assets {
+    pairs: crate::svg::PairCache,
     entries: Vec<Entry>,
     total: usize,
     next: u64,
@@ -185,6 +186,7 @@ impl Assets {
             Ok(Some(&entry.icon))
         };
         Ok(Cached {
+            pairs: Some(&self.pairs),
             from: resolve("from_id", "from")?,
             to: resolve("to_id", "to")?,
             svg: resolve("asset_id", "svg")?,

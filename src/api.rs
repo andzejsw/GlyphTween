@@ -23,11 +23,16 @@ pub(crate) use svg::morph::Cached;
 #[cfg(feature = "mcp")]
 pub(crate) fn compact_schema() -> Value {
     let mut schema = fragment(
-        r#"{"type":"object","required":["command"],"additionalProperties":false,
+        r#"{"type":"object","additionalProperties":false,
+       "anyOf":[{"required":["command"]},{"required":["pair"]},{"required":["avd"]}],
        "properties":{"fields":{"type":"array","items":{"type":"string"}},"project_id":{"type":"string"},
        "revision":{"type":"integer"},"remember":{"type":"boolean"},"image":{"type":"boolean"},"summary":{"type":"boolean"}}}"#,
     );
     let properties = &mut schema["properties"];
+    for key in ["pair", "avd", "ref"] {
+        properties[key] = json!({"type":"array","items":{},"minItems":2,
+                                  "maxItems":if key=="ref" {2} else {4}});
+    }
     let mut names = vec!["get_project", "drop_project", "store_asset", "drop_asset"];
     for key in ["asset_id", "from_id", "to_id"] {
         properties[key] = json!({"type":"string"});
@@ -645,7 +650,7 @@ impl Request {
             Spec::sequence(frames, duration.get(), delay, repeat, reverse, easing)
         };
         // Even a warnings-only request must check the complete timeline.
-        let timeline = spec.compile()?;
+        let timeline = spec.compile_cached(cached.pairs)?;
         let mut result = json!({"warnings":warnings});
         let explicit = self.has("format") || self.has("formats");
         if (!explicit || self.has("fields")) && include("project") {

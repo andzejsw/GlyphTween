@@ -2,9 +2,56 @@
 
 The CLI, Rust library and optional MCP server share one JSON request format. Supply complete SVG strings or project objects. Paths in the request are never opened, and the engine needs no network or graphical session.
 
-## Connect a tool
+## Choose a workflow
 
-- For 1.1, start with [short references](#short-references-and-replies-in-11) or [compact MCP](#compact-mcp-in-11). Use full schemas when a client needs formal constraints.
+| Task | Start here |
+|---|---|
+| Repeated changes to one animation | Keep one [compact MCP server](#optional-mcp-server) open. Set `"remember":true` once, then use the returned `project_id` and latest `revision`. |
+| Different transitions sharing artwork | Call [`store_asset`](#reuse-artwork-in-compact-mcp) once per shared SVG. Use `from_id` and `to_id` in later calls. |
+| Multiple outputs from one animation | Request [`formats`](#direct-and-multiple-exports) in one call. Use [`pipeline`](#edit-and-export-in-one-request) to edit, validate and export together. |
+| Independent CLI requests | Use `glyphtween batch requests.json`. The client supplies one array of inline requests and consumes the ordered results. |
+| One pair of files | Run `glyphtween morph a.svg b.svg --strict -o icon.svg --json` or `animate` for compatible paths. |
+
+Use the connected tool where available. If you need argument names, try `glyphtween spec timeline scale_time` or send `{"command":"spec","topic":"timeline scale_time"}`. Ask for a schema only when you need exact constraints. Version 1.1.2 adds `spec batch` and `spec windows` to the CLI and the same topics to JSON and MCP. Batch execution itself is a CLI operation.
+
+## Windows launcher for Node.js
+
+For a file-based command, inherit stdin and capture stdout and stderr separately. This changes how Node launches a hidden process on Windows. The executable cannot set its parent's launch options. Use an absolute executable path if GlyphTween is outside PATH.
+
+```js
+const { spawnSync } = require('node:child_process');
+const result = spawnSync('glyphtween', [
+  'morph', 'a.svg', 'b.svg', '--strict', '-o', 'icon.xml', '--json'
+], { windowsHide: true, stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8' });
+if (result.error) throw result.error;
+if (result.status !== 0) throw new Error(result.stderr || result.stdout);
+const report = JSON.parse(result.stdout);
+if (!report.ok || !report.valid) throw new Error(result.stdout);
+```
+
+If you only need the exit status and want to stream logs to the terminal, use `stdio: 'inherit'`. For JSON on stdin, keep the input pipe. This example inspects two files in a single process.
+
+```js
+const { readFileSync } = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const requests = ['a.svg', 'b.svg'].map(file => ({
+  command: 'inspect', svg: readFileSync(file, 'utf8')
+}));
+const result = spawnSync('glyphtween', ['batch', '-'], {
+  input: JSON.stringify(requests), windowsHide: true, encoding: 'utf8',
+  stdio: 'pipe', maxBuffer: 64 * 1024 * 1024
+});
+if (result.error) throw result.error;
+if (![0, 3].includes(result.status)) throw new Error(result.stderr || result.stdout);
+for (const item of JSON.parse(result.stdout).results) {
+  if (!item.ok) throw new Error(item.hint);
+  console.log(item.viewBox, item.paths);
+}
+```
+
+For MCP, let the client manage the long-lived process. Keep stdin and stdout piped for the protocol.
+
+## Connect a tool
 
 - Run `glyphtween schema --json` to discover the request schema. Cache it by binary version and, for development builds, by commit or executable checksum.
 - Use `glyphtween schema --command animate` or `glyphtween::command_schema("animate")` when you only need one operation. Replace `animate` with the command name.
@@ -218,20 +265,20 @@ fn main() {
 
 ## Optional MCP server
 
-Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.1) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure a stdio client to launch the installed executable with the single argument `mcp`. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
+Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.1) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure your stdio client once and reuse the server across calls. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
 
 ```json
 {
   "mcpServers": {
     "glyphtween": {
       "command": "glyphtween",
-      "args": ["mcp"]
+      "args": ["mcp", "--compact"]
     }
   }
 }
 ```
 
-The server exposes one tool named `glyphtween`. Pass the same request object as tool arguments. Parse `content[0].text` as JSON and check `isError` on failures. The 16 MiB line limit includes the protocol envelope. The default build omits the MCP transport.
+The server exposes one tool named `glyphtween`. Pass the same request object as tool arguments. Parse `content[0].text` as JSON and check `isError` on failures. For full discovery and stateless requests, use `"args": ["mcp"]`. The 16 MiB line limit includes the protocol envelope. The default source build omits the MCP transport.
 
 ## Short references and replies in 1.1
 

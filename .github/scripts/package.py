@@ -46,6 +46,27 @@ def notices(packages):
     return "\n\n".join(sections) + "\n"
 
 
+def agent_guide(exe, windows):
+    sections = [
+        "# GlyphTween for coding agents",
+        "Use the connected GlyphTween tool when available. Otherwise run the bundled "
+        + ("`./glyphtween.exe`" if windows else "`./glyphtween`")
+        + " from this folder or its absolute path.",
+        output(exe, "spec"),
+        "## Reuse one MCP session",
+        output(exe, "spec", "session", "assets"),
+        "## Independent CLI requests",
+        output(exe, "spec", "batch"),
+    ]
+    if windows:
+        sections.extend([
+            "## Windows file inputs",
+            "For Node.js use the launcher below. Substitute the absolute executable path if needed.",
+            output(exe, "spec", "windows"),
+        ])
+    return "\n\n".join(sections) + "\n"
+
+
 def verify(folder, name, version):
     exe = (folder / name).resolve()
     if sha256(exe.read_bytes()).hexdigest() != (folder / "SHA256SUMS").read_text().split()[0]:
@@ -53,6 +74,9 @@ def verify(folder, name, version):
     caps = json.loads(output(exe, "capabilities"))
     if caps["package_version"] != version or caps["mcp"] is not True:
         raise ValueError("Expected the MCP build for the current package version")
+    guide = (folder / "AGENTS.md").read_text(encoding="utf-8")
+    if guide != agent_guide(exe, name.endswith(".exe")):
+        raise ValueError("Packaged agent guide does not match the extracted binary")
     example = Path("docs/morph.json")
     request = json.loads(example.read_bytes())
     messages = [
@@ -90,7 +114,7 @@ def package(host, destination):
         folder.mkdir()
         for src in [Path(meta["target_directory"]) / "release" / name, "LICENSE"]:
             shutil.copy2(src, folder)
-        guide = "# GlyphTween for coding agents\n\n" + output(folder / name, "spec") + "\n"
+        guide = agent_guide(folder / name, platform == "windows-x86_64")
         (folder / "AGENTS.md").write_text(guide, encoding="utf-8")
         (folder / "THIRD_PARTY_LICENSES.txt").write_text(notices(meta["packages"]), encoding="utf-8")
         std = Path(output("rustc", "--print", "sysroot")) / "share/doc/rust/COPYRIGHT-library.html"

@@ -4,10 +4,35 @@ use super::{COMMANDS, issue};
 use std::fmt::Write as _;
 
 const CORE: &str = include_str!("core.txt");
-const SESSION: &str = r#"Start glyphtween mcp --compact. Add "remember":true to describe, animate, morph, migrate, import, timeline or pipeline. Pass project_id and revision instead of project. A saved edit advances revision. Use get_project or drop_project with both fields. Add "image":true to preview. Handles expire after 15 idle minutes. See topics assets and formats."#;
+const SESSION: &str = r#"Keep glyphtween mcp --compact open. Add "remember":true once to describe, animate, morph, migrate, import, timeline or pipeline. Then replace project and remember with project_id and revision. A saved edit advances revision. Example using the returned values
+{"command":"timeline","project_id":"p1","revision":1,"ops":[{"op":"scale_time","factor":1.5}]}
+IDs are automatic. Omit fields when remembering a project. Use describe with fields:["duration_ms"] to check timing. For get_project or drop_project send only the two reference fields. Add "image":true to preview. Handles expire after 15 idle minutes or on disconnect."#;
 
 const TOPICS: &[(&str, &str)] = &[
     ("session", SESSION),
+    (
+        "batch",
+        r#"CLI only. Run glyphtween batch requests.json or pipe the array to glyphtween batch -.
+Use 1-256 independent request objects with inline SVG text. Example
+[{"command":"inspect","svg":"<svg viewBox='0 0 8 8'><path d='M1 1L7 7'/></svg>"}]
+Output is always JSON. Read results in input order. On exit 3 check each item's ok. Optional --jobs N uses 1-16 workers.
+PowerShell example for all SVG files in the current folder
+$requests = @(Get-ChildItem -File -Filter *.svg | ForEach-Object { @{command='inspect'; svg=(Get-Content -Raw -LiteralPath $_.FullName)} })
+ConvertTo-Json -InputObject $requests -Compress | glyphtween batch -"#,
+    ),
+    (
+        "windows",
+        r#"For file inputs in Node.js on Windows, inherit stdin. Use stdio: 'inherit' for terminal output or if the host disallows pipes. This example captures stdout and stderr separately.
+```js
+const { spawnSync } = require('node:child_process');
+const r = spawnSync('glyphtween', ['animate', 'a.svg', 'b.svg', '-o', 'icon.xml'], {
+  windowsHide: true, stdio: ['inherit', 'pipe', 'pipe'], encoding: 'utf8'
+});
+if (r.error || r.status !== 0) throw r.error || new Error(r.stderr);
+```
+For a checked export use morph with --strict --json. The animate CLI writes the file directly.
+For run - or batch - pass input and keep stdin piped. MCP needs pipes for stdin and stdout."#,
+    ),
     (
         "avd",
         "glyphtween morph a.svg b.svg -o icon.xml\n300 ms linear. Override with --duration MS --easing NAME. MCP morph with \"format\":\"avd\" returns xml.",
@@ -39,7 +64,10 @@ const TOPICS: &[(&str, &str)] = &[
     ),
     (
         "assets",
-        r#"In compact MCP, store_asset with svg or source (VectorDrawable) returns asset_id. Use from_id / to_id instead of from / to or asset_id instead of svg. drop_asset takes asset_id. IDs expire after 15 idle minutes."#,
+        r#"In compact MCP send {"command":"store_asset","svg":"<svg viewBox='0 0 8 8'><path d='M1 1L7 7'/></svg>"} once per shared SVG. For a VectorDrawable use source. Reuse the returned asset_id in place of svg, or pass from_id and to_id in place of from and to. Example with two stored inputs
+{"command":"animate","from_id":"a1","to_id":"a2","duration_ms":300,"remember":true}
+To validate, pass the returned project_id and revision to validate.
+drop_asset takes asset_id. IDs expire after 15 idle minutes or on disconnect."#,
     ),
     (
         "formats",
@@ -111,11 +139,12 @@ pub fn spec(topic: &str) -> Result<String, crate::Error> {
             let hint = COMMANDS
                 .iter()
                 .map(|c| c.0)
+                .chain(TOPICS.iter().map(|t| t.0))
                 .chain(groups.iter().flat_map(|(_, ops)| ops.iter().map(|op| op.0)))
                 .find(|n| n.starts_with(name))
-                .unwrap_or("all");
+                .map_or_else(|| "all".to_owned(), |t| format!("{t} or spec all"));
             return Err(issue(format!(
-                "Unknown spec topic {name}. Try glyphtween spec {hint} or spec all."
+                "Unknown spec topic {name}. Try glyphtween spec {hint}."
             )));
         };
         scope = key;
@@ -164,9 +193,12 @@ pub fn spec(topic: &str) -> Result<String, crate::Error> {
 
 fn advice(name: &str) -> Option<&'static str> {
     Some(match name {
+        "inspect" => {
+            "For several files use one glyphtween batch - call with an array of inspect requests. See spec batch. Each result includes viewBox and paths."
+        }
         "morph" => {
             r#"glyphtween morph a.svg b.svg --duration 300 --strict -o icon.svg --json
-For MCP send SVG text in from and to. Checks 13 frames at 128 px by default. Check valid and warnings. Request project explicitly in fields."#
+For MCP send SVG text in from and to. For repeated inputs see spec assets. Checks 13 frames at 128 px by default. Check valid and warnings. Request project explicitly in fields."#
         }
         "timeline" => {
             r#"Apply ordered ops to v2. Use dry_run for a preview. Track IDs are strings and key indices start at 1.
@@ -190,10 +222,12 @@ glyphtween timeline work.json --ops ops.json --changes -o edited.json --json"#
         }
         "export" => "Preflight with matching options. Choose frames or fps. Use at for vector.",
         "pipeline" => {
-            "Optional timeline edits, validation, preflight and export. Use frames and size for validation, export_frames and export_size for output. Check valid, compatible and stage."
+            "Put only timeline edits in ops. Validation and preflight run automatically before export. Use frames and size for validation, export_frames and export_size for output. Check valid, compatible and stage."
         }
         "migrate" => "Only for version 1. Run glyphtween migrate old.json -o v2.json.",
-        "animate" => "Supply from and to, or a keyframes array. Use auto for alignment.",
+        "animate" => {
+            "Supply SVG text in from and to, or a keyframes array. Use auto for alignment. In compact MCP reuse shared inputs via store_asset and from_id/to_id. Set remember:true once for editable projects. See spec assets session."
+        }
         "spec" => {
             r#"Use a command or space-separated operations. Brackets mean optional fields. Use all for every signature. For exact rules send {"command":"spec","topic":"timeline scale_time","schema":true}."#
         }

@@ -1,11 +1,9 @@
 GlyphTween • offline SVG motion
-Start with a checked SVG
-  glyphtween morph a.svg b.svg --duration 300 --strict -o icon.svg --json
-For Android use -o icon.xml. Try spec avd, spec assets or spec formats.
-For editable motion
-  glyphtween animate a.svg b.svg --auto --project work.json
-  glyphtween describe work.json
-Before timeline edits, migrate only project_version 1 with glyphtween migrate work.json -o v2.json.
-Use pipeline in JSON for edit, validation, preflight and export. Check ok, valid, compatible and warnings. Review PNGs as images.
-MCP uses SVG strings and project objects. Use fields or summary for short replies. Start glyphtween mcp --compact for project references and image previews.
-Run glyphtween spec morph, spec timeline set_key, spec session or spec all. In MCP send {"command":"spec","topic":"morph"}. Add "schema":true for exact rules or run glyphtween schema --command timeline --op set_key.
+- Reuse the connected tool. With MCP enabled keep one glyphtween mcp --compact session open. Send SVG text. Use store_asset for shared artwork. Set remember:true once, then use project_id and revision. See spec session assets.
+- Group independent CLI jobs into one JSON array for glyphtween batch requests.json. Avoid launching a process per file. See spec batch.
+- For one checked file run glyphtween morph a.svg b.svg --strict -o icon.svg --json
+  Use -o icon.xml for Android. See spec windows for Node launch settings.
+- For editable motion run glyphtween animate a.svg b.svg --auto --project work.json
+  Migrate v1 before editing. Use pipeline for edits, validation and export.
+- Set formats for multiple outputs in one request. Use fields for short replies. Check ok, valid, compatible and warnings.
+Use examples directly. For missing details run glyphtween spec TOPIC or send {"command":"spec","topic":"timeline set_key"}. Reserve schema:true for exact constraints.

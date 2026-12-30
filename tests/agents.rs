@@ -41,6 +41,48 @@ fn cli_spec_and_json_share_the_operation_reference() {
 }
 
 #[test]
+fn launch_guidance_is_discoverable_and_the_batch_example_runs() {
+    let guide = spec("").unwrap();
+    for hint in ["mcp --compact", "spec batch", "spec windows"] {
+        assert!(guide.contains(hint));
+    }
+    let reference = spec("batch windows").unwrap();
+    let cli = Command::new(env!("CARGO_BIN_EXE_glyphtween"))
+        .args(["spec", "batch", "windows"])
+        .output()
+        .unwrap();
+    assert!(cli.status.success());
+    assert_eq!(
+        String::from_utf8(cli.stdout).unwrap().trim(),
+        reference.trim()
+    );
+    assert_eq!(
+        run(json!({"command":"spec","topic":"batch windows"}))["text"],
+        reference
+    );
+    assert!(reference.contains("['inherit', 'pipe', 'pipe']"));
+    assert!(reference.contains("keep stdin piped"));
+    assert!(spec("inspect").unwrap().contains("spec batch"));
+
+    let example = reference
+        .lines()
+        .find(|line| line.starts_with("[{"))
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("requests.json");
+    std::fs::write(&file, example).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_glyphtween"))
+        .arg("batch")
+        .arg(file)
+        .arg("--json")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["results"][0]["paths"], 1);
+}
+
+#[test]
 fn shared_definitions_preserve_focused_rules() {
     let mut full = schema();
     let mut timeline = full["$defs"]["timelineOps"].take();

@@ -21,42 +21,59 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 ## Benchmark against ShapeShifter
 
-From launch to a saved Android Animated Vector Drawable, the GlyphTween CLI took **17.405 ms** versus **2,109.049 ms** for [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) in a fresh, automated Chrome session. That's a **121.17× speedup** and **99.17% less application time** in this workflow. Both timings exclude AI time.
+The GlyphTween CLI took **8.828 ms** from launch to a saved Android Animated Vector Drawable. [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) took **1,851.722 ms** in a fresh, automated Chrome session. That's a **209.76× speedup** and **99.52% less application time** for this Windows workflow, excluding AI time.
 
-![Application benchmark showing median times, time saved and speedup for each stage. GlyphTween saved 2,091.644 ms per export. Full results follow in the expandable table.](docs/benchmark.svg)
+![Median Android XML export times on Windows. The optimized CLI saved 1,842.894 ms per export. In a separate test, a warm GlyphTween MCP server took 1.282 ms per export.](docs/benchmark.svg)
 
-Most of the difference came from browser startup and UI automation. Importing the SVGs and building the animation took **1.176 ms** in GlyphTween and **14.000 ms** in ShapeShifter, an **11.90× speedup**. GlyphTween animated the three test icons and the bars, which fill in real time.
+Browser startup and UI automation account for most of the gap. Importing the SVGs and building the animation took **1.171 ms** in GlyphTween and **16.800 ms** in ShapeShifter, a **14.35× speedup**. GlyphTween animated the three test icons and the bars, which fill in real time.
+
+**Persistent MCP** keeps one [GlyphTween server](docs/agents.md#optional-mcp-server) open between requests. Across 30 sessions, the median first export took **6.829 ms** including startup. The median for 270 warm exports was **1.282 ms**, including file reads, the MCP round trip and saving the XML.
 
 <details>
-<summary>Full timing table, test setup and AI token usage</summary>
+<summary>Full timing table, launcher settings, MCP results and AI token usage</summary>
 
-| Stage | GlyphTween | ShapeShifter | Time saved | Speedup |
+| Stage | GlyphTween CLI | ShapeShifter | Time saved | Speedup |
 |---|---:|---:|---:|---:|
-| Application startup | 13.759 ms | 485.750 ms | 471.991 ms | 35.30× |
-| Animation processing | 1.176 ms | 14.000 ms | 12.824 ms | 11.90× |
-| XML serialization | 0.057 ms | 0.600 ms | 0.543 ms | 10.53× |
-| File saving | 0.844 ms | 92.580 ms | 91.736 ms | 109.69× |
-| Other execution and UI overhead | 1.408 ms | 1,510.584 ms | 1,509.176 ms | 1,072.86× |
-| **Total application time** | **17.405 ms** | **2,109.049 ms** | **2,091.644 ms** | **121.17×** |
+| Application startup | 5.082 ms | 526.761 ms | 521.679 ms | 103.65× |
+| Animation processing | 1.171 ms | 16.800 ms | 15.629 ms | 14.35× |
+| XML serialization | 0.054 ms | 0.700 ms | 0.646 ms | 12.96× |
+| File saving | 0.945 ms | 93.826 ms | 92.881 ms | 99.29× |
+| Other execution and UI overhead | 1.511 ms | 1,195.825 ms | 1,194.314 ms | 791.41× |
+| **Total application time** | **8.828 ms** | **1,851.722 ms** | **1,842.894 ms** | **209.76×** |
 
-Time saved is ShapeShifter time minus GlyphTween time. Speedup is ShapeShifter time divided by GlyphTween time. Both use the displayed medians. We measured total time separately for each run, so the median total can differ from the sum of the stage medians.
+Time saved is ShapeShifter time minus GlyphTween time. Speedup is ShapeShifter time divided by GlyphTween time. Both use the displayed medians. Each stage and the total have independent medians, so the columns need not add up.
 
-On Windows x64, we ran three icon transitions three times per tool using the same SVG pairs and task instructions. The tasks were play to pause (300 ms, linear), plus to minus (300 ms, fast-out-slow-in) and square to diamond (200 ms, accelerate). All 18 exports passed endpoint checks and compiled with Android's resource tools.
+**Test setup.** On Windows x64, each tool exported three transitions three times using the same SVG pairs and task instructions. The tasks were play to pause (300 ms, linear), plus to minus (300 ms, fast-out-slow-in) and square to diamond (200 ms, accelerate). All 27 live exports passed endpoint checks and compiled with Android's resource tools.
 
-The application timings come from instrumented replays of the same actions. Each replay launched GlyphTween 1.1.1 or opened a local build of ShapeShifter 2.0.0 in headless Chrome and reproduced the original XML byte for byte. Browser overhead includes Playwright interactions and two 100 ms waits after pasting the SVGs. File saving includes the browser download.
+The chart compares instrumented replays of the CLI and editor actions. Each replay launched GlyphTween 1.1.1 or opened a local build of ShapeShifter 2.0.0 in headless Chrome and reproduced the original XML byte for byte. Browser overhead includes Playwright interactions and two 100 ms waits after pasting the SVGs. File saving includes the browser download.
 
-Across the nine live runs per tool, DeepSeek Flash with high reasoning used **4,331 tokens** with GlyphTween and **18,163 tokens** with ShapeShifter. Including model and harness time, the runs took **27.09 s** and **99.59 s** respectively.
+**Windows launcher.** For file inputs, Node.js launched the CLI with `windowsHide: true` and `stdio: ['inherit', 'pipe', 'pipe']`. This keeps stdout and stderr available to the caller. In 60 separate paired tests with the same release binary, median export time fell from **16.624 ms** with piped stdin to **7.769 ms** with inherited stdin. Keep stdin piped when sending requests through it.
+
+**Persistent MCP.** We started `glyphtween mcp --compact` 30 times and ran one first export plus nine warm exports per session. Startup and handshake alone took **5.230 ms** at the median. The client read the SVG files and saved the returned XML. All 300 exports matched the CLI output byte for byte.
+
+**Live AI runs.** DeepSeek Flash with high reasoning used a short guide for each tool. The totals below cover nine tasks per workflow, including model and harness time. The MCP client reused one connection. Its totals include one retry after an invalid model response.
+
+| Workflow | Successful exports | Total tokens | Total time |
+|---|---:|---:|---:|
+| GlyphTween CLI | 9/9 | 4,275 | 29.35 s |
+| ShapeShifter | 9/9 | 15,421 | 85.59 s |
+| GlyphTween persistent MCP | 9/9 | 5,444 | 33.26 s |
 
 </details>
 
-## Agent workflows in 1.1
+## Agent workflows in 1.1.2
 
-Use `glyphtween spec` for short command references. The `pipeline` command lets an agent [edit, validate and export](docs/agents.md#edit-and-export-in-one-request). Use [compact MCP](docs/agents.md#compact-mcp-in-11) to keep projects in memory across calls and receive PNG previews as images. Plain `glyphtween mcp` keeps the original stateless interface.
+For repeated work, configure your client to keep one [compact MCP session](docs/agents.md#optional-mcp-server) open. Store [shared SVGs](docs/agents.md#reuse-artwork-in-compact-mcp) once and edit a remembered project by ID and revision. Plain `glyphtween mcp` keeps the stateless interface.
+
+For independent CLI jobs, [send one batch](docs/agents.md#choose-a-workflow) instead of starting one process per file. On Windows, the [Node.js launcher](docs/agents.md#windows-launcher-for-nodejs) can inherit stdin for file inputs. The caller controls this setting.
+
+Build this branch for the new `batch` and `windows` reference topics. The v1.1.1 downloads already support the workflows.
 
 ```sh
 glyphtween spec
+glyphtween spec batch windows
 glyphtween spec timeline scale_time set_key
-glyphtween mcp --compact
+glyphtween batch requests.json
 ```
 
 ## Direct export in 1.1.1
@@ -138,7 +155,7 @@ Download the ZIP for Windows or the tarball for Linux. Extract the archive and o
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
 
 ```sh
-git clone --branch v1.1.1 https://github.com/andzejsw/GlyphTween.git
+git clone --branch v1.1.2 https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
 cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json

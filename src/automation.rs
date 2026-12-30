@@ -66,7 +66,8 @@ fn options(
     while let Some(arg) = args.next()? {
         match arg {
             Value(s) if cmd != "schema" && input.is_none() => input = Some(PathBuf::from(s)),
-            Long("json") if cmd == "schema" && !json => json = true,
+            // run, batch and schema always emit JSON. Accept the common CLI flag.
+            Long("json") if !json => json = true,
             Long("project") if cmd == "schema" && command.is_none() => {
                 command = Some(SchemaTarget::Project);
             }
@@ -334,7 +335,10 @@ mod tests {
         for n in ["0", "17", "-1", "1.1"] {
             assert!(parse("batch", &["--jobs", n]).is_err());
         }
-        assert!(parse("schema", &["--json"]).is_ok());
+        for cmd in ["run", "batch", "schema"] {
+            assert!(parse(cmd, &["--json"]).is_ok());
+            assert!(parse(cmd, &["--json", "--json"]).is_err());
+        }
         assert!(parse("schema", &["request.json"]).is_err());
         assert!(parse("run", &["--jobs", "2"]).is_err());
     }

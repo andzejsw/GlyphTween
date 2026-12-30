@@ -178,18 +178,22 @@ impl Session {
                 ));
             }
             "tools/list" => {
-                let mut result = json!({"tools": [{
-                    "name": TOOL,
-                    "description": "Inspect, repair and animate SVG icons or edit timelines offline."
-                }]});
-                let tool = &mut result["tools"][0];
-                if self.projects.is_some() {
-                    tool["description"]= "SVG animation. Start with command spec and optional topic. Use topic session for project_id, revision, remember and image, or assets for store_asset, from_id and to_id. Pass SVG strings and project objects inline.".into();
-                    tool["inputSchema"] = crate::api::compact_schema();
+                let (description, schema) = if self.projects.is_some() {
+                    (
+                        r#"Animate SVGs offline. Reuse this compact session.
+For shared SVGs first call store_asset with svg once per input, then use returned IDs as from_id/to_id in every animate or morph. For one pair send SVG text in from/to.
+To validate or edit later, set remember:true on the first animate call for each transition. Omit fields. Pass the returned project_id and latest revision to validate or edit without remember.
+Pipeline validates automatically. Put only timeline edits in ops. To double duration use pipeline with ops:[{"op":"scale_time","factor":2}] and summary:true. Read valid from the reply. Get duration via describe with fields:["duration_ms"].
+Use formats for multiple outputs, image:true for previews. For help use spec with a focused topic like "timeline set_key" or "session assets". Skip large schemas unless needed."#,
+                        crate::api::compact_schema(),
+                    )
                 } else {
-                    tool["inputSchema"] = crate::schema();
-                }
-                result
+                    (
+                        "Inspect, repair and animate SVGs offline. Reuse this connection. Pass SVG text and projects inline on every call. Use formats for multiple outputs or pipeline for edits and export. For reusable IDs configure mcp --compact.",
+                        crate::schema(),
+                    )
+                };
+                json!({"tools": [{"name": TOOL, "description": description, "inputSchema": schema}]})
             }
             "tools/call" => {
                 if params["name"] != TOOL {
@@ -258,6 +262,57 @@ mod tests {
         let value: Value =
             serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(value, crate::execute(command).unwrap());
+    }
+
+    #[test]
+    fn tool_guidance_tracks_the_active_session_mode() {
+        for compact in [false, true] {
+            let mut session = Session::new(compact);
+            session.phase = Phase::Ready;
+            let listing = session
+                .dispatch(json!({
+                    "jsonrpc":"2.0", "id":1, "method":"tools/list"
+                }))
+                .unwrap();
+            let tool = &listing["result"]["tools"][0];
+            let guide = tool["description"].as_str().unwrap();
+            assert!(guide.contains("Reuse"));
+            for key in ["store_asset", "remember", "project_id", "revision"] {
+                assert_eq!(guide.contains(key), compact, "{key}");
+            }
+            assert_eq!(
+                tool["inputSchema"]["properties"]["revision"].is_object(),
+                compact
+            );
+        }
+    }
+
+    #[test]
+    fn compact_edit_recipe_returns_the_latest_revision_and_duration() {
+        let mut session = Session::new(true);
+        let mut call = |request| -> Value {
+            let reply = session.call(request).unwrap();
+            serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap()
+        };
+        let created = call(json!({
+            "command":"animate", "duration_ms":300, "remember":true,
+            "from":include_str!("../examples/play.svg"),
+            "to":include_str!("../examples/pause.svg")
+        }));
+        assert!(created.get("project").is_none());
+        let edited = call(json!({
+            "command":"pipeline", "summary":true,
+            "project_id":created["project_id"], "revision":created["revision"],
+            "ops":[{"op":"scale_time","factor":2}]
+        }));
+        assert_eq!(edited["valid"], true);
+        assert_eq!(edited["revision"], 2);
+        assert!(edited.get("svg").is_none());
+        let details = call(json!({
+            "command":"describe", "fields":["duration_ms"],
+            "project_id":edited["project_id"], "revision":edited["revision"]
+        }));
+        assert_eq!(details["duration_ms"], 600);
     }
 
     #[test]

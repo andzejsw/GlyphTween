@@ -10,10 +10,10 @@ pub(crate) const HELP: &str = "\
 GlyphTween — Prepare, animate and validate SVG icons offline
 
 Usage:
-  glyphtween run [REQUEST.json|-]
-  glyphtween batch [REQUESTS.json|-] [--jobs N]
+  glyphtween run [REQUEST.json|-] [--json]
+  glyphtween batch [REQUESTS.json|-] [--jobs N] [--json]  Group independent files. See spec batch.
   glyphtween schema [--command NAME [--op OP]... | --project] [--json]
-  glyphtween spec [COMMAND [OP ...] | session | all]
+  glyphtween spec [COMMAND [OP ...] | session | assets | batch | windows | all]
   glyphtween capabilities [--json]
   glyphtween describe PROJECT.json [--track ID [--channel NAME]] [--json]
   glyphtween preflight PROJECT.json [--format FORMAT] [--fidelity] [--json]

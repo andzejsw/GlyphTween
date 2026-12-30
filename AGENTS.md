@@ -1,12 +1,14 @@
 # Using GlyphTween from an agent
 
-In 1.1.1, run `glyphtween spec avd` for direct Android export. Use `glyphtween morph a.svg b.svg -o icon.xml --strict --json` or `animate` for compatible inputs. For multiple outputs use `formats` in JSON. Compact MCP supports `store_asset`, `from_id`, `to_id` and `drop_asset`. See `spec assets formats`.
+Use an existing GlyphTween tool connection for repeated work. Configure clients to keep one [compact MCP](docs/agents.md#compact-mcp-in-11) process open with `glyphtween mcp --compact`. Pass SVG text. Store shared artwork once with `store_asset`, then use `from_id` and `to_id`. For editable work set `"remember":true` once, then replace it with `project_id` and the latest `revision`. Request previews with `"image":true`. Save the project before disconnecting. Plain MCP takes inline inputs on every call.
 
-In 1.1 use `glyphtween spec` for the short guide and `glyphtween spec timeline scale_time` for one operation. Use [compact MCP](docs/agents.md#compact-mcp-in-11) for repeated edits or image previews. Check the returned revision before the next write. Run `python tools/tokens.py --bytes PATH_TO_MCP_BINARY` after changing discovery or response shapes.
+For independent CLI jobs use one `glyphtween batch requests.json` with an array of inline requests. For several formats from one animation set `formats` on a single request. For one file pair use `glyphtween morph a.svg b.svg -o icon.xml --strict --json` or `animate` for compatible inputs. In Node.js on Windows use `stdio: ['inherit', 'pipe', 'pipe']` for file inputs. Keep stdin piped for JSON sent via stdin and for MCP.
+
+Use `glyphtween spec` for the short guide or `glyphtween spec batch windows` for examples. In MCP request `{"command":"spec","topic":"session assets"}`. Run `python tools/tokens.py --bytes PATH_TO_MCP_BINARY` after changing discovery or response shapes.
 
 Use the installed `glyphtween` executable or run `cargo run --locked --` followed by the same arguments in a checkout. All artwork processing is local. No browser, network service or Python runtime is needed for animation.
 
-1. Run `glyphtween capabilities` once per executable version and feature set. Use `glyphtween schema --command NAME` for one request shape and `glyphtween schema --project` for project data.
+1. Cache `glyphtween capabilities` per executable version and feature set. Use `glyphtween spec timeline scale_time` for a single operation or `glyphtween schema --command NAME` for exact constraints.
 2. Start a transition with `glyphtween animate a.svg b.svg --auto --project work.json`. To inspect or change a native project, use `glyphtween describe work.json` and preview the recipe with `glyphtween timeline work.json --ops changes.json --dry-run`. Replace `--dry-run` with `--changes -o edited.json` to save it. Use `measure work.json --track ID --at 0.5` for geometry in project coordinates. Migrate version 1 projects before timeline edits.
 3. Validate version 2 artwork with `glyphtween validate edited.json --strict --frames 17 --key-aware --json`. Check a PNG contact sheet or `score` for difficult transitions. A clean sample report cannot prove artistic intent.
 4. Check the target with `glyphtween preflight edited.json --format avd`. Read `compatible` and any `diagnostic` before using `glyphtween export icon.xml --format avd --project edited.json`. Use matching export options in both calls. For SVG, use `--format svg`.

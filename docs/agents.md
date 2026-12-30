@@ -4,6 +4,8 @@ The CLI, Rust library and optional MCP server share one JSON request format. Sup
 
 ## Connect a tool
 
+- For 1.1, start with [short references](#short-references-and-replies-in-11) or [compact MCP](#compact-mcp-in-11). Use full schemas when a client needs formal constraints.
+
 - Run `glyphtween schema --json` to discover the request schema. Cache it by binary version and, for development builds, by commit or executable checksum.
 - Use `glyphtween schema --command animate` or `glyphtween::command_schema("animate")` when you only need one operation. Replace `animate` with the command name.
 - Run `glyphtween run request.json` or send one request to `glyphtween run -` through stdin. Read one JSON result from stdout.
@@ -146,6 +148,8 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | Command | Main inputs | Result fields |
 |---|---|---|
 | `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `edit_ops`, `mcp`, `limits` |
+| `spec` | optional space-separated `topic`, optional `schema` | `text` or a focused `schema` |
+| `pipeline` | `project`, optional `ops`, validation and target options | `valid`, `compatible`, `validation`, `preflight`, optional `stage`, `changes`, `project` and the selected export result |
 | `project-schema` | none | `schema` |
 | `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks`, optional `opacity` and `generated_fades` |
 | `preflight` | Export options plus optional `fidelity` and `strict_fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
@@ -207,3 +211,61 @@ Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/
 ```
 
 The server exposes one tool named `glyphtween`. Pass the same request object as tool arguments. Parse `content[0].text` as JSON and check `isError` on failures. The 16 MiB line limit includes the protocol envelope. The default build omits the MCP transport.
+
+## Short references and replies in 1.1
+
+From the checkout, build with `cargo install --path . --locked --features mcp`. The published 1.0 binary predates these examples.
+
+```sh
+glyphtween spec
+glyphtween spec morph
+glyphtween spec timeline scale_time set_key
+glyphtween spec edit reverse
+glyphtween spec session
+glyphtween schema --command timeline --op scale_time --op set_key
+```
+
+With JSON or MCP, send `{"command":"spec","topic":"timeline scale_time"}` and read `text`. Rust callers can use `glyphtween::spec("timeline scale_time")`. Omit the topic for the short guide. Multiple names share their parent instructions. Use `all` for every signature. Brackets indicate optional inputs. Use `schema --command NAME` for exact types, limits and conditions.
+
+To get a formal schema through MCP, use `{"command":"spec","topic":"timeline scale_time set_key","schema":true}`. Give one command followed by zero or more operations. This is equivalent to the last CLI example above. `edit`, `timeline` and `pipeline` support operation selection. Rust exposes `operation_schema(command, operations)`.
+
+Choose `summary:true` for a status report. You can also choose exact result fields with `fields`. Use one selection method per request. Errors retain diagnostics, and validation status remains available. A report-only call does not save omitted artwork. For a local file, use `glyphtween morph a.svg b.svg --strict -o icon.svg --json`.
+
+| Command | Summary |
+|---|---|
+| capabilities | Commands, formats, MCP support |
+| animate, import | Warnings |
+| morph | Validity, warnings, repairs |
+| timeline | Counts, changes and any suggested operations |
+| validate | Validity, frames, warnings and total findings when available |
+| score | Score, validity, total findings and repair status |
+| pipeline | Validation, preflight and changes, without artwork |
+
+## Edit and export in one request
+
+Send `pipeline` through JSON, batch, Rust or MCP. Pass a project object. Include an ordered `ops` array for v2 edits. Without edits the command also works on v1 projects. Run this example in the checkout from PowerShell.
+
+```powershell
+$project = Get-Content docs/two-tracks.json -Raw | ConvertFrom-Json
+$ops = Get-Content docs/retime.json -Raw | ConvertFrom-Json
+@{command='pipeline'; project=$project; ops=$ops; format='svg'; frames=17; key_aware=$true; strict_fidelity=$true} | ConvertTo-Json -Depth 100 -Compress | glyphtween run -
+```
+
+The command validates the edited timeline and checks the requested target. It accepts all eight export formats. Use `frames` and `size` for validation. For the output, use `export_frames` in place of the export command’s `frames`, and `export_size` in place of `size`. Options `at`, `columns` and `fps` work as in `export`. For example, use `"format":"png-frames","frames":31,"export_frames":5,"export_size":64` to validate 31 samples and return five 64 px tiles.
+
+When `ok`, `valid` and `compatible` are true, read `svg`, `xml`, `frames` or `zip_base64` according to the selected format. For an editable result include `project` in `fields`. A blocked stage returns `stage` and detailed reports without an artifact or updated project, even with field selection. Check `validation.warnings` and `preflight.diagnostic`. Invalid input returns the normal error envelope.
+
+## Compact MCP in 1.1
+
+Launch the MCP-enabled executable with arguments `["mcp","--compact"]`. The same `glyphtween` tool advertises argument names and basic types. The server still checks the full request. Use plain `mcp` for full discovery and the stateless JSON contract. The following extensions require compact mode.
+
+1. Pass a real project object to `describe` with `remember:true`. Read `project_id` and `revision`. You can also remember output from `animate`, `morph`, `import`, `migrate`, `timeline` or `pipeline`. A remembered morph or animation omits inline artwork by default. Request it through `fields` when needed.
+2. Replace the inline project with both returned values on later calls. For example, if they are `p1` and `1`, send `{"command":"timeline","project_id":"p1","revision":1,"ops":[{"op":"scale_time","factor":1.5}]}`. Successful timeline edits and pipelines with edits advance the revision. Read the new revision. Dry runs, suggestions and failed checks leave it unchanged.
+3. For an image-aware client, send `{"command":"preview","project_id":"p1","revision":2,"image":true,"frames":5}`. Parse the JSON receipt in `content[0].text` and display the PNG from `content[1]`. Omit `image` for the regular base64 JSON reply.
+4. Send `get_project` with both values to retrieve the latest project before closing the session. Use `drop_project` with the same values to delete the entry. Neither operation accepts other arguments.
+
+References belong to one server process. Discard client references after reconnecting. The server retains up to 16 projects and 16 MiB of serialized project data. It removes entries idle for 15 minutes on the next compact request. Handle `STALE_REVISION` by checking the most recent response before retrying. For `UNKNOWN_PROJECT`, reload your saved project. For `PROJECT_LIMIT`, drop an unused entry or use stateless calls. No command reads files from a request.
+
+## Measure text use
+
+Run `python tools/tokens.py target/release/glyphtween` with an MCP build and Python's optional `tiktoken` package. On Windows append `.exe`. Token mode uses `o200k_base` and may download tokenizer data on first use. CI runs `--bytes` with the Python standard library. Both modes check the tool listing, a focused lookup and the text cost of six operations on two projects. They compare reports, SVGs and PNGs. Counts include arguments and text replies. Image viewing, model reasoning, client caching and protocol envelopes are outside this measurement.

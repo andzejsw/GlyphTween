@@ -4,6 +4,8 @@ GlyphTween 1.0 is the first stable release. The JSON response version stays at 1
 
 ## What an agent can depend on
 
+Version 1.1 adds `spec`, `pipeline`, short result profiles and an [opt-in compact MCP mode](agents.md#compact-mcp-in-11). The default server stays stateless. Resolve local JSON Schema references in the full listing. Focused command schemas still include their operation definitions. Project references are valid only on the current compact connection.
+
 | Interface | Baseline |
 |---|---|
 | CLI | Keep documented commands and flags. `run -` reads one JSON request from stdin. `batch -` reads an array and keeps results in input order. For file commands use `--json` where supported and check any diagnostics before using an existing destination. |

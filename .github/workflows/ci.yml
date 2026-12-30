@@ -2,7 +2,7 @@ name: Build and test
 
 on:
   push:
-    branches: [main]
+    branches: [main, v1.1]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -98,6 +98,7 @@ jobs:
           cmp animation.svg exported.svg
           python=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" tools/tokens.py "$bin" --bytes
           "$python" .github/scripts/package.py "$host" target/distribution
           checkout="$PWD"
           cd target/distribution/unpacked/glyphtween-*/

@@ -1,0 +1,10 @@
+GlyphTween • offline SVG motion
+Start with a checked SVG
+  glyphtween morph a.svg b.svg --duration 300 --strict -o icon.svg --json
+For editable motion
+  glyphtween animate a.svg b.svg --auto --project work.json
+  glyphtween describe work.json
+Before timeline edits, migrate only project_version 1 with glyphtween migrate work.json -o v2.json.
+Use pipeline in JSON for edit, validation, preflight and export. Check ok, valid, compatible and warnings. Review PNGs as images.
+MCP uses SVG strings and project objects. Use fields or summary for short replies. Start glyphtween mcp --compact for project references and image previews.
+Run glyphtween spec morph, spec timeline set_key, spec session or spec all. In MCP send {"command":"spec","topic":"morph"}. Add "schema":true for exact rules or run glyphtween schema --command timeline --op set_key.

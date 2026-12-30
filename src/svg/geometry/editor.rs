@@ -317,6 +317,10 @@ pub(crate) fn edit_ops() -> Vec<&'static str> {
     ACTIONS.iter().map(|(op, _, _)| *op).collect()
 }
 
+pub(crate) fn edit_rules() -> &'static [(&'static str, &'static str, &'static str)] {
+    ACTIONS
+}
+
 pub(crate) fn edit_schema() -> Value {
     let mut schema:Value=serde_json::from_str(r#"{
         "type":"array","minItems":1,

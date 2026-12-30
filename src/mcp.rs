@@ -1,6 +1,8 @@
 //! Offline MCP over newline-delimited JSON-RPC on stdin and stdout.
 
+mod projects;
 use crate::Error;
+use projects::Projects;
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufWriter, Read, Write};
 
@@ -8,17 +10,23 @@ const MAX_LINE: u64 = 16 * 1024 * 1024;
 const PROTOCOL: &str = "2025-11-25";
 const TOOL: &str = "glyphtween";
 
-pub fn serve() -> Result<(), Error> {
+pub fn serve(compact: bool) -> Result<(), Error> {
     run(
         io::stdin().lock(),
         BufWriter::new(io::stdout().lock()),
         MAX_LINE,
+        compact,
     )
     .map_err(|e| Error::invalid("MCP_IO", format!("MCP stream failed. {e}")))
 }
 
-fn run(mut input: impl BufRead, mut output: impl Write, limit: u64) -> io::Result<()> {
-    let mut session = Session::New;
+fn run(
+    mut input: impl BufRead,
+    mut output: impl Write,
+    limit: u64,
+    compact: bool,
+) -> io::Result<()> {
+    let mut session = Session::new(compact);
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -59,13 +67,56 @@ fn fault(id: &Value, code: i32, message: &str) -> Value {
     json!({"jsonrpc":"2.0", "id":id, "error":{"code":code, "message":message}})
 }
 
-enum Session {
+enum Phase {
     New,
     AwaitingReady,
     Ready,
 }
 
+struct Session {
+    phase: Phase,
+    projects: Option<Projects>,
+}
 impl Session {
+    fn new(compact: bool) -> Self {
+        Self {
+            phase: Phase::New,
+            projects: compact.then(Projects::default),
+        }
+    }
+
+    fn call(&mut self, mut args: Value) -> Result<Value, Error> {
+        let mut image = false;
+        let mut value = if let Some(store) = &mut self.projects {
+            if let Some(flag) = args.as_object_mut().and_then(|o| o.remove("image")) {
+                if args["command"] != "preview" || !flag.is_boolean() {
+                    return Err(Error::invalid(
+                        "INVALID_REQUEST",
+                        "Use a boolean image only with preview.",
+                    ));
+                }
+                image = flag == true;
+            }
+            crate::api::expand_summary(&mut args)?;
+            store.execute(args)?
+        } else {
+            crate::execute(args)?
+        };
+        let mut result = json!({"content":[{"type":"text"}],"isError":false});
+        if image {
+            let png = value
+                .as_object_mut()
+                .and_then(|o| o.remove("png_base64"))
+                .ok_or_else(|| Error::invalid("RENDER_ERROR", "Missing preview."))?;
+            value["mimeType"] = "image/png".into();
+            let mut block = json!({"type":"image","mimeType":"image/png"});
+            block["data"] = png;
+            result["content"].as_array_mut().unwrap().push(block);
+        }
+        result["content"][0]["text"] = value.to_string().into();
+        Ok(result)
+    }
+
     fn dispatch(&mut self, mut request: Value) -> Option<Value> {
         let invalid = || Some(fault(&Value::Null, -32600, "Invalid JSON-RPC request."));
         if request["jsonrpc"] != "2.0" {
@@ -80,8 +131,8 @@ impl Session {
         };
         let Some(id) = request.get("id") else {
             // Notifications never produce replies or invoke the tool.
-            if method == "notifications/initialized" && matches!(self, Self::AwaitingReady) {
-                *self = Self::Ready;
+            if method == "notifications/initialized" && matches!(self.phase, Phase::AwaitingReady) {
+                self.phase = Phase::Ready;
             }
             return None;
         };
@@ -94,7 +145,7 @@ impl Session {
         let result = match method {
             "ping" => json!({}),
             "initialize" => {
-                if !matches!(self, Self::New) {
+                if !matches!(self.phase, Phase::New) {
                     return Some(fault(id, -32600, "Session already initialized."));
                 }
                 let Some(version) = params["protocolVersion"].as_str() else {
@@ -104,14 +155,14 @@ impl Session {
                     "2025-06-18" => version,
                     _ => PROTOCOL,
                 };
-                *self = Self::AwaitingReady;
+                self.phase = Phase::AwaitingReady;
                 json!({
                     "protocolVersion": version,
                     "capabilities": {"tools": {}},
                     "serverInfo": {"name": TOOL, "version": env!("CARGO_PKG_VERSION")}
                 })
             }
-            "tools/list" | "tools/call" if !matches!(self, Self::Ready) => {
+            "tools/list" | "tools/call" if !matches!(self.phase, Phase::Ready) => {
                 return Some(fault(
                     id,
                     -32002,
@@ -123,7 +174,13 @@ impl Session {
                     "name": TOOL,
                     "description": "Inspect, repair and animate SVG icons or edit timelines offline."
                 }]});
-                result["tools"][0]["inputSchema"] = crate::schema();
+                let tool = &mut result["tools"][0];
+                if self.projects.is_some() {
+                    tool["description"]= "SVG animation. Start with command spec and optional topic. For project_id, revision, remember and image use topic session. Pass SVG strings and project objects inline.".into();
+                    tool["inputSchema"] = crate::api::compact_schema();
+                } else {
+                    tool["inputSchema"] = crate::schema();
+                }
                 result
             }
             "tools/call" => {
@@ -137,13 +194,12 @@ impl Session {
                         "Provide the command object in arguments.",
                     ));
                 }
-                let (text, failed) = match crate::execute(params["arguments"].take()) {
-                    Ok(value) => (value.to_string(), false),
-                    Err(error) => (crate::error_report(&error).to_string(), true),
-                };
-                let mut result = json!({"content":[{"type":"text"}], "isError":failed});
-                result["content"][0]["text"] = text.into();
-                result
+                match self.call(params["arguments"].take()) {
+                    Ok(response) => response,
+                    Err(error) => {
+                        json!({"content":[{"type":"text","text":crate::error_report(&error).to_string()}],"isError":true})
+                    }
+                }
             }
             _ => return Some(fault(id, -32601, "Method not found.")),
         };
@@ -159,7 +215,7 @@ mod tests {
 
     fn exchange(input: &[u8], limit: u64) -> Vec<Value> {
         let mut output = Vec::new();
-        run(input, &mut output, limit).unwrap();
+        run(input, &mut output, limit, false).unwrap();
         String::from_utf8(output)
             .unwrap()
             .lines()
@@ -220,7 +276,7 @@ mod tests {
 
     #[test]
     fn negotiates_supported_versions_and_rejects_unknown_methods() {
-        let mut session = Session::New;
+        let mut session = Session::new(false);
         let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize",
             "params":{"protocolVersion":"2025-06-18"}});
         let response = session.dispatch(init.clone()).unwrap();
@@ -236,10 +292,10 @@ mod tests {
             json!({"jsonrpc":"2.0", "method":"tools/call", "id":7,
             "params":{"name": name, "arguments":args}})
         };
-        let mut session = Session::New;
+        let mut session = Session::new(false);
         let early = session.dispatch(call(TOOL, json!({}))).unwrap();
         assert_eq!(early["error"]["code"], -32002);
-        session = Session::Ready;
+        session.phase = Phase::Ready;
         for request in [call("unknown", json!({})), call(TOOL, json!([]))] {
             let reply = session.dispatch(request).unwrap();
             assert_eq!(reply["error"]["code"], -32602);

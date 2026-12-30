@@ -52,7 +52,7 @@ pub(crate) fn read(path: &Path) -> Result<Json, Error> {
 #[derive(Debug, PartialEq)]
 enum SchemaTarget {
     Project,
-    Command(String),
+    Command(String, Vec<String>),
 }
 
 fn options(
@@ -71,7 +71,13 @@ fn options(
                 command = Some(SchemaTarget::Project);
             }
             Long("command") if cmd == "schema" && command.is_none() => {
-                command = Some(SchemaTarget::Command(args.value()?.string()?));
+                command = Some(SchemaTarget::Command(args.value()?.string()?, Vec::new()));
+            }
+            Long("op") if cmd == "schema" => {
+                let Some(SchemaTarget::Command(_, ops)) = &mut command else {
+                    return Err(Error::invalid("USAGE", "Use --command before --op."));
+                };
+                ops.push(args.value()?.string()?);
             }
             Long("jobs") if cmd == "batch" && jobs.is_none() => {
                 let n = args.value()?.parse::<usize>()?;
@@ -301,7 +307,10 @@ pub fn run(cmd: &str, args: lexopt::Parser) -> Result<(), Error> {
         let response = if cmd == "schema" {
             match command {
                 Some(SchemaTarget::Project) => crate::project_schema(),
-                Some(SchemaTarget::Command(name)) => crate::command_schema(&name)?,
+                Some(SchemaTarget::Command(name, ops)) => crate::operation_schema(
+                    &name,
+                    &ops.iter().map(String::as_str).collect::<Vec<_>>(),
+                )?,
                 None => schema(),
             }
         } else {

@@ -90,24 +90,7 @@ def package(host, destination):
         folder.mkdir()
         for src in [Path(meta["target_directory"]) / "release" / name, "LICENSE"]:
             shutil.copy2(src, folder)
-        guide = f"""# GlyphTween for coding agents
-
-Use this folder’s executable with the single argument `mcp` for MCP over stdio.
-The server exposes one tool, `glyphtween`. Supply SVG strings or project objects.
-Run `glyphtween capabilities` once. Use `glyphtween schema --command morph` for a focused schema.
-
-When you have workspace access, save assets directly and keep replies small.
-
-```sh
-glyphtween morph a.svg b.svg --duration 300 --validate --json -o result.svg
-glyphtween validate result.svg --frames 31 --strict --json
-```
-
-Check `ok`, `valid` and warnings before using output. Request only needed JSON fields.
-Use `glyphtween batch requests.json --jobs 4` for independent requests.
-
-[Agent guide](https://github.com/andzejsw/GlyphTween/blob/v{version}/docs/agents.md)
-"""
+        guide = "# GlyphTween for coding agents\n\n" + output(folder / name, "spec") + "\n"
         (folder / "AGENTS.md").write_text(guide, encoding="utf-8")
         (folder / "THIRD_PARTY_LICENSES.txt").write_text(notices(meta["packages"]), encoding="utf-8")
         std = Path(output("rustc", "--print", "sysroot")) / "share/doc/rust/COPYRIGHT-library.html"

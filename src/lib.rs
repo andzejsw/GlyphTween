@@ -33,7 +33,7 @@ mod automation;
 mod cli;
 #[cfg(feature = "mcp")]
 mod mcp;
-pub use api::{command_schema, execute, project_schema, schema};
+pub use api::{command_schema, execute, operation_schema, project_schema, schema, spec};
 pub use cli::run_cli;
 pub(crate) use cli::{HELP, usage};
 pub use error::Error;

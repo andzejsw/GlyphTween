@@ -1,0 +1,244 @@
+//! Focused contract help generated from the live command and operation registries.
+
+use super::{COMMANDS, issue};
+use std::fmt::Write as _;
+
+const CORE: &str = include_str!("core.txt");
+const SESSION: &str = r#"Start glyphtween mcp --compact. Add "remember":true to describe, animate, morph, migrate, import, timeline or pipeline. Pass project_id and revision instead of project. A saved edit advances revision. Use get_project or drop_project with both fields. Add "image":true to preview. Handles expire after 15 idle minutes."#;
+
+type Fields = (&'static str, &'static str, &'static str);
+
+fn timeline_ops() -> &'static [Fields] {
+    crate::timeline_edit::OPS
+}
+
+fn edit_ops() -> &'static [Fields] {
+    crate::svg::edit_rules()
+}
+
+fn signature(name: &str, required: &str, optional: &str) -> String {
+    let mut out = String::from(name);
+    if !required.is_empty() {
+        out.push(' ');
+        out.push_str(required);
+    }
+    if !optional.is_empty() {
+        out.push_str(" [");
+        out.push_str(optional);
+        out.push(']');
+    }
+    out
+}
+
+/// Return a short reference for one or more commands or operations.
+pub fn spec(topic: &str) -> Result<String, crate::Error> {
+    if topic.chars().count() > 512 {
+        return Err(issue("Use at most 512 characters of spec topics."));
+    }
+    let lower = topic.to_ascii_lowercase();
+    let mut names: Vec<_> = lower
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|s| !s.is_empty())
+        .collect();
+    if names.is_empty() {
+        return Ok(CORE.to_owned());
+    }
+    let all = names.as_slice() == ["all"];
+    if all {
+        names = vec!["core", "session"];
+        names.extend(COMMANDS.iter().map(|cmd| cmd.0));
+    }
+    let groups = [("timeline", timeline_ops()), ("edit", edit_ops())];
+    let mut selected = Vec::new();
+    let mut operations = Vec::new();
+    let mut scope = "";
+    for name in names {
+        let known = COMMANDS.iter().any(|cmd| cmd.0 == name);
+        let key = if matches!(name, "core" | "session")
+            || (known && !(scope == "edit" && name == "reverse"))
+        {
+            name
+        } else if let Some((parent, _)) = groups
+            .iter()
+            .find(|(_, ops)| ops.iter().any(|o| o.0 == name))
+        {
+            operations.push(name);
+            parent
+        } else {
+            let hint = COMMANDS
+                .iter()
+                .map(|c| c.0)
+                .chain(groups.iter().flat_map(|(_, ops)| ops.iter().map(|op| op.0)))
+                .find(|n| n.starts_with(name))
+                .unwrap_or("all");
+            return Err(issue(format!(
+                "Unknown spec topic {name}. Try glyphtween spec {hint} or spec all."
+            )));
+        };
+        scope = key;
+        if !selected.contains(&key) {
+            selected.push(key);
+        }
+    }
+    let mut out = String::new();
+    for key in selected {
+        if key == "core" {
+            out.push_str(CORE);
+            continue;
+        }
+        if key == "session" {
+            let _ = writeln!(out, "{SESSION}");
+            continue;
+        }
+        let cmd = COMMANDS.iter().find(|c| c.0 == key).expect("known command");
+        let _ = writeln!(out, "{}", signature(cmd.0, cmd.1, cmd.2));
+        if let Some(note) = advice(key) {
+            let _ = writeln!(out, "{note}");
+        }
+        if let Some((_, ops)) = groups.iter().find(|(k, _)| *k == key) {
+            let focused = ops.iter().any(|o| operations.contains(&o.0));
+            if !all && !focused {
+                out.push_str("ops");
+                for op in *ops {
+                    out.push(' ');
+                    out.push_str(op.0);
+                }
+                out.push('\n');
+            } else {
+                for &(op, req, opt) in *ops {
+                    if all || operations.contains(&op) {
+                        let _ = writeln!(out, "{key} op {}", signature(op, req, opt));
+                        if let Some(note) = advice(op) {
+                            let _ = writeln!(out, "{note}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn advice(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "morph" => {
+            r#"glyphtween morph a.svg b.svg --duration 300 --strict -o icon.svg --json
+For MCP send SVG text in from and to. Checks 13 frames at 128 px by default. Check valid and warnings. Request project explicitly in fields."#
+        }
+        "timeline" => {
+            r#"Apply ordered ops to v2. Use dry_run for a preview. Track IDs are strings and key indices start at 1.
+glyphtween timeline work.json --ops ops.json --changes -o edited.json --json"#
+        }
+        "scale_time" => {
+            r#"{"op":"scale_time","factor":1.5} scales duration and track boundaries, rounded to milliseconds. Delay stays fixed."#
+        }
+        "set_key" => {
+            r#"{"op":"set_key","track":"upper","index":2,"at":0.4} replaces a key property. Use repair or linked only with svg."#
+        }
+        "set_timing" => r#"{"op":"set_timing","track":"lower","start_ms":150,"duration_ms":1200}"#,
+        "edit" => {
+            "Use an ordered ops array. Optional path and subpath indices start at 1. Use dry_run to preview."
+        }
+        "validate" => {
+            "Provide project or svg. Check valid even when ok is true. Use key_aware for v2."
+        }
+        "preview" => {
+            "Provide project or svg. Use image in compact MCP or glyphtween preview work.json -o sheet.png."
+        }
+        "export" => "Preflight with matching options. Choose frames or fps. Use at for vector.",
+        "pipeline" => {
+            "Optional timeline edits, validation, preflight and export. Use frames and size for validation, export_frames and export_size for output. Check valid, compatible and stage."
+        }
+        "migrate" => "Only for version 1. Run glyphtween migrate old.json -o v2.json.",
+        "animate" => "Supply from and to, or a keyframes array. Use auto for alignment.",
+        "spec" => {
+            r#"Use a command or space-separated operations. Brackets mean optional fields. Use all for every signature. For exact rules send {"command":"spec","topic":"timeline scale_time","schema":true}."#
+        }
+        _ => return None,
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_topic_is_core() {
+        assert_eq!(spec("").unwrap(), CORE);
+        assert_eq!(spec(" , ").unwrap(), CORE);
+    }
+
+    #[test]
+    fn all_lists_registry_signatures_and_session() {
+        let text = spec("all").unwrap();
+        for cmd in COMMANDS {
+            assert!(text.contains(&signature(cmd.0, cmd.1, cmd.2)));
+        }
+        for op in timeline_ops() {
+            assert!(text.contains(&signature(op.0, op.1, op.2)));
+        }
+        for op in edit_ops() {
+            assert!(text.contains(&signature(op.0, op.1, op.2)));
+        }
+        assert!(text.contains("project_id"));
+        assert!(text.contains("\"image\":true"));
+        assert!(text.contains("pipeline project"));
+        assert!(text.contains("spec [topic schema]"));
+    }
+
+    #[test]
+    fn multiple_topics_dedup_parent_guidance() {
+        let text = spec("morph, timeline scale_time set_key").unwrap();
+        assert!(text.contains("morph from to"));
+        assert!(text.contains("timeline op scale_time factor"));
+        assert!(text.contains("timeline op set_key track index"));
+        assert_eq!(text.matches("Apply ordered ops").count(), 1);
+    }
+
+    #[test]
+    fn reverse_command_vs_edit_operation() {
+        let command = spec("reverse").unwrap();
+        assert!(command.starts_with("reverse "));
+        assert!(!command.contains("edit op reverse"));
+
+        let edit = spec("edit reverse").unwrap();
+        assert!(edit.contains("edit op reverse"));
+        assert!(!edit.contains("reverse svg path"));
+    }
+
+    #[test]
+    fn no_subop_lists_names_and_subop_skips_list() {
+        let parent = spec("timeline").unwrap();
+        assert!(parent.contains("ops "));
+        assert!(parent.contains("scale_time"));
+
+        let focused = spec("timeline scale_time").unwrap();
+        assert!(!focused.contains("\nops "));
+    }
+
+    #[test]
+    fn scale_time_lookup_is_tight() {
+        let text = spec("scale_time").unwrap();
+        assert!(text.contains("timeline op scale_time factor"));
+        assert!(text.split_whitespace().count() < 160);
+    }
+
+    #[test]
+    fn session_topic_mentions_session_contract() {
+        let text = spec("session").unwrap();
+        assert!(text.contains("remember"));
+        assert!(text.contains("project_id"));
+        assert!(text.contains("and revision"));
+        assert!(text.contains("get_project"));
+        assert!(text.contains("drop_project"));
+        assert!(text.contains("\"image\":true"));
+    }
+
+    #[test]
+    fn unknown_topic_is_actionable() {
+        let error = spec("scale_tim").unwrap_err();
+        let message = error.hint;
+        assert!(message.contains("scale_tim"));
+        assert!(message.contains("scale_time"));
+        assert!(message.contains("all"));
+    }
+}

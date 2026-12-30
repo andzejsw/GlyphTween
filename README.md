@@ -19,6 +19,16 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 [Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [Release checks and limitations](docs/verification.md)
 
+## Agent workflows on the 1.1 branch
+
+The [source build](#build-from-source) adds short command references and a single request to [edit, validate and export](docs/agents.md#edit-and-export-in-one-request). Use [compact MCP](docs/agents.md#compact-mcp-in-11) to keep projects in memory across calls and receive PNG previews as images. The published v1.0 download supports the original stateless interface.
+
+```sh
+glyphtween spec
+glyphtween spec timeline scale_time set_key
+glyphtween mcp --compact
+```
+
 ## Morph and validate in one command
 
 ![Seven frames from a golden sun to an indigo crescent](docs/sun-moon.png)
@@ -86,7 +96,7 @@ Download the ZIP for Windows or the tarball for Linux. Extract the archive and o
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
 
 ```sh
-git clone --branch v1.0.0 https://github.com/andzejsw/GlyphTween.git
+git clone --branch v1.1 https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
 cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json

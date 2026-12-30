@@ -12,11 +12,12 @@ GlyphTween — Prepare, animate and validate SVG icons offline
 Usage:
   glyphtween run [REQUEST.json|-]
   glyphtween batch [REQUESTS.json|-] [--jobs N]
-  glyphtween schema [--command NAME | --project] [--json]
+  glyphtween schema [--command NAME [--op OP]... | --project] [--json]
+  glyphtween spec [COMMAND [OP ...] | session | all]
   glyphtween capabilities [--json]
   glyphtween describe PROJECT.json [--track ID [--channel NAME]] [--json]
   glyphtween preflight PROJECT.json [--format FORMAT] [--fidelity] [--json]
-  glyphtween mcp                       Optional stdio server (--features mcp)
+  glyphtween mcp [--compact]           Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween points PROJECT.json --track ID --index N [--path N] [--subpath N]
@@ -172,6 +173,17 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if command == "spec" {
+        let mut topics = Vec::new();
+        while let Some(arg) = args.next()? {
+            match arg {
+                Value(s) => topics.push(s.string()?),
+                other => return Err(other.unexpected().into()),
+            }
+        }
+        println!("{}", crate::spec(&topics.join(" "))?.trim_end());
+        return Ok(());
+    }
     if command == "score" {
         return crate::review::run(args);
     }
@@ -191,11 +203,17 @@ fn run() -> Result<(), Error> {
         return automation::run(command, args);
     }
     if command == "mcp" {
-        if args.next()?.is_some() {
-            return Err(usage("mcp takes no extra arguments."));
-        }
         #[cfg(feature = "mcp")]
-        return crate::mcp::serve();
+        return match args.next()? {
+            None => crate::mcp::serve(false),
+            Some(Long("compact")) => {
+                if args.next()?.is_some() {
+                    return Err(usage("Use mcp --compact."));
+                }
+                crate::mcp::serve(true)
+            }
+            _ => Err(usage("Use mcp or mcp --compact.")),
+        };
         #[cfg(not(feature = "mcp"))]
         return Err(usage(
             "Build with --features mcp to enable the stdio server.",

@@ -6,7 +6,7 @@ mod editor;
 mod fit;
 mod measure;
 mod simplify;
-pub(crate) use editor::{edit_ops, edit_schema, separate_layers};
+pub(crate) use editor::{edit_ops, edit_rules, edit_schema, separate_layers};
 mod split;
 mod states;
 pub(super) use align::assignment;
@@ -439,7 +439,9 @@ impl Geometry {
     }
 
     pub(super) fn sample(&self, other: &Self, t: f64) -> String {
-        let mut out = String::new();
+        // Most commands include several coordinates. Avoid growing the string
+        // from zero for every sampled path while keeping the initial buffer small.
+        let mut out = String::with_capacity((self.0.len() * 12).min(4096));
         for (from, to) in self.0.iter().zip(&other.0) {
             if !out.is_empty() {
                 out.push(' ');

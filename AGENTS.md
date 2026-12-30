@@ -1,5 +1,7 @@
 # Using GlyphTween from an agent
 
+In 1.1 use `glyphtween spec` for the short guide and `glyphtween spec timeline scale_time` for one operation. Use [compact MCP](docs/agents.md#compact-mcp-in-11) for repeated edits or image previews. Check the returned revision before the next write. Run `python tools/tokens.py --bytes PATH_TO_MCP_BINARY` after changing discovery or response shapes.
+
 Use the installed `glyphtween` executable or run `cargo run --locked --` followed by the same arguments in a checkout. All artwork processing is local. No browser, network service or Python runtime is needed for animation.
 
 1. Run `glyphtween capabilities` once per executable version and feature set. Use `glyphtween schema --command NAME` for one request shape and `glyphtween schema --project` for project data.

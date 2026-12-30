@@ -16,7 +16,7 @@ pub(crate) mod retry;
 mod shapes;
 pub mod timeline;
 pub(crate) mod trim;
-pub(crate) use geometry::{edit_ops, edit_schema, separate_layers};
+pub(crate) use geometry::{edit_ops, edit_rules, edit_schema, separate_layers};
 pub use normalize::Icon;
 #[cfg(test)]
 mod tests;
@@ -154,7 +154,8 @@ impl Pair {
 }
 
 fn header(viewport: [f64; 4]) -> String {
-    let mut out = format!("<svg xmlns=\"{SVG_NS}\" viewBox=\"");
+    let mut out = String::with_capacity(256);
+    write!(out, "<svg xmlns=\"{SVG_NS}\" viewBox=\"").unwrap();
     for (i, &v) in viewport.iter().enumerate() {
         if i != 0 {
             out.push(' ');
@@ -179,6 +180,10 @@ fn valid_number(value: f64) -> bool {
 fn number(out: &mut String, value: f64) {
     if value == 0.0 {
         out.push('0');
+    } else if valid_number(value) && (value as i64) as f64 == value {
+        // Integer coordinates have identical decimal spelling throughout the
+        // accepted range. Skip floating-point formatting for these common values.
+        write!(out, "{}", value as i64).unwrap();
     } else if value.abs() < 1e-6 {
         write!(out, "{value:e}").unwrap();
     } else {

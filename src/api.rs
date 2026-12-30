@@ -11,11 +11,96 @@ use serde_json::{Value, json};
 use std::num::NonZeroU32;
 
 mod discovery;
+mod pipeline;
+mod spec;
 pub use discovery::project_schema;
+pub use spec::spec;
+
+// List accepted argument names without duplicating per-command constraints.
+// execute still validates the full command before doing any work.
+#[cfg(feature = "mcp")]
+pub(crate) fn compact_schema() -> Value {
+    let mut schema = fragment(
+        r#"{"type":"object","required":["command"],"additionalProperties":false,
+       "properties":{"fields":{"type":"array","items":{"type":"string"}},"project_id":{"type":"string"},
+       "revision":{"type":"integer"},"remember":{"type":"boolean"},"image":{"type":"boolean"},"summary":{"type":"boolean"}}}"#,
+    );
+    let properties = &mut schema["properties"];
+    let mut names = vec!["get_project", "drop_project"];
+    for &Command(name, required, optional) in COMMANDS {
+        names.push(name);
+        for key in required
+            .split_whitespace()
+            .chain(optional.split_whitespace())
+        {
+            if properties.get(key).is_some() {
+                continue;
+            }
+            let ty = match key {
+                "ops" | "align" | "states" => "array",
+                _ => match shape(key)["type"].as_str() {
+                    Some("array") => "array",
+                    Some("integer") => "integer",
+                    Some("number") => "number",
+                    Some("object") => "object",
+                    Some("boolean") => "boolean",
+                    _ => "string",
+                },
+            };
+            properties[key]["type"] = ty.into();
+            if ty == "array" {
+                properties[key]["items"] = json!({});
+            }
+        }
+    }
+    properties["command"] = json!({"type":"string","enum":names});
+    schema
+}
+
+// Short responses are an explicit alternative to a custom fields list.
+fn summary(name: &str) -> Option<&'static [&'static str]> {
+    Some(match name {
+        "capabilities" => &["commands", "formats", "mcp"],
+        "morph" => &["valid", "warnings", "repairs"],
+        "animate" | "import" => &["warnings"],
+        "validate" => &["valid", "frames", "warnings", "total_findings"],
+        "timeline" => &["edits", "tracks", "changes", "ops", "adjusted"],
+        "pipeline" => &["validation", "preflight", "changes"],
+        "score" => &[
+            "valid",
+            "score",
+            "total_findings",
+            "repaired",
+            "attempts",
+            "selected",
+        ],
+        _ => return None,
+    })
+}
+pub(crate) fn expand_summary(request: &mut Value) -> Result<(), Error> {
+    let Some(value) = request.as_object_mut().and_then(|o| o.remove("summary")) else {
+        return Ok(());
+    };
+    let fields = summary(request["command"].as_str().unwrap_or_default())
+        .ok_or_else(|| issue("Omit summary for this command."))?;
+    if !value.is_boolean() || request.get("fields").is_some() {
+        return Err(issue("Use a boolean summary or fields, never both."));
+    }
+    if value == true {
+        request["fields"] = json!(fields);
+    }
+    Ok(())
+}
 
 struct Command(&'static str, &'static str, &'static str);
 const COMMANDS: &[Command] = &[
     Command("capabilities", "", ""),
+    Command("spec", "", "topic schema"),
+    Command(
+        "pipeline",
+        "project",
+        "ops format at frames size key_aware allow_empty_ends strict_fidelity export_frames export_size fps columns",
+    ),
     Command("project-schema", "", ""),
     Command("describe", "project", "track channel"),
     Command(
@@ -118,6 +203,18 @@ fn selectable(name: &str) -> &'static [&'static str] {
         ],
         "edit" => &["svg", "edits", "paths", "warnings"],
         "timeline" => &["project", "edits", "tracks", "changes", "ops", "adjusted"],
+        "pipeline" => &[
+            "project",
+            "changes",
+            "validation",
+            "preflight",
+            "svg",
+            "xml",
+            "frames",
+            "zip_base64",
+            "valid",
+            "compatible",
+        ],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
@@ -164,6 +261,7 @@ fn fragment(data: &str) -> Value {
 fn shape(name: &str) -> Value {
     fragment(match name {
         "project" => r#"{"type":"object"}"#,
+        "topic" => r#"{"type":"string","maxLength":512}"#,
         "ops" => return svg::edit_schema(),
         "align" => r##"{"$ref":"#/$defs/align"}"##,
         "easing" => r#"{"type":"string","maxLength":65536}"#,
@@ -185,12 +283,13 @@ fn shape(name: &str) -> Value {
         "delay_ms" => r#"{"type":"integer","minimum":0,"maximum":4294967295}"#,
         "path" | "subpath" | "index" => r#"{"type":"integer","minimum":1}"#,
         "points" => r#"{"type":"integer","minimum":0}"#,
-        "frames" => r#"{"type":"integer","minimum":2,"maximum":120}"#,
+        "schema" => r#"{"type":"boolean"}"#,
+        "frames" | "export_frames" => r#"{"type":"integer","minimum":2,"maximum":120}"#,
         "retries" => r#"{"type":"integer","minimum":0,"maximum":4}"#,
         "reference_png" => {
             r#"{"type":"string","contentEncoding":"base64","contentMediaType":"image/png","maxLength":11184812}"#
         }
-        "size" => r#"{"type":"integer","minimum":16,"maximum":1024}"#,
+        "size" | "export_size" => r#"{"type":"integer","minimum":16,"maximum":1024}"#,
         "columns" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
         "fps" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
         "operation" => r#"{"enum":["union","subtract","intersect","exclude"]}"#,
@@ -222,6 +321,40 @@ pub fn command_schema(command: &str) -> Result<Value, Error> {
     Ok(describe(Some(command)))
 }
 
+/// Limit the request schema to selected operations without weakening their constraints.
+pub fn operation_schema(command: &str, operations: &[&str]) -> Result<Value, Error> {
+    let mut schema = command_schema(command)?;
+    if operations.is_empty() {
+        return Ok(schema);
+    }
+    let item = &mut schema["oneOf"][0]["properties"]["ops"]["items"];
+    let Value::Array(mut rules) = item["oneOf"].take() else {
+        return Err(issue("Select operations on edit, timeline or pipeline."));
+    };
+    for op in operations {
+        if !rules.iter().any(|r| r["properties"]["op"]["const"] == *op) {
+            return Err(issue(format!(
+                "Unknown operation {op}. See spec {command}."
+            )));
+        }
+    }
+    rules.retain(|r| operations.contains(&r["properties"]["op"]["const"].as_str().unwrap()));
+    item["properties"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| {
+            rules.iter().any(|r| {
+                r["propertyNames"]["enum"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == key)
+            })
+        });
+    item["oneOf"] = Value::Array(rules);
+    Ok(schema)
+}
+
 fn describe(command: Option<&str>) -> Value {
     let mut variants = Vec::new();
     for &Command(name, required, optional) in COMMANDS {
@@ -238,7 +371,13 @@ fn describe(command: Option<&str>) -> Value {
             .split_whitespace()
             .chain(optional.split_whitespace())
         {
-            properties[key] = if name == "timeline" && key == "ops" {
+            properties[key] = if key == "ops" && command.is_none() {
+                if name == "edit" {
+                    fragment(r##"{"$ref":"#/$defs/geometryOps"}"##)
+                } else {
+                    fragment(r##"{"$ref":"#/$defs/timelineOps"}"##)
+                }
+            } else if matches!(name, "timeline" | "pipeline") && key == "ops" {
                 crate::timeline_edit::schema()
             } else if key == "states" {
                 svg::States::schema()
@@ -250,7 +389,27 @@ fn describe(command: Option<&str>) -> Value {
             .chain(required.split_whitespace())
             .collect();
         let mut variant = json!({"required":fields,"additionalProperties":false});
+        if summary(name).is_some() {
+            properties["summary"] = fragment(r#"{"type":"boolean"}"#);
+            variant["not"] = fragment(r#"{"required":["fields","summary"]}"#);
+        }
         variant["properties"] = properties;
+        if name == "pipeline" {
+            variant["allOf"] = fragment(r#"[{"not":{"required":["export_frames","fps"]}}]"#);
+            for &(option, formats) in EXPORT_OPTIONS {
+                let key = match option {
+                    "frames" => "export_frames",
+                    "size" => "export_size",
+                    k => k,
+                };
+                variant["dependentSchemas"][key] =
+                    json!({"required":["format"],"properties":{"format":{"enum":formats}}});
+            }
+            variant["if"] =
+                fragment(r#"{"required":["format"],"properties":{"format":{"const":"vector"}}}"#);
+            variant["then"] = fragment(r#"{"required":["at"]}"#);
+            variant["else"] = fragment(r#"{"not":{"required":["at"]}}"#);
+        }
         if matches!(name, "validate" | "preview" | "frame" | "score") {
             variant["oneOf"] = fragment(r#"[{"required":["project"]},{"required":["svg"]}]"#);
         }
@@ -273,7 +432,7 @@ fn describe(command: Option<&str>) -> Value {
             ]"#,
             );
         }
-        if matches!(name, "validate" | "score") {
+        if matches!(name, "validate" | "score" | "pipeline") {
             variant["dependentSchemas"]["key_aware"] = fragment(
                 r#"{
                 "if":{"properties":{"key_aware":{"const":true}}},
@@ -315,6 +474,14 @@ fn describe(command: Option<&str>) -> Value {
     let mut schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
         "title":"GlyphTween request"});
     schema["oneOf"] = Value::Array(variants);
+    if command.is_none() {
+        let mut timeline = crate::timeline_edit::schema();
+        schema["$defs"]["geometryOps"] = std::mem::replace(
+            &mut timeline["items"]["properties"]["ops"],
+            fragment(r##"{"$ref":"#/$defs/geometryOps"}"##),
+        );
+        schema["$defs"]["timelineOps"] = timeline;
+    }
     if matches!(command, None | Some("animate" | "fix" | "morph")) {
         schema["$defs"]["align"] = svg::Guidance::schema();
     }
@@ -514,7 +681,7 @@ impl Request {
                     .into(),
             )),
             "svg-frames" | "png-frames" => {
-                let mut data = Vec::new();
+                let mut data = Vec::with_capacity(if probe { 0 } else { count as usize });
                 let mut bytes = 0;
                 for i in 0..count {
                     let frame = frame(i);
@@ -544,6 +711,10 @@ impl Request {
 
 /// Perform a single operation without filesystem access. See [schema] for valid requests.
 pub fn execute(mut request: Value) -> Result<Value, Error> {
+    expand_summary(&mut request)?;
+    // Keep the presence of fields visible, but own its value separately so
+    // a pipeline can consume its project without cloning the request.
+    let requested = request.get_mut("fields").map(Value::take);
     // Move the editable input out before borrowing the field selection.
     // Keep the key so the usual required/unknown-field checks still apply.
     let edited = if request.get("command").and_then(Value::as_str) == Some("timeline") {
@@ -559,7 +730,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     let Some(&Command(_, required, optional)) = COMMANDS.iter().find(|c| c.0 == name) else {
         return Err(issue("Unknown command."));
     };
-    let selection = if let Some(value) = fields.get("fields") {
+    let selection = if let Some(value) = &requested {
         let allowed = selectable(name);
         if allowed.is_empty() {
             return Err(issue(format!("Omit fields for the {name} command.")));
@@ -608,6 +779,22 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     let suggest = r.flag("suggest")?;
     let dry_run = r.flag("dry_run")? || suggest;
     let mut result = match name {
+        "spec" => {
+            let topic = if r.has("topic") { r.text("topic")? } else { "" };
+            if r.flag("schema")? {
+                if topic.chars().count() > 512 {
+                    return Err(issue("Use at most 512 characters of spec topics."));
+                }
+                let mut words = topic.split_whitespace();
+                let cmd = words
+                    .next()
+                    .ok_or_else(|| issue("Give a command topic for a schema."))?;
+                payload("schema", operation_schema(cmd, &words.collect::<Vec<_>>())?)
+            } else {
+                payload("text", spec(topic)?.into())
+            }
+        }
+        "pipeline" => pipeline::run(r.0, include)?,
         "project-schema" => payload("schema", project_schema()),
         "capabilities" => discovery::capabilities(),
         "describe" => discovery::describe(&r)?,
@@ -774,9 +961,10 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         _ => return Err(issue("Unsupported request.")),
     };
     if selection.is_some()
+        && result.get("stage").is_none()
         && let Some(data) = result.as_object_mut()
     {
-        data.retain(|key, _| key == "valid" || include(key));
+        data.retain(|key, _| key == "valid" || key == "compatible" || include(key));
     }
     result["version"] = json!(1);
     result["ok"] = json!(true);

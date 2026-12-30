@@ -326,6 +326,16 @@ When `ok`, `valid` and `compatible` are true, read `svg`, `xml`, `frames` or `zi
 
 ## Compact requests in 1.1.3
 
+Use `glyphtween mcp --icons` for a small tool listing with only `pair`, `avd` and `jobs`. This mode accepts compatible SVG text inline. Use `glyphtween mcp --compact` for stored assets, automatic repairs, editable projects or validation.
+
+When the input schema advertises `jobs`, group one to three independent compatible pairs. Each item must have exactly one `pair` or `avd` key. In compact mode you can use the current session's asset IDs.
+
+```json
+{"jobs":[{"avd":["a1","a2"]},{"pair":["a2","a1",200,"accelerate"]}]}
+```
+
+Read `results` in input order. A bad item sets the aggregate `ok` to false and includes its own error alongside successful exports. Retry only failed items. Send project edits and checked morph requests individually. Stay within the 16 MiB request limit. A malformed group fails as a whole.
+
 With `glyphtween mcp --compact`, check for `pair`, `avd` and `ref` in the tool's input properties. Older servers still accept the named command form. The CLI, JSON API and plain MCP continue to use named commands. Run `glyphtween spec short` for the short reference.
 
 Send one object per tool call. Use inline SVG strings, [stored asset IDs](#reuse-artwork-in-compact-mcp) or a mix of both. The server never opens a filename supplied in a request.
@@ -349,21 +359,23 @@ With `ref`, `validate` and `pipeline` without an explicit format return summarie
 
 ### File-based clients
 
-For a Node.js host, save the [included adapter](../src/api/android-client.mjs) with `glyphtween spec android-client > android-client.mjs`. It uses the client's existing MCP connection and Node's built-in file reader. Supply a fixed map of approved names and paths. The two files load in parallel. Reuse the resulting inputs while the artwork stays unchanged, or supply a map of names to stored asset IDs.
-
-The model can return `["avd play.svg pause.svg 300 linear"]` to an action runner. The client passes the string as data to the adapter. Never execute it as a shell command. Use an array such as `["start icon.svg","end icon.svg",200,"accelerate"]` for names containing spaces.
+Save the [Node.js adapter](../src/api/android-client.mjs) with `glyphtween spec android-client > android-client.mjs`. Use a UTF-8 shell. The host supplies an initialized client, approved local inputs and distinct output paths. Hand the model only the tool descriptor and approved names. A host that already has an action array can call `exportIcons(client, jobs, actions)` directly.
 
 ```js
-import { readPair, androidIcon } from './android-client.mjs';
-import { writeFile } from 'node:fs/promises';
+import { androidTool } from './android-client.mjs';
 
-const inputs = await readPair(new Map([
-  ['play.svg', './play.svg'], ['pause.svg', './pause.svg']
-]));
-const result = await androidIcon(client, inputs, 'avd play.svg pause.svg 300 linear');
-await writeFile('icon.xml', result.xml, { flag: 'wx' });
-console.log({ ok: result.ok, warnings: result.warnings });
+const files = new Map([['play.svg', './play.svg'], ['pause.svg', './pause.svg']]);
+const jobs = [{ files, output: './enter.xml' }, { files, output: './leave.xml' }];
+const { tool, run } = androidTool(client, jobs);
+// Advertise tool to the model. Pass its arguments to run.
+const results = await run({
+  actions: ['avd play.svg pause.svg 300 linear', 'avd pause.svg play.svg 200 accelerate']
+});
 ```
+
+Use one ordered action per job. The adapter automatically sends groups of up to three, preserves per-file errors, reads shared paths once per invocation and refuses overwrites. Keep sources stable until it finishes. Every new invocation reads them again. Only the host controls paths. Never execute action strings in a shell. For names containing spaces, pass tuples such as `["start icon.svg","end icon.svg",200,"accelerate"]` directly to `exportIcons`. Use `androidIcon(client, inputs, action)` for the raw XML with a map of SVG text or stored asset IDs.
+
+For a remembered compact project, use `editIcon(client, ref, ops, output)` with its current reference. It runs one `pipeline` request, including validation and Android preflight. A blocked edit reports its failing stage. A successful edit advances the revision even if the subsequent local write fails. Keep the returned `ref` and retry only the export to a new path in that case.
 
 The host chooses the output path. Return errors and warnings to the model. Compact sessions reuse the parsed geometry of up to eight small SVG pairs for timing changes. Exact source text and direction must match. The server still validates timing and generates a new export on each call, and discards the geometry after 15 minutes of inactivity on the next lookup.
 

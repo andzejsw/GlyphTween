@@ -95,15 +95,19 @@ Model calls include network and service latency. Rounding can affect the sums. A
 
 ## Compact requests in 1.1.3
 
-Build this branch with `cargo install --path . --locked --features mcp` to try the new shortcuts. Start one `glyphtween mcp --compact` session. After storing two SVGs with `store_asset`, send their returned IDs in a single tool call.
+Build this branch with `cargo install --path . --locked --features mcp`. Keep one server open. For compatible inline SVGs use `glyphtween mcp --icons`. For stored artwork and edits use `glyphtween mcp --compact`.
+
+Request independent icons together. For example, after storing two SVGs in compact mode, substitute their returned IDs below.
 
 ```json
-{"avd":["a1","a2",200,"accelerate"]}
+{"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}
 ```
 
-This returns Android XML. Use `{"pair":["a1","a2"]}` for SVG. Both default to 300 ms and linear easing. For repeated edits, add `"remember":true` to `pair`, then use `{"command":"validate","ref":["p1",1]}` with the returned project ID and revision. See [compact requests](docs/agents.md#compact-requests-in-113) or run `glyphtween spec short`.
+This returns an animated SVG and Android XML in order. Check each result. A single `pair` or `avd` also works on its own. Both default to 300 ms and linear easing.
 
-Node.js hosts can get the [file adapter](docs/agents.md#file-based-clients) with `glyphtween spec android-client`. It reads approved input files in parallel and accepts short actions like `avd play.svg pause.svg 300 linear` over an existing MCP connection.
+For edits, remember a project and use one `pipeline` request to edit, validate and export. See [compact requests](docs/agents.md#compact-requests-in-113) or run `glyphtween spec short`.
+
+Node.js hosts can get the [file adapter](docs/agents.md#file-based-clients) with `glyphtween spec android-client`. It groups independent actions, reads shared files once per batch and saves the XML locally. The model receives paths, warnings and per-file errors.
 
 ## Agent workflows in 1.1.2
 

@@ -39,7 +39,7 @@ pub(crate) fn analyze_paths(
     let scale = (f64::from(pixmap.width()) / width).min(f64::from(pixmap.height()) / height);
     let mut analysis = Analysis {
         stats: FrameStats {
-            empty: pixmap.pixels().iter().all(|p| p.alpha() == 0),
+            empty: empty(pixmap),
             ..FrameStats::default()
         },
         canvas: Rect::new(0., 0., width, height),
@@ -53,6 +53,16 @@ pub(crate) fn analyze_paths(
     };
     analysis.group(tree.root(), 1., None)?;
     Ok(analysis.stats)
+}
+
+// Test four RGBA alpha bytes at a time, including unaligned and odd-sized images.
+fn empty(pixmap: &tiny_skia::Pixmap) -> bool {
+    let (blocks, tail) = pixmap.data().as_chunks::<16>();
+    let mask = u128::from_le_bytes([0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255]);
+    blocks
+        .iter()
+        .all(|block| u128::from_le_bytes(*block) & mask == 0)
+        && tail.as_chunks::<4>().0.iter().all(|p| p[3] == 0)
 }
 
 struct Analysis<'a> {
@@ -352,6 +362,17 @@ mod tests {
             &mut pixels.as_mut(),
         );
         analyze(&tree, &pixels)
+    }
+
+    #[test]
+    fn emptiness_checks_every_alpha_including_partial_blocks() {
+        let mut pixels = tiny_skia::Pixmap::new(17, 17).unwrap();
+        for i in 0..17 * 17 {
+            assert!(empty(&pixels));
+            pixels.data_mut()[4 * i + 3] = 1;
+            assert!(!empty(&pixels));
+            pixels.data_mut()[4 * i + 3] = 0;
+        }
     }
 
     #[test]

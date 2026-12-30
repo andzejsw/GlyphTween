@@ -24,11 +24,13 @@ pub(crate) use svg::morph::Cached;
 pub(crate) fn compact_schema() -> Value {
     let mut schema = fragment(
         r#"{"type":"object","additionalProperties":false,
-       "anyOf":[{"required":["command"]},{"required":["pair"]},{"required":["avd"]}],
+       "anyOf":[{"required":["command"]},{"required":["pair"]},{"required":["avd"]},{"required":["jobs"]}],
        "properties":{"fields":{"type":"array","items":{"type":"string"}},"project_id":{"type":"string"},
        "revision":{"type":"integer"},"remember":{"type":"boolean"},"image":{"type":"boolean"},"summary":{"type":"boolean"}}}"#,
     );
     let properties = &mut schema["properties"];
+    properties["jobs"] =
+        json!({"type":"array","minItems":1,"maxItems":3,"items":{"type":"object"}});
     for key in ["pair", "avd", "ref"] {
         properties[key] = json!({"type":"array","items":{},"minItems":2,
                                   "maxItems":if key=="ref" {2} else {4}});

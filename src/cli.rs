@@ -17,7 +17,7 @@ Usage:
   glyphtween capabilities [--json]
   glyphtween describe PROJECT.json [--track ID [--channel NAME]] [--json]
   glyphtween preflight PROJECT.json [--format FORMAT] [--fidelity] [--json]
-  glyphtween mcp [--compact]           Optional stdio server (--features mcp)
+  glyphtween mcp [--compact|--icons]   Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween points PROJECT.json --track ID --index N [--path N] [--subpath N]
@@ -206,14 +206,19 @@ fn run() -> Result<(), Error> {
     if command == "mcp" {
         #[cfg(feature = "mcp")]
         return match args.next()? {
-            None => crate::mcp::serve(false),
-            Some(Long("compact")) => {
+            None => crate::mcp::serve(crate::mcp::Mode::Full),
+            Some(Long(mode @ ("compact" | "icons"))) => {
+                let icons = mode == "icons";
                 if args.next()?.is_some() {
-                    return Err(usage("Use mcp --compact."));
+                    return Err(usage("Choose one MCP mode."));
                 }
-                crate::mcp::serve(true)
+                crate::mcp::serve(if icons {
+                    crate::mcp::Mode::Icons
+                } else {
+                    crate::mcp::Mode::Compact
+                })
             }
-            _ => Err(usage("Use mcp or mcp --compact.")),
+            _ => Err(usage("Use mcp, mcp --compact or mcp --icons.")),
         };
         #[cfg(not(feature = "mcp"))]
         return Err(usage(

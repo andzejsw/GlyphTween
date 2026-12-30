@@ -12,23 +12,25 @@ const MAX_LINE: u64 = 16 * 1024 * 1024;
 const PROTOCOL: &str = "2025-11-25";
 const TOOL: &str = "glyphtween";
 
-pub fn serve(compact: bool) -> Result<(), Error> {
+pub(crate) enum Mode {
+    Full,
+    Compact,
+    Icons,
+}
+
+pub fn serve(mode: Mode) -> Result<(), Error> {
     run(
         io::stdin().lock(),
         BufWriter::new(io::stdout().lock()),
         MAX_LINE,
-        compact,
+        mode,
     )
     .map_err(|e| Error::invalid("MCP_IO", format!("MCP stream failed. {e}")))
 }
 
-fn run(
-    mut input: impl BufRead,
-    mut output: impl Write,
-    limit: u64,
-    compact: bool,
-) -> io::Result<()> {
-    let mut session = Session::new(compact);
+fn run(mut input: impl BufRead, mut output: impl Write, limit: u64, mode: Mode) -> io::Result<()> {
+    let mut session = Session::new(!matches!(mode, Mode::Full));
+    session.icons_only = matches!(mode, Mode::Icons);
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -77,6 +79,7 @@ enum Phase {
 
 struct Session {
     phase: Phase,
+    icons_only: bool,
     projects: Option<Projects>,
     assets: assets::Assets,
 }
@@ -84,14 +87,14 @@ impl Session {
     fn new(compact: bool) -> Self {
         Self {
             phase: Phase::New,
+            icons_only: false,
             projects: compact.then(Projects::default),
             assets: assets::Assets::default(),
         }
     }
 
-    fn call(&mut self, mut args: Value) -> Result<Value, Error> {
-        let mut image = false;
-        let mut value = if let Some(store) = &mut self.projects {
+    fn execute(&mut self, mut args: Value, image: &mut bool) -> Result<Value, Error> {
+        if let Some(store) = &mut self.projects {
             short::expand(&mut args)?;
             if let Some(flag) = args.as_object_mut().and_then(|o| o.remove("image")) {
                 if args["command"] != "preview" || !flag.is_boolean() {
@@ -100,18 +103,62 @@ impl Session {
                         "Use a boolean image only with preview.",
                     ));
                 }
-                image = flag == true;
+                *image = flag == true;
             }
             crate::api::expand_summary(&mut args)?;
             if matches!(args["command"].as_str(), Some("store_asset" | "drop_asset")) {
-                self.assets.manage(&args)?
+                self.assets.manage(&args)
             } else {
                 let cached = self.assets.resolve(&mut args)?;
-                store.execute_cached(args, cached)?
+                store.execute_cached(args, cached)
             }
         } else {
-            crate::execute(args)?
+            crate::execute(args)
+        }
+    }
+
+    fn icon(&mut self, args: Value) -> Result<Value, Error> {
+        if !args
+            .as_object()
+            .is_some_and(|o| o.len() == 1 && (o.contains_key("pair") || o.contains_key("avd")))
+        {
+            return Err(projects::invalid("Use one pair or avd per icon."));
+        }
+        self.execute(args, &mut false)
+    }
+
+    fn icons(&mut self, mut args: Value) -> Result<Value, Error> {
+        let Some(list) = args.get_mut("jobs") else {
+            return self.icon(args);
         };
+        let jobs = list.take();
+        let Value::Array(jobs) = jobs else {
+            return Err(projects::invalid("Expected a jobs array."));
+        };
+        if args.as_object().unwrap().len() != 1 || !(1..=3).contains(&jobs.len()) {
+            return Err(projects::invalid(
+                "Send only jobs with 1 to 3 independent icons.",
+            ));
+        }
+        let mut rows = Vec::with_capacity(jobs.len());
+        for job in jobs {
+            // One invalid pair must not discard successful exports. Reject nested
+            // batches and session mutations before entering the command executor.
+            rows.push(self.icon(job).unwrap_or_else(|e| crate::error_report(&e)));
+        }
+        let mut result = json!({"ok":rows.iter().all(|r| r["ok"]==true),"version":1});
+        result["results"] = Value::Array(rows);
+        Ok(result)
+    }
+
+    fn call(&mut self, args: Value) -> Result<Value, Error> {
+        let mut image = false;
+        let mut value =
+            if self.icons_only || (self.projects.is_some() && args.get("jobs").is_some()) {
+                self.icons(args)?
+            } else {
+                self.execute(args, &mut image)?
+            };
         let mut result = json!({"content":[{"type":"text"}],"isError":false});
         if image {
             let png = value
@@ -180,9 +227,16 @@ impl Session {
                 ));
             }
             "tools/list" => {
-                let (description, schema) = if self.projects.is_some() {
+                let (description, schema) = if self.icons_only {
                     (
-                        r#"Animate SVGs offline. Reuse SVG text or store_asset IDs. Send {"pair":[from,to]} for SVG or {"avd":[from,to,300,"linear"]} for Android XML. Time in ms and easing are optional.
+                        r#"SVG pair or Android avd: [fromSVG,toSVG,ms?,easing?]. Defaults 300 linear. Group 1-3 as jobs:[{pair:[...]},{avd:[...]}]. Check results in order."#,
+                        json!({"type":"object","minProperties":1,"maxProperties":1,"additionalProperties":false,
+                            "properties":{"avd":{"type":"array","items":{}},"pair":{"type":"array","items":{}},
+                            "jobs":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"object"}}}}),
+                    )
+                } else if self.projects.is_some() {
+                    (
+                        r#"Reuse SVG text or store_asset IDs. Send {"pair":[from,to]} for SVG or {"avd":[from,to,300,"linear"]} for Android. Group 1-3 pairs in jobs. Check each result.
 To edit, set remember:true on pair. Pass ref:[project_id,revision] to command validate or pipeline. Use the latest revision. Pipeline validates automatically. Double duration with ops:[{"op":"scale_time","factor":2}]. Use summary:false for details, image:true for previews, command spec with topic short for help."#,
                         crate::api::compact_schema(),
                     )
@@ -226,7 +280,7 @@ mod tests {
 
     fn exchange(input: &[u8], limit: u64) -> Vec<Value> {
         let mut output = Vec::new();
-        run(input, &mut output, limit, false).unwrap();
+        run(input, &mut output, limit, Mode::Full).unwrap();
         String::from_utf8(output)
             .unwrap()
             .lines()
@@ -289,7 +343,7 @@ mod tests {
             if compact {
                 assert_eq!(
                     schema["anyOf"],
-                    json!([{"required":["command"]},{"required":["pair"]},{"required":["avd"]}])
+                    json!([{"required":["command"]},{"required":["pair"]},{"required":["avd"]},{"required":["jobs"]}])
                 );
             }
             for key in ["store_asset", "remember", "project_id", "revision"] {
@@ -300,6 +354,71 @@ mod tests {
                 compact
             );
         }
+    }
+
+    #[test]
+    fn icon_groups_are_ordered_and_isolate_errors() {
+        let left = include_str!("../examples/play.svg");
+        let right = include_str!("../examples/pause.svg");
+        let mut s = Session::new(true);
+        let svg = json!({"pair":[left,right]});
+        let avd = json!({"avd":[left,right,200,"accelerate"]});
+        let group = json!({"jobs":[svg,{"pair":[left,"bad"]},avd]});
+        let result = s.icons(group.clone()).unwrap();
+        assert_eq!(result["ok"], false);
+        assert_eq!(result["results"][0], s.icon(svg.clone()).unwrap());
+        assert_eq!(result["results"][1]["ok"], false);
+        assert!(result["results"][1]["code"].is_string());
+        assert_eq!(result["results"][2], s.icon(avd.clone()).unwrap());
+        assert!(Session::new(false).call(group).is_err());
+        let id = s
+            .assets
+            .manage(&json!({"command":"store_asset","svg":left}))
+            .unwrap()["asset_id"]
+            .take();
+        let result = s
+            .icons(json!({"jobs":[{"pair":[id,right]},{"avd":[id,right,200,"accelerate"]}]}))
+            .unwrap();
+        assert_eq!(result["ok"], true);
+        assert_eq!(result["results"][1], s.icon(avd).unwrap());
+        for bad in [
+            json!({"jobs":[]}),
+            json!({"jobs":[svg,svg,svg,svg]}),
+            json!({"jobs":null}),
+            json!({"jobs":[svg],"command":"animate"}),
+        ] {
+            assert!(s.call(bad).is_err());
+        }
+        let invalid = s
+            .icons(
+                json!({"jobs":[{"command":"drop_asset","asset_id":id},{"jobs":[svg]},
+            {"pair":[left,right],"remember":true}]}),
+            )
+            .unwrap();
+        assert!(
+            invalid["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|v| v["ok"] == false)
+        );
+        assert!(s.icon(json!({"pair":[id,right]})).is_ok());
+    }
+
+    #[test]
+    fn focused_discovery_advertises_only_the_icon_contract() {
+        let mut s = Session::new(true);
+        s.icons_only = true;
+        s.phase = Phase::Ready;
+        let list = s
+            .dispatch(json!({"jsonrpc":"2.0","id":1,"method":"tools/list"}))
+            .unwrap();
+        let schema = &list["result"]["tools"][0]["inputSchema"];
+        assert!(list["result"].to_string().len() < 650);
+        assert_eq!(schema["properties"].as_object().unwrap().len(), 3);
+        assert_eq!(schema["properties"]["jobs"]["maxItems"], 3);
+        assert!(s.call(json!({"command":"spec"})).is_err());
+        assert!(s.call(json!({"command":"inspect","svg":"bad"})).is_err());
     }
 
     #[test]

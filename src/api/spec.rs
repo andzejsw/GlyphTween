@@ -13,14 +13,15 @@ const TOPICS: &[(&str, &str)] = &[
     ("android-client", include_str!("android-client.mjs")),
     (
         "short",
-        r#"Compact MCP only. Send one object. Use pair for SVG or avd for Android XML. Supply SVG text or store_asset IDs, never paths. Append milliseconds, easing or both in that order. Defaults are 300 and linear.
+        r#"Use mcp --icons for compatible inline pairs. Use mcp --compact for asset IDs and edits. Group 1-3 independent exports in jobs. Check every results item. Supply SVG text or stored IDs, never paths. Defaults 300 ms linear.
+{"jobs":[{"pair":["a1","a2"]},{"avd":["a1","a2",200,"accelerate"]}]}
 {"avd":["a1","a2"]}
 {"avd":["a1","a2","fast-out-slow-in"]}
 {"pair":["a1","a2",200,"accelerate"],"remember":true}
 For edits use the returned project_id and latest revision in ref.
 {"command":"validate","ref":["p1",1]}
 With ref, validate and pipeline without format return summaries. Use summary:false for details or fields to select them. Use command morph for checked pairs.
-For a Node.js host, spec android-client prints a file adapter. Use readPair with a map of approved names to paths. Pass androidIcon the client, the resulting inputs and an action like "avd play.svg pause.svg 300 linear"."#,
+Node.js: spec android-client prints the adapter. Use androidTool(client,jobs) with approved {files:Map,output} entries. Give exportIcons one array of actions like "avd play.svg pause.svg 300 linear". Use editIcon for one checked edit and export."#,
     ),
     (
         "batch",

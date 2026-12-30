@@ -76,48 +76,74 @@ fn render_document(svg: &str) -> Result<roxmltree::Document<'_>, Error> {
 }
 
 pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
-    let doc = render_document(svg)?;
-    let options = usvg::Options {
-        image_href_resolver: usvg::ImageHrefResolver {
-            resolve_data: Box::new(|_, _, _| None),
-            resolve_string: Box::new(|_, _| None),
-        },
-        ..Default::default()
-    };
-    let tree = usvg::Tree::from_xmltree(&doc, &options)
-        .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
-    drop(doc);
-    let (w, h) = (tree.size().width(), tree.size().height());
-    let px = size as f32;
-    let scale = (px / w).min(px / h);
-    if !scale.is_finite() || scale <= 0.0 {
-        return Err(Error::invalid("RENDER_ERROR", "Check the SVG viewport."));
+    let mut raster = Raster::new(size)?;
+    let tree = raster.draw(svg)?;
+    Ok((tree, raster.image))
+}
+
+/// One square scratch surface per sampling pass. Keep the offline resource
+/// policy and renderer options fixed while changing the SVG between frames.
+pub(crate) struct Raster {
+    image: Pixmap,
+    options: usvg::Options<'static>,
+}
+
+impl Raster {
+    pub(crate) fn new(size: u32) -> Result<Self, Error> {
+        let image = Pixmap::new(size, size).ok_or_else(|| usage("Invalid pixel size."))?;
+        let options = usvg::Options {
+            image_href_resolver: usvg::ImageHrefResolver {
+                resolve_data: Box::new(|_, _, _| None),
+                resolve_string: Box::new(|_, _| None),
+            },
+            ..Default::default()
+        };
+        Ok(Self { image, options })
     }
-    let mut image = Pixmap::new(size, size).ok_or_else(|| usage("Invalid pixel size."))?;
-    let fit = Transform::from_row(
-        scale,
-        0.,
-        0.,
-        scale,
-        (px - w * scale) * 0.5,
-        (px - h * scale) * 0.5,
-    );
-    resvg::render(&tree, fit, &mut image.as_mut());
-    // The pixel buffer includes square padding outside a non-square viewport.
-    // Don't let off-canvas shapes bleed into that margin or hide an empty frame.
-    if w != h {
-        let inset = ((px - w.min(h) * scale) * 0.5).round() as usize;
-        let side = size as usize;
-        for (i, row) in image.data_mut().chunks_exact_mut(4 * side).enumerate() {
-            if w > h && (i < inset || i >= side - inset) {
-                row.fill(0);
-            } else if w < h {
-                row[..4 * inset].fill(0);
-                row[4 * (side - inset)..].fill(0);
+
+    pub(crate) fn pixels(&self) -> &Pixmap {
+        &self.image
+    }
+
+    pub(crate) fn draw(&mut self, svg: &str) -> Result<usvg::Tree, Error> {
+        let doc = render_document(svg)?;
+        let tree = usvg::Tree::from_xmltree(&doc, &self.options)
+            .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
+        drop(doc);
+        let (w, h) = (tree.size().width(), tree.size().height());
+        let image = &mut self.image;
+        let size = image.width();
+        let px = size as f32;
+        let scale = (px / w).min(px / h);
+        if !scale.is_finite() || scale <= 0.0 {
+            return Err(Error::invalid("RENDER_ERROR", "Check the SVG viewport."));
+        }
+        image.data_mut().fill(0);
+        let fit = Transform::from_row(
+            scale,
+            0.,
+            0.,
+            scale,
+            (px - w * scale) * 0.5,
+            (px - h * scale) * 0.5,
+        );
+        resvg::render(&tree, fit, &mut image.as_mut());
+        // The pixel buffer includes square padding outside a non-square viewport.
+        // Don't let off-canvas shapes bleed into that margin or hide an empty frame.
+        if w != h {
+            let inset = ((px - w.min(h) * scale) * 0.5).round() as usize;
+            let side = size as usize;
+            for (i, row) in image.data_mut().chunks_exact_mut(4 * side).enumerate() {
+                if w > h && (i < inset || i >= side - inset) {
+                    row.fill(0);
+                } else if w < h {
+                    row[..4 * inset].fill(0);
+                    row[4 * (side - inset)..].fill(0);
+                }
             }
         }
+        Ok(tree)
     }
-    Ok((tree, image))
 }
 
 #[derive(Default, Serialize)]
@@ -250,6 +276,10 @@ pub fn png(mut image: Pixmap) -> Result<Vec<u8>, Error> {
             pixel.copy_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
         }
     }
+    encode_rgba(&image)
+}
+
+fn encode_rgba(image: &Pixmap) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
     encoder.set_color(png::ColorType::Rgba);
@@ -273,19 +303,21 @@ pub fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<
         Pixmap::new(width, height).ok_or_else(|| usage("Invalid preview dimensions."))?;
     image.fill(resvg::tiny_skia::Color::from_rgba8(247, 248, 252, 255));
     let render = source.sampler()?;
+    let mut tile = Raster::new(size)?;
     for i in 0..frames {
         let t = f64::from(i) / f64::from(frames - 1);
-        let (_, tile) = raster(&render(t)?, size)?;
+        tile.draw(&render(t)?)?;
         image.draw_pixmap(
             ((i % columns) * size) as i32,
             ((i / columns) * size) as i32,
-            tile.as_ref(),
+            tile.pixels().as_ref(),
             &PixmapPaint::default(),
             Transform::identity(),
             None,
         );
     }
-    png(image)
+    // Source-over on an opaque background stays opaque. No unpremultiply pass.
+    encode_rgba(&image)
 }
 
 pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
@@ -357,5 +389,41 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
         project::write_bytes(&path, &bytes, force)?;
         eprintln!("Wrote {}", path.display());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn successive_frames_do_not_retain_paint_or_padding() {
+        let mut raster = Raster::new(37).unwrap();
+        let full = "<svg viewBox='0 0 8 8'><rect width='8' height='8'/></svg>";
+        let narrow = "<svg viewBox='0 0 4 8'><circle cx='2' cy='4' r='2'/></svg>";
+        let empty = "<svg viewBox='0 0 8 4'/>";
+        for svg in [full, narrow, empty, full] {
+            raster.draw(svg).unwrap();
+            let fresh = super::raster(svg, 37).unwrap().1;
+            assert_eq!(raster.pixels().data(), fresh.data());
+        }
+    }
+
+    #[test]
+    fn opaque_sheet_encoding_matches_the_general_encoder() {
+        let mut sheet = Pixmap::new(32, 32).unwrap();
+        sheet.fill(resvg::tiny_skia::Color::from_rgba8(247, 248, 252, 255));
+        let svg = "<svg viewBox='0 0 8 8'><circle cx='4' cy='4' r='3' opacity='.45'/></svg>";
+        let (_, tile) = raster(svg, 32).unwrap();
+        sheet.draw_pixmap(
+            0,
+            0,
+            tile.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        assert!(sheet.pixels().iter().all(|p| p.alpha() == 255));
+        assert_eq!(encode_rgba(&sheet).unwrap(), png(sheet).unwrap());
     }
 }

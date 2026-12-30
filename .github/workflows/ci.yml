@@ -88,6 +88,7 @@ jobs:
           name=glyphtween
           if [[ "$RUNNER_OS" == Windows ]]; then name=glyphtween.exe; fi
           bin="target/release/$name"
+          node tests/android-client.mjs "$bin"
           size=$(wc -c < "$bin")
           echo "$host with MCP · $size bytes" >> "$GITHUB_STEP_SUMMARY"
           "$bin" check examples/play.svg examples/pause.svg --json

@@ -42,6 +42,9 @@ impl Motion {
     fn samples(&self, t: Option<f64>, clock: &str) -> Samples {
         let mut main = Samples::new(&self.times, &self.easings, t, clock, |at| self.sample(at));
         for (name, channel) in &self.channels {
+            if name == super::dash::SVG_DASH && t.is_some() {
+                continue;
+            }
             let samples = Samples::new(&channel.times, &channel.easings, t, clock, |at| Sample {
                 interval: 0,
                 fraction: 0.,
@@ -113,6 +116,56 @@ fn changes(values: &[String]) -> bool {
     values.windows(2).any(|p| p[0] != p[1])
 }
 
+#[derive(Clone, Copy)]
+struct Component<'a> {
+    source: &'a Samples,
+    get: fn(&Pose) -> f64,
+}
+
+impl Component<'_> {
+    fn is(self, value: f64) -> bool {
+        self.source
+            .keys
+            .iter()
+            .all(|k| (self.get)(&k.pose) == value)
+    }
+
+    fn values(self) -> Vec<String> {
+        self.source.values(|p| (self.get)(p).to_string())
+    }
+}
+
+// SVG has one clock per transform. Combine matching clocks and sampled
+// frames. Otherwise compose two one-axis transforms without resampling.
+fn vector(out: &mut String, kind: &str, [x, y]: [Component; 2], inverse: bool) -> usize {
+    let (unit, identity) = if kind == "scale" {
+        (1., "1 1")
+    } else {
+        (0., "0 0")
+    };
+    if x.is(unit) && y.is(unit) {
+        return 0;
+    }
+    let value = |n: f64| if inverse { 0. - n } else { n };
+    if x.source.timing == y.source.timing {
+        let pairs = x
+            .source
+            .keys
+            .iter()
+            .zip(&y.source.keys)
+            .map(|(a, b)| {
+                let x = value((x.get)(&a.pose));
+                let y = value((y.get)(&b.pose));
+                format!("{x} {y}")
+            })
+            .collect();
+        return x.source.transform(out, kind, identity, pairs);
+    }
+    let xs = x.source.values(|p| format!("{} {unit}", value((x.get)(p))));
+    let ys = y.source.values(|p| format!("{unit} {}", value((y.get)(p))));
+    x.source.transform(out, kind, identity, xs) + y.source.transform(out, kind, identity, ys)
+}
+
 impl Samples {
     fn animate(&self, out: &mut String, name: &str, values: &[String]) {
         if changes(values) {
@@ -153,7 +206,15 @@ impl Samples {
         1
     }
 
-    fn groups(&self, out: &mut String) -> usize {
+    fn component(&self, name: &str, get: fn(&Pose) -> f64) -> Component<'_> {
+        let pair = super::channel::axis(name).map_or(name, |(pair, _)| pair);
+        Component {
+            source: self.channels.get(name).unwrap_or_else(|| self.field(pair)),
+            get,
+        }
+    }
+
+    fn groups(&self, out: &mut String, android: bool) -> usize {
         let mut n = 0;
         let alpha = self.field("opacity");
         if alpha.keys.iter().any(|k| k.pose.opacity != 1.) {
@@ -162,36 +223,60 @@ impl Samples {
             alpha.animate(out, "opacity", &opacity);
             n += 1;
         }
-        let vector = |[x, y]: [f64; 2]| format!("{x} {y}");
-        let translate = self.field("translate");
-        if translate.keys.iter().any(|k| k.pose.translate != [0., 0.]) {
-            n += translate.transform(
-                out,
-                "translate",
-                "0 0",
-                translate.values(|p| vector(p.translate)),
-            );
-        }
-        let rotate = self.field("rotation");
-        let scale = self.field("scale");
-        if rotate.keys.iter().any(|k| k.pose.rotation != 0.)
-            || scale.keys.iter().any(|k| k.pose.scale != [1., 1.])
+        // Plain path morphs need no component lookups or transform groups.
+        if self.channels.is_empty()
+            && self.keys.iter().all(|k| {
+                k.pose.translate == [0.; 2] && k.pose.rotation == 0. && k.pose.scale == [1.; 2]
+            })
         {
-            let pivot = self.field("pivot");
-            n += pivot.transform(out, "translate", "0 0", pivot.values(|p| vector(p.pivot)));
-            n += rotate.transform(
-                out,
-                "rotate",
-                "0",
-                rotate.values(|p| p.rotation.to_string()),
-            );
-            n += scale.transform(out, "scale", "1 1", scale.values(|p| vector(p.scale)));
-            n += pivot.transform(
-                out,
-                "translate",
-                "0 0",
-                pivot.values(|p| vector([0. - p.pivot[0], 0. - p.pivot[1]])),
-            );
+            return n;
+        }
+        let translate = [
+            self.component("translate_x", |p| p.translate[0]),
+            self.component("translate_y", |p| p.translate[1]),
+        ];
+        let scale = [
+            self.component("scale_x", |p| p.scale[0]),
+            self.component("scale_y", |p| p.scale[1]),
+        ];
+        let pivot = [
+            self.component("pivot_x", |p| p.pivot[0]),
+            self.component("pivot_y", |p| p.pivot[1]),
+        ];
+        let rotate = self.component("rotation", |p| p.rotation);
+        // The private Android representation can target native group
+        // properties independently, including both sides of a moving pivot.
+        if android
+            && self
+                .channels
+                .keys()
+                .any(|name| super::channel::axis(name).is_some())
+        {
+            let mut animations = String::new();
+            out.push_str("<g");
+            for (name, component) in [
+                ("translateX", translate[0]),
+                ("translateY", translate[1]),
+                ("scaleX", scale[0]),
+                ("scaleY", scale[1]),
+                ("pivotX", pivot[0]),
+                ("pivotY", pivot[1]),
+                ("rotation", rotate),
+            ] {
+                let values = component.values();
+                write!(out, r#" {name}="{}""#, values[0]).unwrap();
+                component.source.animate(&mut animations, name, &values);
+            }
+            out.push_str(">\n");
+            out.push_str(&animations);
+            return n + 1;
+        }
+        n += vector(out, "translate", translate, false);
+        if !rotate.is(0.) || !scale[0].is(1.) || !scale[1].is(1.) {
+            n += vector(out, "translate", pivot, false);
+            n += rotate.source.transform(out, "rotate", "0", rotate.values());
+            n += vector(out, "scale", scale, false);
+            n += vector(out, "translate", pivot, true);
         }
         n
     }
@@ -230,7 +315,13 @@ impl Samples {
 
     fn trim_values<'a>(&'a self, paint: &mut Paint<'a>, length: f64, android: bool) {
         let channels = TRIM.map(|(name, get)| {
-            let source = self.field(name);
+            let source = if android {
+                self.field(name)
+            } else {
+                self.channels
+                    .get(super::dash::SVG_DASH)
+                    .unwrap_or_else(|| self.field(name))
+            };
             let values: Vec<_> = source.keys.iter().map(|key| get(&key.pose)).collect();
             (source, values)
         });
@@ -272,9 +363,7 @@ impl Samples {
             } else {
                 self.paint(&p.style)
             };
-            if let Some(&length) = motion.lengths.get(i) {
-                self.trim_values(&mut independent, length, android);
-            }
+            let trim_length = motion.lengths.get(i);
             for key in &self.keys {
                 let v = &motion.intervals[key.interval].paths[i];
                 geometry.push(v.from.sample(&v.to, key.fraction));
@@ -293,6 +382,27 @@ impl Samples {
                     }
                 }
                 styles.push(style);
+            }
+            if let Some(length) = trim_length {
+                // In animated SVG the renderer converts fractions with pathLength.
+                // Static samples use user units for rasterizers without that support.
+                let normalized = length.is_none() && !android && self.keys.len() > 1;
+                let units = match length {
+                    Some(len) => *len,
+                    None if normalized || android => 1.,
+                    None => trim::measure(&geometry[0]).unwrap_or(0.),
+                };
+                if normalized {
+                    for style in &mut styles {
+                        style.insert("pathLength", "1".into());
+                    }
+                }
+                self.trim_values(&mut independent, units, android);
+                if units == 0. {
+                    independent.remove("stroke-dasharray");
+                    independent.remove("stroke-dashoffset");
+                    independent.insert("stroke", (self, vec!["none".into()]));
+                }
             }
             for (&attr, (_, values)) in &independent {
                 for style in &mut styles {
@@ -350,6 +460,9 @@ impl Timeline {
             }
         }
         for (i, track) in self.tracks.iter().enumerate() {
+            if track.hidden {
+                continue;
+            }
             if track.mask {
                 let mut paths = String::new();
                 track.samples(t, &clock).paths(track, &mut paths, android);
@@ -376,8 +489,11 @@ impl Timeline {
 
     fn layer(&self, index: usize, t: Option<f64>, clock: &str, out: &mut String, android: bool) {
         let track = &self.tracks[index];
+        if track.hidden {
+            return;
+        }
         let keys = track.samples(t, clock);
-        let mut groups = keys.groups(out);
+        let mut groups = keys.groups(out, android);
         if track.mask || track.clip.is_some() {
             writeln!(out, r#"<g clip-path="url(#clip{index})">"#).unwrap();
             groups += 1;

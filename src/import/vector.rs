@@ -274,6 +274,7 @@ fn add_tracks(
     }
     tracks.push(Track {
         channels: Default::default(),
+        hidden: false,
         id: id.to_owned(),
         parent,
         clip_svg: None,

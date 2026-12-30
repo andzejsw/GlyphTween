@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.9.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**Release status** — GlyphTween 0.10.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -41,6 +41,21 @@ glyphtween export badge.svg --project badge.json
 ```
 
 Edit the [timing recipe](docs/channels.json) to change a single property without adding keys to the [shape](docs/motion.json). The timeline editor also supports [independent easing](docs/timeline.md#independent-property-timing), [clipping paths and group flattening](docs/layers.md).
+
+## Draw a stroke while it changes shape
+
+![Seven frames of an indigo dash growing into a teal checkmark](docs/trace.png)
+
+In the [checkmark project](docs/trace.json), the two ends of the stroke move at different rates. The line bends as it grows, and [each axis](docs/axes.md) follows its own curve. Inspect the layer first, then check whether the Android exporter can represent it.
+
+```sh
+glyphtween describe docs/trace.json
+glyphtween preflight docs/trace.json --format avd
+glyphtween export trace.xml --project docs/trace.json --format avd
+glyphtween preview docs/trace.json --frames 7 --size 96 --columns 7 -o trace.png
+```
+
+Check for `"compatible":true` before exporting. Use a [timing recipe](docs/intervals.md) to move keys, reverse one property, insert a pause or stagger several layers.
 
 ## Try it locally
 
@@ -251,9 +266,11 @@ The [Orbit timeline](docs/orbit.json) contains the complete animation. `import` 
 
 ## Integrate a coding agent
 
-Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the Rust library and the optional MCP server. The same request works from stdin or a JSON file.
+Start with [AGENTS.md](AGENTS.md) for a short workflow. Use the [agent guide](docs/agents.md) for inline requests, ordered batches, the Rust library and the optional MCP server. The same request works from stdin or a JSON file.
 
 ```sh
+glyphtween capabilities
+glyphtween schema --project
 glyphtween run docs/inspect.json
 glyphtween schema --command animate
 glyphtween run docs/compact.json

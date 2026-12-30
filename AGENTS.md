@@ -1,0 +1,13 @@
+# Using GlyphTween from an agent
+
+Use the installed `glyphtween` executable or run `cargo run --locked --` followed by the same arguments in a checkout. All artwork processing is local. No browser, network service or Python runtime is needed for animation.
+
+1. Run `glyphtween capabilities` once per executable version and feature set. Use `glyphtween schema --command NAME` for one request shape and `glyphtween schema --project` for project data.
+2. Start a transition with `glyphtween animate a.svg b.svg --auto --project work.json`. To inspect or change a native project, use `glyphtween describe work.json` and apply small edits with `glyphtween timeline work.json --ops changes.json -o edited.json --json`. Migrate version 1 projects before timeline edits.
+3. Validate the artwork with `glyphtween validate edited.json --strict --frames 17 --json`. Check a PNG contact sheet or `score` for difficult transitions. A clean sample report cannot prove artistic intent.
+4. Check the target with `glyphtween preflight edited.json --format avd`. Read `compatible` and any `diagnostic` before using `glyphtween export icon.xml --format avd --project edited.json`. Use matching export options in both calls. For SVG, use `--format svg`.
+5. Prefer a new output file. Use `--force` only when replacing a known output intentionally.
+
+For file-free calls, send a JSON object to `glyphtween run -` or the optional MCP tool. Supply SVG strings and project objects directly. Use `fields` to select small results where supported. Send independent jobs through `batch`. Read each response's `ok` and branch on stable error codes. Check `valid` separately for sampled quality. See [agent examples](docs/agents.md) and [edit operations](docs/timeline.md#edit-a-project).
+
+When changing the Rust implementation, run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets --all-features -- -D warnings` and `cargo test --locked --all-features`. Verify affected commands in both the default and MCP builds. Keep JSON responses compatible with version 1 and existing native project formats.

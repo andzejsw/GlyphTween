@@ -49,7 +49,16 @@ pub(crate) fn read(path: &Path) -> Result<Json, Error> {
     }
 }
 
-fn options(cmd: &str, mut args: lexopt::Parser) -> Result<(PathBuf, usize, Option<String>), Error> {
+#[derive(Debug, PartialEq)]
+enum SchemaTarget {
+    Project,
+    Command(String),
+}
+
+fn options(
+    cmd: &str,
+    mut args: lexopt::Parser,
+) -> Result<(PathBuf, usize, Option<SchemaTarget>), Error> {
     let mut input = None;
     let mut jobs = None;
     let mut command = None;
@@ -58,8 +67,11 @@ fn options(cmd: &str, mut args: lexopt::Parser) -> Result<(PathBuf, usize, Optio
         match arg {
             Value(s) if cmd != "schema" && input.is_none() => input = Some(PathBuf::from(s)),
             Long("json") if cmd == "schema" && !json => json = true,
+            Long("project") if cmd == "schema" && command.is_none() => {
+                command = Some(SchemaTarget::Project);
+            }
             Long("command") if cmd == "schema" && command.is_none() => {
-                command = Some(args.value()?.string()?);
+                command = Some(SchemaTarget::Command(args.value()?.string()?));
             }
             Long("jobs") if cmd == "batch" && jobs.is_none() => {
                 let n = args.value()?.parse::<usize>()?;
@@ -201,6 +213,40 @@ fn batch(
     Ok(results.into_inner().unwrap())
 }
 
+pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
+    let mut req = serde_json::json!({"command":cmd});
+    let mut file = None;
+    let mut json = false;
+    while let Some(arg) = args.next()? {
+        match arg {
+            Value(path) if cmd != "capabilities" && file.is_none() => {
+                file = Some(PathBuf::from(path))
+            }
+            Long("json") if !json => json = true,
+            Long("format") if cmd == "preflight" && req.get("format").is_none() => {
+                req["format"] = args.value()?.string()?.into()
+            }
+            Long(key @ ("at" | "size" | "fps" | "frames" | "columns"))
+                if cmd == "preflight" && req.get(key).is_none() =>
+            {
+                let name = key.to_owned();
+                let num = args.value()?.string()?;
+                req[&name] = serde_json::from_str::<serde_json::Number>(&num)
+                    .map_err(|_| crate::usage("Expected a numeric export option."))?
+                    .into();
+            }
+            _ => return Err(arg.unexpected().into()),
+        }
+    }
+    if cmd != "capabilities" {
+        req["project"] = read(
+            &file.ok_or_else(|| crate::usage("Provide a native project file or - for stdin."))?,
+        )?;
+    }
+    writeln!(io::stdout().lock(), "{}", execute(req)?)
+        .map_err(|e| Error::file(Path::new("stdout"), e))
+}
+
 pub fn run(cmd: &str, args: lexopt::Parser) -> Result<(), Error> {
     let (path, jobs, command) = options(cmd, args)?;
     let io_error = |e| Error::file(Path::new("stdout"), e);
@@ -216,7 +262,8 @@ pub fn run(cmd: &str, args: lexopt::Parser) -> Result<(), Error> {
     } else {
         let response = if cmd == "schema" {
             match command {
-                Some(name) => crate::command_schema(&name)?,
+                Some(SchemaTarget::Project) => crate::project_schema(),
+                Some(SchemaTarget::Command(name)) => crate::command_schema(&name)?,
                 None => schema(),
             }
         } else {

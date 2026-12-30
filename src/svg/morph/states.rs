@@ -131,6 +131,7 @@ fn track(
         duration_ms: None,
         reverse: false,
         channels: Default::default(),
+        hidden: false,
         keyframes,
     })
 }

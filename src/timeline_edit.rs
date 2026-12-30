@@ -8,26 +8,38 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+mod intervals;
 mod layers;
 
 // Required and optional fields drive both discovery and strict parsing.
-const OPS: &[(&str, &str, &str)] = &[
+pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("add_track", "track", ""),
     ("remove_track", "track", ""),
     ("duplicate_track", "track new_id", ""),
+    ("duplicate_group", "track new_id", ""),
+    ("set_visibility", "track visible", ""),
+    ("reparent_track", "track parent", ""),
+    ("edit_paths", "track ops", ""),
     ("group_track", "track parent", ""),
     ("convert_track", "track mask", ""),
     ("flatten_group", "track", ""),
     ("reorder_track", "track index", ""),
     ("set_timing", "track", "start_ms duration_ms reverse"),
     ("scale_time", "factor", ""),
+    ("stagger_tracks", "tracks start_ms step_ms", ""),
     ("add_key", "track key", ""),
     ("set_key", "track index", "at svg pose easing"),
     ("remove_key", "track index", ""),
     ("copy_keys", "track first last to at", ""),
+    ("move_keys", "track first last at", "property"),
+    ("retime_keys", "track first last at end", "property"),
+    ("add_hold", "track index at", "property"),
+    ("remove_hold", "track index", "property"),
     ("property", "track property keys", ""),
     ("set_channel", "track property keys", ""),
     ("clear_channel", "track property", ""),
+    ("copy_channel", "track property to", ""),
+    ("reverse_channel", "track property", ""),
 ];
 
 const PROPERTIES: &[&str] = &[
@@ -51,14 +63,19 @@ pub(crate) fn schema() -> Value {
             "properties":{
                 "op":{"type":"string"},"track":{},
                 "mask":{"type":"boolean"},
+                "visible":{"type":"boolean"},
+                "tracks":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,
+                          "items":{"type":"string","minLength":1}},
                 "new_id":{"type":"string","minLength":1},
                 "parent":{"type":["string","null"],"minLength":1},
                 "index":{"type":"integer","minimum":1},
                 "start_ms":{"type":"integer","minimum":0,"maximum":4294967295},
+                "step_ms":{"type":"integer","minimum":1,"maximum":4294967295},
                 "duration_ms":{"type":["integer","null"],"minimum":1,"maximum":4294967295},
                 "reverse":{"type":"boolean"},"factor":{"type":"number","exclusiveMinimum":0},
                 "key":{"type":"object","required":["at","svg"]},
                 "at":{"type":"number","minimum":0,"maximum":1},
+                "end":{"type":"number","minimum":0,"maximum":1},
                 "svg":{"type":"string"},"pose":{"type":"object"},"easing":{"type":["string","null"]},
                 "first":{"type":"integer","minimum":1},"last":{"type":"integer","minimum":1},
                 "to":{"type":"string","minLength":1},
@@ -72,6 +89,7 @@ pub(crate) fn schema() -> Value {
         }
     }"#).unwrap();
     schema["items"]["properties"]["property"]["enum"] = json!(channel::PROPERTIES);
+    schema["items"]["properties"]["ops"] = crate::svg::edit_schema();
     schema["items"]["oneOf"] = RECIPE.variants();
     schema
 }
@@ -158,6 +176,13 @@ fn find(tracks: &[Value], id: &Value) -> Result<usize, Error> {
         .iter()
         .position(|t| t["id"] == *id)
         .ok_or_else(|| invalid("Choose an existing track id."))
+}
+
+fn property_name(data: &Value) -> Result<&str, Error> {
+    data["property"]
+        .as_str()
+        .filter(|s| channel::PROPERTIES.contains(s))
+        .ok_or_else(|| invalid("Choose a supported pose property."))
 }
 
 fn check_id(tracks: &[Value], id: &Value) -> Result<(), Error> {
@@ -249,10 +274,21 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
     if op == "scale_time" {
         return scale(project, &data["factor"], total);
     }
-    if matches!(op, "convert_track" | "flatten_group") {
+    if matches!(
+        op,
+        "convert_track"
+            | "flatten_group"
+            | "duplicate_group"
+            | "set_visibility"
+            | "reparent_track"
+            | "edit_paths"
+    ) {
         return layers::edit(project, data, budget);
     }
     let tracks = project["tracks"].as_array_mut().unwrap();
+    if op == "stagger_tracks" {
+        return intervals::stagger(tracks, data, total);
+    }
     let target = &data["track"];
     if op == "add_track" {
         check_id(tracks, &target["id"])?;
@@ -267,11 +303,19 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
         return Ok(());
     }
     let i = find(tracks, target)?;
+    if matches!(
+        op,
+        "copy_channel"
+            | "reverse_channel"
+            | "move_keys"
+            | "retime_keys"
+            | "add_hold"
+            | "remove_hold"
+    ) {
+        return intervals::edit(tracks, i, op, data, budget);
+    }
     if matches!(op, "property" | "set_channel" | "clear_channel") {
-        let name = data["property"]
-            .as_str()
-            .filter(|s| channel::PROPERTIES.contains(s))
-            .ok_or_else(|| invalid("Choose a supported pose property."))?;
+        let name = property_name(data)?;
         if op == "clear_channel" {
             let Some(channels) = tracks[i].get_mut("channels").and_then(Value::as_object_mut)
             else {

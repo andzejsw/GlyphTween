@@ -1,4 +1,4 @@
-//! Explicit repair pipeline. Keep strict parsing available as the final check.
+//! Explicit repair pipeline with the same final compatibility checks as strict pairs.
 use super::{
     Error, Geometry, Icon, Pair, Path, Style,
     geometry::{MAX_COMMANDS, assignment},
@@ -296,6 +296,15 @@ impl Pair {
         }
         a.check_size()?;
         b.check_size()?;
-        Ok((Self::parse(&a.render(), &b.render())?, warnings))
+        // Both icons are already normalized into one viewport. Validate the
+        // new controls directly, avoiding an XML write and reparse per icon.
+        for (icon, side) in [(&a, "from"), (&b, "to")] {
+            for (i, path) in icon.paths.iter().enumerate() {
+                path.data
+                    .validate_coordinates()
+                    .map_err(|e| e.at_path(i + 1).side(side))?;
+            }
+        }
+        Ok((Self::from_paths(a.viewport, a.paths, b.paths)?, warnings))
     }
 }

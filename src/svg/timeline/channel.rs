@@ -7,9 +7,15 @@ use std::collections::BTreeMap;
 
 pub(crate) const PROPERTIES: &[&str] = &[
     "translate",
+    "translate_x",
+    "translate_y",
     "scale",
+    "scale_x",
+    "scale_y",
     "rotation",
     "pivot",
+    "pivot_x",
+    "pivot_y",
     "opacity",
     "fill_opacity",
     "stroke_opacity",
@@ -20,6 +26,14 @@ pub(crate) const PROPERTIES: &[&str] = &[
     "trim_end",
     "trim_offset",
 ];
+
+pub(crate) fn axis(name: &str) -> Option<(&str, usize)> {
+    let (pair, component) = name.split_once('_')?;
+    match (pair, component) {
+        ("translate" | "scale" | "pivot", "x" | "y") => Some((pair, usize::from(component == "y"))),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +57,14 @@ pub(super) fn compile(
 ) -> Result<BTreeMap<String, Channel>, Error> {
     let mut channels = BTreeMap::new();
     for (name, keys) in &track.channels {
+        if let Some((pair, _)) = axis(name)
+            && track.channels.contains_key(pair)
+        {
+            return Err(invalid(&format!(
+                "Track {:?} has conflicting channels {pair:?} and {name:?}. Choose the pair or individual axes.",
+                track.id
+            )));
+        }
         let channel = Channel::compile(name, keys, total, duration, track.start_ms, track.reverse)
             .map_err(|mut err| {
                 err.hint = format!("Track {:?}, channel {name:?}: {}", track.id, err.hint);
@@ -99,7 +121,21 @@ impl Channel {
             if key.value.is_null() {
                 return Err(at_key(i, invalid("Provide a non-null property value.")));
             }
-            let pose: Pose = serde_json::from_value(json!({(name): key.value}))
+            // Store an axis in its existing pose slot, reusing validation and
+            // interpolation. Only that component is read at render time.
+            let data = if let Some((pair, index)) = axis(name) {
+                let mut values = [if pair == "scale" { 1. } else { 0. }; 2];
+                values[index] = key.value.as_f64().ok_or_else(|| {
+                    at_key(
+                        i,
+                        Error::invalid("INVALID_POSE", "Use a number for an axis."),
+                    )
+                })?;
+                json!({(pair): values})
+            } else {
+                json!({(name): key.value})
+            };
+            let pose: Pose = serde_json::from_value(data)
                 .map_err(|e| at_key(i, Error::invalid("INVALID_POSE", e.to_string())))?;
             pose.validate().map_err(|e| at_key(i, e))?;
             let at = if reverse { 1. - key.at } else { key.at };
@@ -206,6 +242,8 @@ mod tests {
     fn all_supported_properties_sample_in_isolation() {
         let values = json!({
             "translate": [1., -2.], "scale": [2., 3.], "pivot": [4., 5.], "rotation": 10.,
+            "translate_x": 1., "translate_y": -2., "scale_x": 2., "scale_y": 3.,
+            "pivot_x": 4., "pivot_y": 5.,
             "opacity": 0.5, "fill_opacity": 0.2, "stroke_opacity": 0.8,
             "fill": "#ff0000", "stroke": "#abcdef", "stroke_width": 2.,
             "trim_start": 0.1, "trim_end": 0.9, "trim_offset": -1.
@@ -215,7 +253,12 @@ mod tests {
             let track = track(json!({(name): [{"at":0, "value":value}, {"at":1, "value":value}]}));
             let channels = compile(&track, 1000, 500).unwrap();
             let pose = channels[name].sample(0.5);
-            assert_eq!(serde_json::to_value(pose).unwrap(), json!({(name):value}));
+            let data = serde_json::to_value(pose).unwrap();
+            if let Some((pair, index)) = axis(name) {
+                assert_eq!(&data[pair][index], value);
+            } else {
+                assert_eq!(data, json!({(name):value}));
+            }
         }
     }
 

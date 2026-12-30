@@ -384,6 +384,13 @@ impl Geometry {
         (self.subpaths() - closed, closed)
     }
 
+    pub(super) fn validate_coordinates(&self) -> Result<(), Error> {
+        for (i, segment) in self.0.iter().enumerate() {
+            segment.validate(i + 1)?;
+        }
+        Ok(())
+    }
+
     pub(super) fn check(&self, other: &Self) -> Result<(), Error> {
         let (a, b) = (self.subpaths(), other.subpaths());
         if a != b {

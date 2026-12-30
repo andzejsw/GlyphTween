@@ -291,6 +291,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let web = web_request();
     let channels = channels_request();
     let states = guided_states_request();
+    let capabilities = json!({"command":"capabilities"});
+    let describe = json!({"command":"describe","project":channels["project"]});
+    let preflight = json!({"command":"preflight","format":"avd","project":channels["project"]});
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -333,6 +336,15 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{
             "name":"glyphtween","arguments":states
         }}),
+        json!({"jsonrpc":"2.0","id":15,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":capabilities
+        }}),
+        json!({"jsonrpc":"2.0","id":16,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":describe
+        }}),
+        json!({"jsonrpc":"2.0","id":17,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":preflight
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -340,7 +352,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 14);
+    assert_eq!(replies.len(), 17);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -370,7 +382,18 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         run(&dir, import, 0)
     );
     for (reply, request) in replies[5..].iter().zip([
-        guided, sequence, timeline, score, boolean, outline, web, channels, states,
+        guided,
+        sequence,
+        timeline,
+        score,
+        boolean,
+        outline,
+        web,
+        channels,
+        states,
+        capabilities,
+        describe,
+        preflight,
     ]) {
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert_eq!(

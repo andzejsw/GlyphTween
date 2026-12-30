@@ -31,6 +31,7 @@ pub(crate) fn candidate(spec: &Spec, attempt: u32) -> Option<(Spec, String)> {
     let mut count = 0;
     for track in &mut next.tracks {
         if track.mask
+            || track.hidden
             || track.channels.keys().any(|name| {
                 name.starts_with("trim_")
                     || matches!(name.as_str(), "fill" | "stroke" | "stroke_width")

@@ -77,7 +77,7 @@ The geometry tests compare holes, winding, cap styles, joins and overlapping str
 
 Run `cargo test --locked --all-features --test automation` to check CLI, Rust, batch and MCP responses. The [twisted square](twist.json) regression compares PNGs at both endpoints before and after repair. It also checks that a conflicting midpoint reference prevents the repair and leaves an existing destination intact. The [scoring guide](score.md) describes the sampling assumptions.
 
-The Android tests check resource compilation and linking. Playback on a device requires separate testing.
+The Android tests check resource compilation and linking. For the 0.10 preview, the [morphing checkmark](trace.json) also played on an isolated Android API 37 emulator. PixelCopy recorded ten distinct visible pixel counts during playback in a 240 × 240 view. The initial mark measured 20 pixels high and the final checkmark measured 140 pixels high. This is a smoke test of that example. The SDK tests do not run the emulator.
 
 ## Independent icon samples
 
@@ -96,7 +96,7 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 - Sampling can miss brief defects. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
 - Raster operations accept at most 64 nested SVG groups after transforms and clipping. One track can add several groups. Flatten parent transforms if you receive `RENDER_DEPTH`.
 - Project import takes static SVG or Android VectorDrawable XML. Open existing native projects directly.
-- The Android SDK check compiles and links XML resources with AAPT2. Playback on a device requires separate testing.
+- The Android SDK check compiles and links XML resources with AAPT2. Test playback on target devices for platform-specific rendering.
 - See the [SVG input and export restrictions](../README.md) for path, style and target requirements.
 
 ## Compare size and performance
@@ -105,14 +105,14 @@ Use `cargo build --release --locked` in each checkout. Keep a copy of the binary
 
 From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
-On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,860,096 to 1,947,136 bytes and the MCP build from 1,871,360 to 1,958,912 bytes. The comparison used 32 rounds. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
+On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,947,136 to 2,003,456 bytes and the MCP build from 1,958,912 to 2,014,208 bytes. The comparison used 32 rounds. In a separate test, all 369 repair responses matched the 0.9 preview, including 220 successful repairs. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
 
-| Batch | `2adf794` ms | 0.9.0 preview ms |
+| Batch | 0.9.0 preview ms | 0.10.0 preview ms |
 |---|---:|---:|
-| 256 play-to-pause repairs | 36.0 | 36.4 |
-| 160 sun-to-moon round trips | 95.4 | 95.9 |
-| 24 validated morphs | 219.1 | 217.6 |
-| 128 exports of 32 SVG frames | 59.5 | 61.1 |
-| 10 nine-frame previews | 120.1 | 120.3 |
+| 256 play-to-pause repairs | 34.9 | 33.0 |
+| 160 sun-to-moon round trips | 93.0 | 81.6 |
+| 24 validated morphs | 216.5 | 216.4 |
+| 128 exports of 32 SVG frames | 64.9 | 67.3 |
+| 10 nine-frame previews | 124.0 | 126.6 |
 
 Compact saved projects keep all keys and values. The [play cycle](alignment.md#align-a-sequence) went from 1,869 to 1,670 bytes with default timing at commit `988ee7f`. Existing projects still load with or without indentation.

@@ -139,7 +139,11 @@ fn trim_channels_preserve_independent_dash_length_and_phase() {
     );
     agree(&p);
     p["tracks"][0]["channels"]["trim_start"] = json!([{"at":0,"value":0},{"at":1,"value":0.2}]);
-    let e = execute(json!({"command":"export","project":p})).unwrap_err();
+    assert!(export(&p, "svg").contains("stroke-dasharray"));
+    assert!(export(&p, "avd").contains("trimPathStart"));
+    let mut invalid = p.clone();
+    invalid["tracks"][0]["channels"]["trim_start"][1]["value"] = json!(0.95);
+    let e = execute(json!({"command":"export","project":invalid})).unwrap_err();
     assert!(
         e.hint.contains("trim_start") && e.hint.contains("trim_end"),
         "{e:?}"
@@ -164,4 +168,85 @@ fn invalid_first_edit_is_reported_even_when_replaced_in_the_same_recipe() {
         assert!(e.hint.contains(clue), "{e:?}");
     }
     assert!(execute(json!({"command":"timeline","project":base(),"ops":[{"op":"clear_channel","track":"badge","property":"fill"}]})).is_err());
+}
+
+#[test]
+fn trim_follows_morph_with_independent_clocks() {
+    let mut p: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
+    let svg = export(&p, "svg");
+    assert!(svg.contains(r#"pathLength="1""#));
+    assert!(!frame(&p, 0.5).contains("pathLength"));
+    let avd = export(&p, "avd");
+    for key in [
+        "pathData",
+        "trimPathEnd",
+        "trimPathStart",
+        "translateX",
+        "translateY",
+    ] {
+        assert!(avd.contains(&format!("propertyName=\"{key}\"")), "{key}");
+    }
+    let exported = Value::String(svg);
+    for i in 0..=80 {
+        let t = f64::from(i) / 80.;
+        let left = pixels(&frame(&p, t));
+        let right = pixels(&frame(&exported, t));
+        let error = left
+            .data()
+            .iter()
+            .zip(right.data())
+            .map(|(a, b)| usize::from(a.abs_diff(*b)))
+            .sum::<usize>();
+        assert!(error < 1450, "normalized dash mismatch {error} at {t}");
+    }
+    // Valid endpoints do not guarantee that the start stays behind the end.
+    let c = &mut p["tracks"][0]["channels"];
+    c["trim_start"] = json!([{"at":0,"value":0,"easing":"decelerate"},{"at":1,"value":0.8}]);
+    c["trim_end"] = json!([{"at":0,"value":0.1,"easing":"accelerate"},{"at":1,"value":1}]);
+    let e = execute(json!({"command":"export","project":p})).unwrap_err();
+    assert!(e.hint.contains("mark") && e.hint.contains("trim_start"));
+}
+
+#[test]
+fn offset_with_coincident_trim_ends_stays_empty_and_bounded() {
+    let mut p: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
+    let channels = &mut p["tracks"][0]["channels"];
+    channels["trim_start"] =
+        json!([{"at":0,"value":0.1,"easing":"ease-in-out"},{"at":1,"value":0.7}]);
+    channels["trim_end"] = channels["trim_start"].clone();
+    channels["trim_offset"] = json!([{"at":0,"value":0},{"at":1,"value":0.2}]);
+    let svg = Value::String(export(&p, "svg"));
+    for at in [0., 0.38, 1.] {
+        assert!(
+            pixels(&frame(&svg, at))
+                .data()
+                .iter()
+                .all(|byte| *byte == 0)
+        );
+    }
+    channels_with_many_keys(&mut p);
+    let e = execute(json!({"command":"export","project":p})).unwrap_err();
+    assert!(
+        e.hint.contains("256 dash keys") && e.hint.contains("mark"),
+        "{e:?}"
+    );
+}
+
+fn channels_with_many_keys(p: &mut Value) {
+    for (shift, name) in [(0, "trim_start"), (1, "trim_end")] {
+        p["tracks"][0]["channels"][name] = Value::Array(
+            (0..=200)
+                .map(|i| {
+                    let at = if i == 0 {
+                        0.
+                    } else if i == 200 {
+                        1.
+                    } else {
+                        f64::from(2 * i + shift) / 400.
+                    };
+                    json!({"at":at,"value":0.5*f64::from(shift)+0.1*at})
+                })
+                .collect(),
+        );
+    }
 }

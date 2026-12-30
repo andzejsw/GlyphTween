@@ -1,6 +1,7 @@
 //! Version two uses one timeline for both SMIL output and offline sampling.
 use super::{Error, Pair, header, parse_svg, pose::Pose, trim, write_path};
 pub(crate) mod channel;
+mod dash;
 mod render;
 use crate::timing::Easing;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,8 @@ pub struct Track {
     pub clip_svg: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mask: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     #[serde(default)]
     pub start_ms: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -81,6 +84,7 @@ impl Spec {
             repeat,
             tracks: vec![Track {
                 channels: Default::default(),
+                hidden: false,
                 id: "icon".into(),
                 parent: None,
                 clip_svg: None,
@@ -135,6 +139,8 @@ impl Spec {
             for (name, channel) in &t.channels {
                 let copies = match name.as_str() {
                     "translate" | "scale" | "rotation" | "pivot" | "opacity" => 1,
+                    "translate_x" | "translate_y" | "pivot_x" | "pivot_y" | "scale_x"
+                    | "scale_y" => 1,
                     _ => pair.paths.len(),
                 };
                 total += channel.poses.len() * copies;
@@ -163,6 +169,14 @@ impl Spec {
         let mut level = roots.clone();
         while !level.is_empty() {
             reached += level.len();
+            for &i in &level {
+                if tracks[i].hidden {
+                    for j in 0..tracks[i].children.len() {
+                        let child = tracks[i].children[j];
+                        tracks[child].hidden = true;
+                    }
+                }
+            }
             level = level
                 .into_iter()
                 .flat_map(|i| tracks[i].children.iter().copied())
@@ -196,7 +210,9 @@ struct Motion {
     poses: Vec<Pose>,
     clip: Option<String>,
     mask: bool,
-    lengths: Vec<f64>,
+    hidden: bool,
+    // A changing path uses normalized SVG dash distances and is measured per frame.
+    lengths: Vec<Option<f64>>,
     children: Vec<usize>,
 }
 
@@ -266,7 +282,7 @@ impl Track {
                     "Use at most 256 keys per track after sampling complex easing curves.",
                 ));
             }
-            let geometry = Pair::parse(&pair[0].svg, &pair[1].svg)?;
+            let geometry = Pair::parse_interval(&pair[0].svg, &pair[1].svg, intervals.last())?;
             for piece in pieces {
                 let at = if piece.end == 1. {
                     anchors[i + 1]
@@ -294,45 +310,21 @@ impl Track {
             intervals.push(geometry);
         }
         let first = &intervals[0];
-        let channels = channel::compile(self, total, duration)?;
+        let mut channels = channel::compile(self, total, duration)?;
+        if let Some(grid) =
+            dash::compile(&channels, &times, &poses, &easings).map_err(|mut err| {
+                err.hint = format!("Track {:?}: {}", self.id, err.hint);
+                err
+            })?
+        {
+            channels.insert(dash::SVG_DASH.into(), grid);
+        }
         let field = |name: &str| {
             channels
                 .get(name)
                 .map_or(poses.as_slice(), |c| c.poses.as_slice())
         };
-        // Dash lengths depend on both ends, and dash phase combines start
-        // and offset. A shared spline is exact if either operand is constant
-        // or both use the same time grid and easing.
-        if channels.keys().any(|k| k.starts_with("trim_")) {
-            let grid = |name: &str| {
-                channels
-                    .get(name)
-                    .map_or((&times, &easings), |c| (&c.times, &c.easings))
-            };
-            let start = field("trim_start");
-            let end = field("trim_end");
-            if start.iter().any(|p| p.trim_start != start[0].trim_start) {
-                for (name, get) in &TRIM[1..] {
-                    let values = field(name);
-                    if values.iter().any(|p| get(p) != get(&values[0]))
-                        && grid(name) != grid("trim_start")
-                    {
-                        return Err(invalid(&format!(
-                            "Track {:?} needs matching key times and easing for trim_start and {name}, or a constant trim_start.",
-                            self.id
-                        )));
-                    }
-                }
-            }
-            for i in 0..start.len().max(end.len()) {
-                if start[i.min(start.len() - 1)].trim_start > end[i.min(end.len() - 1)].trim_end {
-                    return Err(invalid(&format!(
-                        "Track {:?} needs trim_start at or below trim_end throughout the track.",
-                        self.id
-                    )));
-                }
-            }
-        }
+
         let mut lengths = Vec::new();
         if field("trim_start").iter().any(|p| p.trim_start != 0.)
             || field("trim_end").iter().any(|p| p.trim_end != 1.)
@@ -345,15 +337,16 @@ impl Track {
                     ));
                 }
                 let d = path.from.sample(&path.to, 0.);
-                if intervals.iter().any(|pair| {
+                let mut fixed = Some(trim::length(&d)?);
+                for pair in &intervals {
                     let p = &pair.paths[i];
-                    p.from.sample(&p.to, 1.) != d
-                }) {
-                    return Err(invalid(
-                        "Use a separate track for trimming. The underlying stroke must remain the same shape.",
-                    ));
+                    let next = p.from.sample(&p.to, 1.);
+                    if next != d {
+                        trim::length(&next)?;
+                        fixed = None;
+                    }
                 }
-                lengths.push(trim::length(&d)?);
+                lengths.push(fixed);
             }
         }
         if self.mask && self.clip_svg.is_some() {
@@ -383,6 +376,7 @@ impl Track {
             lengths,
             clip,
             mask: self.mask,
+            hidden: self.hidden,
             children: Vec::new(),
             times,
             easings,

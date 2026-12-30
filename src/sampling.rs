@@ -77,6 +77,7 @@ fn attribute(
             animation::interpolate("transform", Some(kind), &[args], 0, 0.)
         }
         "d" if tag == "path" => svg::sample_d(value, value, 0.),
+        "pathLength" if tag == "path" && value == "1" => Ok(value.to_owned()),
         "fill" | "stroke" if drawing && matches!(value, "none" | "currentColor") => {
             Ok(value.to_owned())
         }
@@ -199,6 +200,35 @@ pub fn sample(svg: &str, t: f64) -> Result<String, Error> {
                 return Err(invalid("Each path needs path data."));
             }
             drawn |= !parent.is_some_and(|p| p.has_tag_name("clipPath"));
+            if attrs.remove("pathLength").is_some() {
+                let length = svg::trim::measure(&attrs["d"])?;
+                if length == 0. {
+                    attrs.insert("stroke", "none".into());
+                    attrs.remove("stroke-dasharray");
+                    attrs.remove("stroke-dashoffset");
+                } else {
+                    for key in ["stroke-dasharray", "stroke-dashoffset"] {
+                        if let Some(value) = attrs.get_mut(key) {
+                            *value = value
+                                .split_ascii_whitespace()
+                                .map(|n| {
+                                    let v = n
+                                        .parse::<f64>()
+                                        .map_err(|_| invalid("Invalid normalized dash."))?
+                                        * length;
+                                    if v.abs() > 1e30 {
+                                        return Err(invalid(
+                                            "Normalized dash exceeds length limits.",
+                                        ));
+                                    }
+                                    Ok(v.to_string())
+                                })
+                                .collect::<Result<Vec<_>, _>>()?
+                                .join(" ");
+                        }
+                    }
+                }
+            }
             if attrs
                 .get("stroke-dasharray")
                 .is_some_and(|v| v.starts_with("0 "))
@@ -216,8 +246,10 @@ pub fn sample(svg: &str, t: f64) -> Result<String, Error> {
         if tag == "path" {
             out.push_str("/>\n");
         } else {
-            if stack.len() >= 1024 {
-                return Err(unsupported("Flatten SVG groups deeper than 1024 levels."));
+            // A timeline can nest 128 tracks, each with up to 11 groups
+            // for opacity, translation, pivot, rotation, scale and clipping.
+            if stack.len() >= 1536 {
+                return Err(unsupported("Flatten SVG groups deeper than 1536 levels."));
             }
             out.push_str(">\n");
             stack.push(node);

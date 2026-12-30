@@ -23,6 +23,23 @@ Try this request with [the input file](inspect.json).
 }
 ```
 
+## Plan a small edit
+
+```sh
+glyphtween capabilities
+glyphtween schema --project
+glyphtween describe docs/trace.json
+glyphtween preflight docs/trace.json --format avd
+```
+
+`capabilities` lists the commands, timeline operations, export formats, properties, limits and MCP availability for the running binary. Select just the entries you need, for example `{"command":"capabilities","fields":["timeline_ops"]}`.
+
+The native project schema is separate so it adds no tokens to ordinary command schemas. The CLI writes raw Draft 2020-12 JSON Schema with `schema --project`. The library exposes `glyphtween::project_schema()`. Send `{"command":"project-schema"}` through the request API for the same document under `schema`. The engine still checks SVG content, increasing key times, track IDs, timing ranges, hierarchy and channel interactions.
+
+`describe` validates the project and returns timing and track metadata. Each track includes its key count, channel counts when present and any parent, mask, clip, reverse or hidden settings. A hidden parent suppresses its descendants. A version 1 project has no tracks. Migrate it before using the timeline editor.
+
+Use `preflight` with the same project and options as `export`. It runs the encoder in memory and discards the asset. A target limitation returns `ok: true`, `compatible: false` and a `diagnostic` object with a code and hint. Bad projects or options still fail with `ok: false`. Only export when both `ok` and `compatible` are true. Use `validate` or `score` separately to check sampled artwork.
+
 ## Keep replies small
 
 The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
@@ -40,7 +57,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-In the 0.9.0 preview, the focused schemas took 61 tokens for `outline`, 77 for `boolean`, 283 for `export`, 91 for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 609 for `animate`, 353 for `morph` and 1,146 for `timeline`. The full schema took 4,027 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+In the 0.10.0 preview, the focused schemas took 100 tokens each for `capabilities` and `describe`, 284 for `preflight`, 283 for `export`, 609 for `animate`, 353 for `morph` and 2,325 for `timeline` including nested geometry recipes. The full command schema took 5,611 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -82,6 +99,10 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 
 | Command | Main inputs | Result fields |
 |---|---|---|
+| `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `mcp`, `limits` |
+| `project-schema` | none | `schema` |
+| `describe` | `project` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks` |
+| `preflight` | Same as `export` | `format`, `compatible`, optional `diagnostic` |
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
 | [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |

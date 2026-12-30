@@ -145,6 +145,7 @@ pub(crate) fn prepare(
         };
         tracks.push(Track {
             channels: Default::default(),
+            hidden: false,
             id: format!("path{}", i + 1),
             parent: None,
             clip_svg: None,

@@ -71,9 +71,9 @@ Add a `pose` object to each keyframe to animate the layer independently of its p
 | `opacity` | From 0 to 1. This also affects child layers. |
 | `fill_opacity`, `stroke_opacity` | Independent multipliers from 0 to 1 for the layer's fill and stroke. |
 | `fill`, `stroke`, `stroke_width` | Override all paths on the layer. Specify each override at every keyframe. Colors use opaque three- or six-digit hex. |
-| `trim_start`, `trim_end`, `trim_offset` | Visible fraction of a fixed, single-contour stroke. Keep the endpoints in order between 0 and 1. Offset moves the interval around the path. |
+| `trim_start`, `trim_end`, `trim_offset` | Visible fraction of a single-contour stroke, including a morphing path. Keep the endpoints in order between 0 and 1. Offset moves the interval around the path. |
 
-Set `parent` to another track's id for nested motion. The renderer draws each parent before its children, preserving sibling order. A track's optional `clip_svg` is a static path mask with the same viewBox. It moves with the layer and clips descendants. See the [sunrise project](layers.json).
+Set `parent` to another track's id for nested motion. The renderer draws each parent before its children, preserving sibling order. A track's optional `clip_svg` is a static path mask with the same viewBox. It moves with the layer and clips descendants. See the [sunrise project](layers.json). Setting `hidden` to true hides this track and its descendants. Descendants keep their own visibility settings when the parent reappears.
 
 For an animated clip, set `"mask": true` on a separate track. Its keyframed paths clip its descendants. Place visible artwork on child tracks, and keep at least one drawing track in the project.
 
@@ -99,6 +99,10 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `add_track` | Append a complete track object in `track`. Use a unique id. |
 | `remove_track` | Remove `track` after removing or reparenting its children. |
 | `duplicate_track` | Append a copy of `track` with `new_id`. Children stay with their existing parent. |
+| `duplicate_group` | Copy the subtree rooted at `track` with `new_id`. Child IDs use the new root ID followed by a slash and their old ID. |
+| `set_visibility` | Set `visible` on `track` to true or false. Hidden layers are still validated. |
+| `reparent_track` | Change `parent` on `track` while keeping its world transform. The new hierarchy controls clipping and opacity. |
+| `edit_paths` | Apply the same geometry `ops` to every key on `track`. See [layer examples](layers.md). |
 | `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
 | `convert_track` | Set `mask` to true for a clipping path or false for a drawing. Keep the track ID and children. |
 | `flatten_group` | Promote the children of `track` and preserve their world transforms. See [layer edits and limits](layers.md). |
@@ -109,6 +113,11 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. |
 | `remove_key` | Delete the key at `index` in `track`. Preserve the two endpoints. |
 | `copy_keys` | Copy keys `first` through `last` inclusive from `track` to track id `to`, starting at `at`. Relative spacing is preserved. Avoid time collisions. |
+| `copy_channel` | Copy the independent `property` from `track` to `to`, replacing that destination channel. |
+| `reverse_channel` | Reverse one independent `property` on `track`, including its easing. |
+| `move_keys`, `retime_keys` | On `track`, move `first` through `last` to `at`. Retiming also needs `end`. Add `property` to target one independent channel. |
+| `add_hold`, `remove_hold` | Select `track`, `index` and optional `property`. Adding a pause also requires `at`. See [hold examples](intervals.md). |
+| `stagger_tracks` | Set successive start times for `tracks` using `start_ms` and `step_ms`. See [timing recipes](intervals.md). |
 | `set_channel` | Replace one independent `property` on `track` with `keys`. Leave the original poses and SVGs intact. |
 | `clear_channel` | Remove the independent `property` on `track` and restore the underlying pose or SVG values. |
 | `property` | Set `property` on `track` with `keys`. This retains the older merged-key representation for simple linear numeric edits and uses independent channels for morphs, colors and easing. |
@@ -133,7 +142,7 @@ glyphtween validate badge.svg --frames 21 --strict --allow-empty-ends --json
 glyphtween export badge.xml --project badge.json --format avd
 ```
 
-Each `set_channel` operation writes its key array to `track.channels[property]`. You can also author this optional object directly. A channel overrides that one pose field for the whole track. Changing or copying geometry keys leaves the channels in place. Start time, duration and reverse apply to the entire track.
+Each `set_channel` operation writes its key array to `track.channels[property]`. You can also author this optional object directly. A channel overrides that one pose field for the whole track. Changing or copying geometry keys leaves the channels in place. Start time, duration and reverse apply to the entire track. For [separate axis timing](axes.md), use `translate_x`, `translate_y`, `scale_x`, `scale_y`, `pivot_x` or `pivot_y` with numeric values. Choose the paired channel or the individual axes for each transform.
 
 Use 2–256 keys with strictly increasing `at` fractions from 0 to 1 inclusive. Give every key a `value`. An optional `easing` on a key controls the interval to the next key and defaults to linear. Each channel has its own 256-key limit after expanding complex curves.
 
@@ -147,7 +156,11 @@ Use 2–256 keys with strictly increasing `at` fractions from 0 to 1 inclusive. 
 | `trim_start`, `trim_end` | A fraction from 0 to 1, with start at or below end |
 | `trim_offset` | A number of turns |
 
-Trimming requires a visible stroke with fixed geometry. A constant `trim_start` lets end and offset run independently. When start changes, any changing end or offset must share its times and easing so SVG can represent both dash length and phase accurately.
+### Trim a changing path
+
+Use a visible, single-contour stroke with positive length at each geometry key. In [trace.json](trace.json) the line grows and bends at the same time. Animated SVG uses `pathLength="1"` on changing geometry. Static frames measure the current path in viewBox units. Android uses its native trim properties.
+
+A constant start or synchronized clocks allow SVG to use the original easing directly. When a changing start and a changing end or offset have different timing, GlyphTween combines their key times and bounds the approximation of dash length and phase to 1/4096 of the path length. Linear intervals remain exact. SVG supports up to 256 combined dash keys per track in this workflow. Simplify the curves or match their timing if the combined grid exceeds that limit. The project and Android retain the original independent timing. A start that overtakes the end fails validation, including crossings between keys.
 
 ### Recipe validation
 

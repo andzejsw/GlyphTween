@@ -21,11 +21,28 @@ pub(crate) fn segments_for_poses(
     from: &Pose,
     to: &Pose,
 ) -> Result<Vec<Segment>, Error> {
-    build(
-        name,
-        reverse,
-        Some(if reverse { (to, from) } else { (from, to) }),
-    )
+    build(name, reverse, Some((from, to)))
+}
+
+// Keep arbitrary paths and overshoot presets editable without baking their
+// samples into extra keys. Peel exactly one wrapper, never parse recursively.
+fn unwrapped(name: &str) -> Option<&str> {
+    name.trim().strip_prefix("reversed(")?.strip_suffix(')')
+}
+
+pub(crate) fn reverse_name(name: &str) -> String {
+    if let Some(inner) = unwrapped(name) {
+        return inner.to_owned();
+    }
+    match name {
+        "linear" | "ease-in-out" => name,
+        "ease-in" => "ease-out",
+        "ease-out" => "ease-in",
+        "accelerate" => "decelerate",
+        "decelerate" => "accelerate",
+        _ => return format!("reversed({name})"),
+    }
+    .to_owned()
 }
 
 fn clamp_joints(curve: &Curve, a: &Pose, b: &Pose, times: &mut Vec<f64>) {
@@ -63,6 +80,10 @@ fn clamp_joints(curve: &Curve, a: &Pose, b: &Pose, times: &mut Vec<f64>) {
 }
 
 fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec<Segment>, Error> {
+    let (name, reverse) = match unwrapped(name) {
+        Some(inner) => (inner, !reverse),
+        None => (name, reverse),
+    };
     let curve = match name.trim() {
         "accelerate-decelerate" => Curve::cosine(),
         "anticipate" => Curve::parse("ANTICIPATE")?,
@@ -85,6 +106,7 @@ fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec
     joints.extend(curve.joints());
     joints.push(1.);
     if let Some((a, b)) = poses {
+        let (a, b) = if reverse { (b, a) } else { (a, b) };
         clamp_joints(&curve, a, b, &mut joints);
         joints.sort_by(f64::total_cmp);
         joints.dedup();

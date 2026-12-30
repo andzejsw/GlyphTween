@@ -17,6 +17,11 @@ pub(crate) struct Recipe {
     pub geometry: bool,
 }
 
+// Patch operations need at least one update. Selectors elsewhere can be omitted.
+fn is_patch(op: &str) -> bool {
+    matches!(op, "set_key" | "set_timing")
+}
+
 impl Recipe {
     pub fn operation(&self, data: &serde_json::Value) -> Result<(Fields, Fields), Error> {
         let code = if self.geometry {
@@ -49,8 +54,7 @@ impl Recipe {
                 return Err(Error::invalid(code, format!("Unknown field {k} for {op}.")));
             }
         }
-        if !self.geometry
-            && !optional.is_empty()
+        if is_patch(op)
             && !optional
                 .split_ascii_whitespace()
                 .any(|k| fields.contains_key(k))
@@ -79,14 +83,14 @@ impl Recipe {
                 rule["required"] = json!(needed);
             }
             if !self.geometry {
-                if op != "scale_time" {
+                if needed.contains(&"track") {
                     rule["properties"]["track"] = if op == "add_track" {
                         json!({"type":"object","required":["id","keyframes"]})
                     } else {
                         json!({"type":"string","minLength":1})
                     };
                 }
-                if !optional.is_empty() {
+                if is_patch(op) {
                     rule["minProperties"] = (needed.len() + 2).into();
                 }
             }

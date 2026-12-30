@@ -1,0 +1,326 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GlyphTween native project",
+  "description": "The engine also validates increasing times from 0 to 1, SVG content, durations, hierarchy and channel compatibility.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "duration_ms", "from", "to"],
+      "properties": {
+        "version": {"const": 1},
+        "duration_ms": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "from": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "duration_ms", "tracks"],
+      "properties": {
+        "version": {"const": 2},
+        "duration_ms": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+        "delay_ms": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "loop": {"type": "boolean"},
+        "tracks": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/track"},
+          "minItems": 1,
+          "maxItems": 128
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "scalar": {"type": "number", "minimum": -1000000000000, "maximum": 1000000000000},
+    "vector": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/scalar"},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "fraction": {"type": "number", "minimum": 0, "maximum": 1},
+    "color": {
+      "type": "string",
+      "pattern": "^#(?:[0-9a-fA-F]{3}){1,2}$"
+    },
+    "width": {"type": "number", "minimum": 0, "maximum": 1000000000000},
+    "vectorKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "value"],
+        "properties": {
+          "at": {"$ref": "#/$defs/fraction"},
+          "value": {"$ref": "#/$defs/vector"},
+          "easing": {
+            "anyOf": [
+              {"type": "string", "maxLength": 65536},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 256
+    },
+    "scalarKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "value"],
+        "properties": {
+          "at": {"$ref": "#/$defs/fraction"},
+          "value": {"$ref": "#/$defs/scalar"},
+          "easing": {
+            "anyOf": [
+              {"type": "string", "maxLength": 65536},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 256
+    },
+    "fractionKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "value"],
+        "properties": {
+          "at": {"$ref": "#/$defs/fraction"},
+          "value": {"$ref": "#/$defs/fraction"},
+          "easing": {
+            "anyOf": [
+              {"type": "string", "maxLength": 65536},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 256
+    },
+    "colorKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "value"],
+        "properties": {
+          "at": {"$ref": "#/$defs/fraction"},
+          "value": {"$ref": "#/$defs/color"},
+          "easing": {
+            "anyOf": [
+              {"type": "string", "maxLength": 65536},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 256
+    },
+    "widthKeys": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["at", "value"],
+        "properties": {
+          "at": {"$ref": "#/$defs/fraction"},
+          "value": {"$ref": "#/$defs/width"},
+          "easing": {
+            "anyOf": [
+              {"type": "string", "maxLength": 65536},
+              {"type": "null"}
+            ]
+          }
+        }
+      },
+      "minItems": 2,
+      "maxItems": 256
+    },
+    "pose": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "translate": {"$ref": "#/$defs/vector"},
+        "pivot": {"$ref": "#/$defs/vector"},
+        "scale": {"$ref": "#/$defs/vector"},
+        "rotation": {"$ref": "#/$defs/scalar"},
+        "trim_offset": {"$ref": "#/$defs/scalar"},
+        "opacity": {"$ref": "#/$defs/fraction"},
+        "fill_opacity": {"$ref": "#/$defs/fraction"},
+        "stroke_opacity": {"$ref": "#/$defs/fraction"},
+        "trim_start": {"$ref": "#/$defs/fraction"},
+        "trim_end": {"$ref": "#/$defs/fraction"},
+        "fill": {
+          "anyOf": [
+            {"$ref": "#/$defs/color"},
+            {"type": "null"}
+          ]
+        },
+        "stroke": {
+          "anyOf": [
+            {"$ref": "#/$defs/color"},
+            {"type": "null"}
+          ]
+        },
+        "stroke_width": {
+          "anyOf": [
+            {"$ref": "#/$defs/width"},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "channels": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "translate": {"$ref": "#/$defs/vectorKeys"},
+        "pivot": {"$ref": "#/$defs/vectorKeys"},
+        "scale": {"$ref": "#/$defs/vectorKeys"},
+        "rotation": {"$ref": "#/$defs/scalarKeys"},
+        "trim_offset": {"$ref": "#/$defs/scalarKeys"},
+        "translate_x": {"$ref": "#/$defs/scalarKeys"},
+        "translate_y": {"$ref": "#/$defs/scalarKeys"},
+        "scale_x": {"$ref": "#/$defs/scalarKeys"},
+        "scale_y": {"$ref": "#/$defs/scalarKeys"},
+        "pivot_x": {"$ref": "#/$defs/scalarKeys"},
+        "pivot_y": {"$ref": "#/$defs/scalarKeys"},
+        "opacity": {"$ref": "#/$defs/fractionKeys"},
+        "fill_opacity": {"$ref": "#/$defs/fractionKeys"},
+        "stroke_opacity": {"$ref": "#/$defs/fractionKeys"},
+        "trim_start": {"$ref": "#/$defs/fractionKeys"},
+        "trim_end": {"$ref": "#/$defs/fractionKeys"},
+        "fill": {"$ref": "#/$defs/colorKeys"},
+        "stroke": {"$ref": "#/$defs/colorKeys"},
+        "stroke_width": {"$ref": "#/$defs/widthKeys"}
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["translate"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["translate_x"]
+                },
+                {
+                  "required": ["translate_y"]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["pivot"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["pivot_x"]
+                },
+                {
+                  "required": ["pivot_y"]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": ["scale"]
+          },
+          "then": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["scale_x"]
+                },
+                {
+                  "required": ["scale_y"]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "keyframe": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "svg"],
+      "properties": {
+        "at": {"$ref": "#/$defs/fraction"},
+        "svg": {"type": "string", "minLength": 1},
+        "pose": {"$ref": "#/$defs/pose"},
+        "easing": {
+          "anyOf": [
+            {"type": "string", "maxLength": 65536},
+            {"type": "null"}
+          ]
+        }
+      }
+    },
+    "track": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "keyframes"],
+      "properties": {
+        "id": {"type": "string", "pattern": "\\S"},
+        "parent": {
+          "anyOf": [
+            {"type": "string", "pattern": "\\S"},
+            {"type": "null"}
+          ]
+        },
+        "clip_svg": {
+          "anyOf": [
+            {"type": "string", "minLength": 1},
+            {"type": "null"}
+          ]
+        },
+        "mask": {"type": "boolean"},
+        "hidden": {"type": "boolean"},
+        "start_ms": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "duration_ms": {
+          "anyOf": [
+            {"type": "integer", "minimum": 1, "maximum": 4294967295},
+            {"type": "null"}
+          ]
+        },
+        "reverse": {"type": "boolean"},
+        "channels": {"$ref": "#/$defs/channels"},
+        "keyframes": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/keyframe"},
+          "minItems": 2,
+          "maxItems": 256
+        }
+      },
+      "if": {
+        "properties": {
+          "mask": {"const": true}
+        },
+        "required": ["mask"]
+      },
+      "then": {
+        "properties": {
+          "clip_svg": {"type": "null"}
+        }
+      }
+    }
+  }
+}

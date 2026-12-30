@@ -96,7 +96,7 @@ fn sunrise_moves_child_layers_and_clips_the_ridge() {
 }
 
 #[test]
-fn trim_offset_slides_a_fixed_length_segment_only_on_static_geometry() {
+fn trim_offset_slides_a_fixed_length_segment_on_static_and_changing_geometry() {
     let d = "<svg viewBox='0 0 24 24'><path d='M2 12 L22 12' stroke='red' stroke-width='2'/></svg>";
     let mut project = json!({
         "version": 2, "duration_ms": 400, "tracks": [{"id":"line", "keyframes":[
@@ -118,7 +118,12 @@ fn trim_offset_slides_a_fixed_length_segment_only_on_static_geometry() {
 
     project["tracks"][0]["keyframes"][1]["svg"] = json!(d.replace("L22", "L21"));
     fs::write(dir.path().join(PROJECT), project.to_string()).unwrap();
-    run(&dir, &["export", "moving.svg"], 2);
+    run(&dir, &["export", "moving.svg"], 0);
+    assert!(
+        fs::read_to_string(dir.path().join("moving.svg"))
+            .unwrap()
+            .contains(r#"pathLength="1""#)
+    );
 }
 
 #[test]

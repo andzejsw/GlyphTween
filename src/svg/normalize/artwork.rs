@@ -268,6 +268,7 @@ impl<'a, 'input> Artwork<'a, 'input> {
             owner = Some(self.tracks.len());
             self.tracks.push(Track {
                 channels: Default::default(),
+                hidden: false,
                 id,
                 parent,
                 clip_svg,

@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "duration_ms": 1200,
+  "tracks": [
+    {
+      "id": "mark",
+      "keyframes": [
+        {"at": 0, "svg": "<svg viewBox='0 0 24 24'><path d='M3 12 L9 12 L21 12' fill='none' stroke='#4f46e5' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/></svg>", "easing": "ease-in-out"},
+        {"at": 1, "svg": "<svg viewBox='0 0 24 24'><path d='M3 12 L9 18 L21 6' fill='none' stroke='#4f46e5' stroke-width='2' stroke-linejoin='round' stroke-linecap='round'/></svg>"}
+      ],
+      "channels": {
+        "translate_x": [
+          {"at": 0, "value": 1, "easing": "accelerate"},
+          {"at": 1, "value": 0}
+        ],
+        "translate_y": [
+          {"at": 0, "value": -2, "easing": "decelerate"},
+          {"at": 1, "value": 0}
+        ],
+        "trim_start": [
+          {"at": 0, "value": 0.08, "easing": "accelerate"},
+          {"at": 1, "value": 0}
+        ],
+        "trim_end": [
+          {"at": 0, "value": 0.26, "easing": "decelerate"},
+          {"at": 1, "value": 1}
+        ],
+        "stroke": [
+          {"at": 0, "value": "#4f46e5", "easing": "linear"},
+          {"at": 1, "value": "#0d9488"}
+        ]
+      }
+    }
+  ]
+}

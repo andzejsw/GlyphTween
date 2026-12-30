@@ -13,7 +13,7 @@ mod repair;
 pub(crate) mod retry;
 mod shapes;
 pub mod timeline;
-mod trim;
+pub(crate) mod trim;
 pub(crate) use geometry::edit_schema;
 pub use normalize::Icon;
 #[cfg(test)]
@@ -54,8 +54,31 @@ pub struct Pair {
 
 impl Pair {
     pub fn parse(from: &str, to: &str) -> Result<Self, Error> {
-        let (view_box, left) = parse_svg(from).map_err(|e| e.side("from"))?;
-        let (other, right) = parse_svg(to).map_err(|e| e.side("to"))?;
+        Self::parse_interval(from, to, None)
+    }
+
+    // Adjacent timeline intervals share a key. Its validated endpoint can
+    // be reused directly. Holds also share their left and right geometry.
+    fn parse_interval(from: &str, to: &str, previous: Option<&Self>) -> Result<Self, Error> {
+        let (view_box, left) = if let Some(prev) = previous {
+            (
+                prev.view_box,
+                prev.paths
+                    .iter()
+                    .map(|p| Path {
+                        style: p.style.clone(),
+                        data: p.to.clone(),
+                    })
+                    .collect(),
+            )
+        } else {
+            parse_svg(from).map_err(|e| e.side("from"))?
+        };
+        let (other, right) = if to == from {
+            (view_box, left.clone())
+        } else {
+            parse_svg(to).map_err(|e| e.side("to"))?
+        };
         if view_box != other {
             return Err(Error::unsupported(
                 "VIEWBOX_MISMATCH",
@@ -64,6 +87,10 @@ impl Pair {
                 ),
             ));
         }
+        Self::from_paths(view_box, left, right)
+    }
+
+    fn from_paths(view_box: [f64; 4], left: Vec<Path>, right: Vec<Path>) -> Result<Self, Error> {
         if left.len() != right.len() {
             return Err(Error::unsupported("PATH_COUNT_MISMATCH",
                 format!("Found {} versus {} paths. Supply one target path per source path in document order.", left.len(), right.len()))

@@ -138,6 +138,28 @@ fn path(
     Ok(())
 }
 
+// The private timeline export preserves these as scalar group properties.
+const GROUP_PROPERTIES: [&str; 7] = [
+    "translateX",
+    "translateY",
+    "scaleX",
+    "scaleY",
+    "pivotX",
+    "pivotY",
+    "rotation",
+];
+
+fn uniform_scale(group: Node<'_, '_>) -> bool {
+    let axis = |property| {
+        let curve = group
+            .children()
+            .find(|n| n.attribute("attributeName") == Some(property))
+            .map(|n| ["values", "keyTimes", "keySplines"].map(|a| n.attribute(a)));
+        (group.attribute(property), curve)
+    };
+    axis("scaleX") == axis("scaleY")
+}
+
 // Use the same Android property names for initial values and objectAnimators.
 fn properties(
     kind: &str,
@@ -146,6 +168,9 @@ fn properties(
     opacity: f64,
 ) -> Result<Vec<(&'static str, String)>, Error> {
     let scalar = |name, value| Ok(vec![(name, value)]);
+    if let Some(name) = GROUP_PROPERTIES.into_iter().find(|&name| name == kind) {
+        return scalar(name, text.to_owned());
+    }
     match kind {
         "d" => scalar("pathData", path_data(text)?),
         "fill" => scalar("fillColor", color(text)?),
@@ -398,9 +423,24 @@ impl Writer {
             self.groups += 1;
             let name = format!("group{}", self.groups);
             let stroked = node.descendants().any(|n| n.has_attribute("stroke"));
+            if stroked && node.has_attribute("scaleX") && !uniform_scale(node) {
+                return Err(unsupported(
+                    "Outline strokes before applying nonuniform scale.",
+                ));
+            }
             write!(self.vector, r#"    <group android:name="{name}""#).unwrap();
             for attr in node.attributes() {
                 if attr.name() == "clip-path" {
+                    continue;
+                }
+                if GROUP_PROPERTIES.contains(&attr.name()) {
+                    write!(
+                        self.vector,
+                        r#" android:{}="{}""#,
+                        attr.name(),
+                        attr.value()
+                    )
+                    .unwrap();
                     continue;
                 }
                 if attr.name() != "transform" {

@@ -12,7 +12,10 @@ GlyphTween — Prepare, animate and validate SVG icons offline
 Usage:
   glyphtween run [REQUEST.json|-]
   glyphtween batch [REQUESTS.json|-] [--jobs N]
-  glyphtween schema [--command NAME] [--json]
+  glyphtween schema [--command NAME | --project] [--json]
+  glyphtween capabilities [--json]
+  glyphtween describe PROJECT.json [--json]
+  glyphtween preflight PROJECT.json [--format FORMAT] [--json]
   glyphtween mcp                       Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
@@ -170,6 +173,9 @@ fn run() -> Result<(), Error> {
     }
     if command == "import" {
         return crate::import::run(args);
+    }
+    if matches!(command, "capabilities" | "describe" | "preflight") {
+        return automation::probe(command, args);
     }
     if matches!(command, "run" | "schema" | "batch") {
         return automation::run(command, args);
@@ -382,6 +388,9 @@ pub fn run_cli() -> ExitCode {
         || cmd == "score"
         || cmd == "batch"
         || cmd == "schema"
+        || cmd == "capabilities"
+        || cmd == "describe"
+        || cmd == "preflight"
         || cmd == "points"
         || ((cmd == "check"
             || cmd == "boolean"

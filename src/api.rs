@@ -10,8 +10,15 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::num::NonZeroU32;
 
+mod discovery;
+pub use discovery::project_schema;
+
 struct Command(&'static str, &'static str, &'static str);
 const COMMANDS: &[Command] = &[
+    Command("capabilities", "", ""),
+    Command("project-schema", "", ""),
+    Command("describe", "project", ""),
+    Command("preflight", "project", "format at frames fps size columns"),
     Command("inspect", "svg", ""),
     Command("points", "svg", "path subpath"),
     Command("edit", "svg ops", ""),
@@ -64,6 +71,23 @@ fn issue(msg: impl Into<String>) -> Error {
 // have nothing to trim. The envelope is always present.
 fn selectable(name: &str) -> &'static [&'static str] {
     match name {
+        "capabilities" => &[
+            "package_version",
+            "project_versions",
+            "commands",
+            "formats",
+            "properties",
+            "timeline_ops",
+            "mcp",
+            "limits",
+        ],
+        "describe" => &[
+            "project_version",
+            "duration_ms",
+            "delay_ms",
+            "loop",
+            "tracks",
+        ],
         "inspect" => &["viewBox", "paths", "subpaths", "commands"],
         "points" => &[
             "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
@@ -216,7 +240,7 @@ fn describe(command: Option<&str>) -> Value {
                 r#"{"required":["auto"],"properties":{"auto":{"const":true},"keyframes":{"maxItems":2}}}"#,
             );
         }
-        if name == "export" {
+        if matches!(name, "export" | "preflight") {
             variant["not"] = fragment(r#"{"required":["frames","fps"]}"#);
             for &(option, formats) in EXPORT_OPTIONS {
                 variant["dependentSchemas"][option] = json!({
@@ -377,8 +401,7 @@ impl Request {
         Ok(result)
     }
 
-    fn export(&self) -> Result<Value, Error> {
-        let project = self.project()?;
+    fn export(&self, project: project::Animation, probe: bool) -> Result<Value, Error> {
         let (mut count, size, mut columns) = self.resolution()?;
         let format = self
             .0
@@ -405,12 +428,13 @@ impl Request {
         let frame = |i| crate::exports::frame(&project, fps, i, count);
         match format {
             "svg" => Ok(payload("svg", project.animate().into())),
-            "web" | "zip" => Ok(payload(
-                "zip_base64",
-                STANDARD
-                    .encode(crate::web::bundle(&project, format, fps)?)
-                    .into(),
-            )),
+            "web" | "zip" => {
+                let bytes = crate::web::bundle(&project, format, fps)?;
+                if probe {
+                    return Ok(Value::Null);
+                }
+                Ok(payload("zip_base64", STANDARD.encode(bytes).into()))
+            }
             "avd" => Ok(payload("xml", project.android(None)?.into())),
             "vector" => Ok(payload("xml", project.android(Some(self.at()?))?.into())),
             "sheet" => Ok(payload(
@@ -435,7 +459,9 @@ impl Request {
                             "Reduce frame count or size, or export directly to files.",
                         ));
                     }
-                    data.push(value);
+                    if !probe {
+                        data.push(value);
+                    }
                 }
                 let mut result = json!({"format":format});
                 result["frames"] = Value::from(data);
@@ -510,6 +536,10 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         return Err(issue("Simplify the easing text to 64 KiB or less."));
     }
     let mut result = match name {
+        "project-schema" => payload("schema", project_schema()),
+        "capabilities" => discovery::capabilities(),
+        "describe" => discovery::describe(&r)?,
+        "preflight" => discovery::preflight(&r, r.project()?)?,
         "inspect" => Icon::normalize(r.text("svg")?, None, false)?.inspect(),
         "boolean" => payload(
             "svg",
@@ -572,7 +602,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "animate" => r.animate(include)?,
         "morph" => r.morph(include)?,
         "frame" => payload("svg", r.source()?.frame(r.at()?)?.into()),
-        "export" => r.export()?,
+        "export" => r.export(r.project()?, false)?,
         "score" => {
             let (n, size, _) = r.resolution()?;
             if r.has("at") && !r.has("reference_png") {

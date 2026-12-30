@@ -10,6 +10,18 @@ use kurbo::{BezPath, ParamCurveArclen, PathEl};
 
 /// Measure normalized path data in SVG user units, including any closing edge.
 pub(super) fn length(d: &str) -> Result<f64, Error> {
+    let len = measure(d)?;
+    if len == 0. {
+        return Err(Error::invalid(
+            "INVALID_TRIM_LENGTH",
+            "Provide a trimmed stroke with a finite, positive length.",
+        ));
+    }
+    Ok(len)
+}
+
+// An interpolated path can collapse at a single instant even with valid keys.
+pub(crate) fn measure(d: &str) -> Result<f64, Error> {
     let path = BezPath::from_svg(d)
         .map_err(|e| Error::invalid("INVALID_PATH", format!("Cannot measure trim path. {e}")))?;
     if path
@@ -25,7 +37,7 @@ pub(super) fn length(d: &str) -> Result<f64, Error> {
         ));
     }
     let total: f64 = path.segments().map(|s| s.arclen(1e-7)).sum();
-    if !total.is_finite() || total <= 0. {
+    if !total.is_finite() {
         return Err(Error::invalid(
             "INVALID_TRIM_LENGTH",
             "Provide a trimmed stroke with a finite, positive length.",

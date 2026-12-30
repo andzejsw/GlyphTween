@@ -2,7 +2,7 @@
 pub(crate) mod curve;
 mod segments;
 use crate::Error;
-pub(crate) use segments::{segments, segments_for_poses};
+pub(crate) use segments::{reverse_name, segments, segments_for_poses};
 
 #[derive(Clone, Debug, Copy, PartialEq, Default)]
 pub struct Easing(Option<[f64; 4]>);
@@ -74,6 +74,28 @@ impl Easing {
             self.0
                 .map(|[a, b, c, d]| [flip(c), flip(d), flip(a), flip(b)]),
         )
+    }
+
+    // The difference between the cubic and its chord is itself a cubic in
+    // parameter space, with zero endpoints. Bound it by the two interior
+    // control values after restricting the segment to [a,b].
+    pub(crate) fn chord_error(&self, a: f64, b: f64) -> f64 {
+        let Some([x1, y1, x2, y2]) = self.0 else {
+            return 0.;
+        };
+        if a >= b || (x1 == y1 && x2 == y2) {
+            return 0.;
+        }
+        let (u, v) = (parameter(a, x1, x2), parameter(b, x1, x2));
+        let dy = bezier(v, y1, y2) - bezier(u, y1, y2);
+        let control = |t: f64| {
+            let s = 1. - t;
+            let tangent = |p: f64, q: f64| s * s * p + 2. * s * t * (q - p) + t * t * (1. - q);
+            let dx = (v - u) * tangent(x1, x2) / (b - a);
+            ((v - u) * tangent(y1, y2) - dx * dy).abs()
+        };
+        // Timing controls lie in the unit square, so the curve is monotone.
+        control(u).max(control(v)).min(dy.abs())
     }
 
     pub fn sample(&self, t: f64) -> f64 {

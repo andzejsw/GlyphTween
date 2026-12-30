@@ -81,7 +81,7 @@ jobs:
           "$bin" export exported.svg
           cmp animation.svg exported.svg
           mkdir dist
-          cp "$bin" LICENSE README.md dist/
+          cp "$bin" LICENSE README.md AGENTS.md dist/
           cp -r examples docs dist/
           cd dist
           if [[ "$RUNNER_OS" == macOS ]]; then
@@ -126,6 +126,13 @@ jobs:
           "./$name" export channels.xml --project channels.json --format avd
           "./$name" export channels.svg --project channels.json
           "./$name" validate channels.svg --frames 21 --strict --allow-empty-ends --json
+          "./$name" capabilities --json
+          "./$name" schema --project > native-schema.json
+          "./$name" describe docs/trace.json --json
+          "./$name" preflight docs/trace.json --format avd | grep -q '"compatible":true'
+          "./$name" export trace.xml --project docs/trace.json --format avd
+          "./$name" export trace.svg --project docs/trace.json
+          "./$name" validate trace.svg --frames 41 --strict --json
           "./$name" score docs/twist.json --retries 4 -o untwisted.json --json
           "./$name" validate untwisted.json --frames 13 --strict --json
           "./$name" preview docs/orbit.json --frames 9 --columns 3 -o preview.png

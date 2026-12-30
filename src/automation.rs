@@ -31,7 +31,7 @@ fn request(mut reader: impl Read, path: &Path) -> Result<Json, Error> {
         .map_err(|e| Error::invalid("INVALID_JSON", format!("Check the JSON input. {e}")))
 }
 
-fn read(path: &Path) -> Result<Json, Error> {
+pub(crate) fn read(path: &Path) -> Result<Json, Error> {
     if path == Path::new("-") {
         request(io::stdin().lock(), Path::new("stdin"))
     } else {

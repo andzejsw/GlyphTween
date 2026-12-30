@@ -244,6 +244,7 @@ fn malformed_requests_return_json_and_never_resolve_svg_filenames() {
 #[test]
 fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let dir = tempfile::tempdir().unwrap();
+    let edit = json!({"command":"edit","svg":TRIANGLE,"ops":serde_json::from_str::<Value>(include_str!("../docs/edit.json")).unwrap(),"fields":["edits","paths"]});
     let request = json!({"command":"animate","from":PLAY,"to":PAUSE,"fields":["svg"]});
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -254,6 +255,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
             "name":"glyphtween","arguments":request
         }}),
+        json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":edit
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -261,7 +265,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 3);
+    assert_eq!(replies.len(), 4);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -276,4 +280,28 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let result: Value = serde_json::from_str(text).unwrap();
     assert!(result["svg"].is_string() && result.get("project").is_none());
     assert_eq!(result, run(&dir, request, 0));
+    let text = replies[3]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        run(&dir, edit, 0)
+    );
+}
+
+#[test]
+fn edit_recipe_runs_in_parallel_batches_with_independent_failures() {
+    let ops: Value = serde_json::from_str(include_str!("../docs/edit.json")).unwrap();
+    let request = json!({"command":"edit","svg":TRIANGLE,"ops":ops,"fields":["edits","paths"]});
+    let bad = json!({"command":"edit","svg":PLAY,"ops":[{"op":"merge"}]});
+    let inspect = json!({"command":"points","svg":PLAY,"subpath":2,"fields":["segments"]});
+    let items = json!([request, bad, inspect]);
+    let dir = tempfile::tempdir().unwrap();
+    let output = cli(&dir, &["batch", "-", "--jobs", "3"], &items.to_string(), 3);
+    let response: Value = serde_json::from_str(&output).unwrap();
+    let results = &response["results"];
+    assert_eq!(
+        results[0],
+        json!({"version":1,"ok":true,"edits":5,"paths":2})
+    );
+    assert_eq!(results[1]["command"], 1);
+    assert_eq!(results[2], json!({"version":1,"ok":true,"segments":4}));
 }

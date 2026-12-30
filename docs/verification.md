@@ -1,4 +1,4 @@
-# GlyphTween 1.2 verification
+# GlyphTween 1.3 verification
 
 ## Install or check a build
 
@@ -38,6 +38,18 @@ Run `cargo test --locked --test release -- --nocapture` to repeat two more repai
 | Lock → unlock, arcs, stroke and group transforms | 2,247 | 2,908 | 30,751 |
 
 A strict animation between identical path shapes with different colors exits 3 and leaves the destination untouched. Adding `--auto` produces a color animation. Run `cargo test --locked --test morph --test easing` to check rendered endpoints, intermediate samples, edited timelines, reversed curves and the CLI’s strict output protection.
+
+## Geometry, strokes and timing
+
+```sh
+cargo test --locked --test editor --test overlap --test easing --test easing_import
+cargo test --locked --all-features --test automation
+```
+
+- Subdivision is checked at 1,025 positions on a cubic with a noncentral cut. The test requires less than 10⁻¹² units of position error. Open and closed split/merge examples must render identically after the round trip.
+- Stroke tests compare premultiplied pixel channels at both endpoints and the midpoint, in both directions. They cover translucent intersections, holes, round and square cap coverage, incompatible paints and the warned crossfade.
+- Easing tests compare both project and exported SVG samples with source polynomials and custom curves. The cosine import test checks 97 times against the cosine formula. See [remaining approximations](import.md#custom-easing-and-approximations).
+- The packaged CLI runs [the five-edit example](geometry.md) and validates a morph from its output to the pause icon. Batch and MCP tests apply the same edits through the JSON interface.
 
 ## Independent icon samples
 

@@ -1,18 +1,20 @@
 //! Establish point correspondence without changing either outline.
 
 use super::{Error, Geometry, MAX_COMMANDS, Segment};
-use kurbo::{CubicBez, ParamCurveArea, ParamCurveExtrema, Point, Rect};
+use kurbo::{
+    CubicBez, Line, ParamCurve, ParamCurveArea, ParamCurveExtrema, ParamCurveNearest, Point, Rect,
+};
 
 // Bound the quadratic start-point search and cubic subpath assignment.
-const MAX_CURVES: usize = 1024;
-const MAX_SUBPATHS: usize = 128;
+pub(super) const MAX_CURVES: usize = 1024;
+pub(super) const MAX_SUBPATHS: usize = 128;
 
-struct Contour {
-    curves: Vec<CubicBez>,
-    closed: bool,
+pub(super) struct Contour {
+    pub(super) curves: Vec<CubicBez>,
+    pub(super) closed: bool,
 }
 
-fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
+pub(super) fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
     if path.subpaths() > MAX_SUBPATHS {
         return Err(Error::unsupported(
             "ALIGNMENT_LIMIT",
@@ -106,7 +108,7 @@ impl Contour {
             .unwrap()
     }
 
-    fn reverse(&mut self) {
+    pub(super) fn reverse(&mut self) {
         self.curves.reverse();
         for c in &mut self.curves {
             *c = CubicBez::new(c.p3, c.p2, c.p1, c.p0);
@@ -340,7 +342,7 @@ fn area(c: &Contour) -> f64 {
     c.curves.iter().map(ParamCurveArea::signed_area).sum()
 }
 
-fn finish(contours: &[Contour]) -> Result<Geometry, Error> {
+pub(super) fn finish(contours: &[Contour]) -> Result<Geometry, Error> {
     let mut out = Vec::new();
     for c in contours {
         c.write(&mut out);
@@ -381,12 +383,73 @@ impl Geometry {
         Ok([r.x0, r.y0, r.x1, r.y1])
     }
 
-    // Preserve the command sequence and closure, but leave no painted area.
-    // This is only safe at an endpoint without a stroke.
-    pub(in crate::svg) fn collapsed(&self) -> Self {
+    // A round zero-length stroke paints a disk. Keep its center on an
+    // existing round cap or join, or anywhere along a straight stroke
+    // bounded by them. A curve's control hull alone cannot guarantee cover.
+    // A zero-length square cap is axis aligned. Restrict its center to
+    // straight horizontal or vertical runs with a full square of coverage.
+    pub(in crate::svg) fn cap_anchors(
+        &self,
+        square: bool,
+        round_join: bool,
+        radius: f64,
+    ) -> Result<Vec<Line>, Error> {
+        let mut anchors = Vec::new();
+        for path in contours(self)? {
+            if path.closed && path.is_point() {
+                continue;
+            }
+            let first = path.curves[0].p0;
+            if !square && !path.closed {
+                let last = path.curves.last().unwrap().p3;
+                anchors.extend([Line::new(first, first), Line::new(last, last)]);
+            }
+            let covered_ends = (!square && round_join) || (!path.closed && path.curves.len() == 1);
+            for c in path.curves {
+                if square && (c.p0 == c.p3 || (c.p0.x != c.p3.x && c.p0.y != c.p3.y)) {
+                    continue;
+                }
+                if !square && round_join {
+                    anchors.push(Line::new(c.p0, c.p0));
+                }
+                let chord = Line::new(c.p0, c.p3);
+                if [c.p1, c.p2]
+                    .iter()
+                    .any(|&p| chord.nearest(p, 0.).distance_sq > 0.)
+                {
+                    continue;
+                }
+                if covered_ends {
+                    anchors.push(chord);
+                } else {
+                    // Even near a bevel or miter, an entire disk fits inside
+                    // the straight stroke when kept a radius from both ends.
+                    let margin = radius / c.p0.distance(c.p3);
+                    if margin <= 0.5 {
+                        anchors.push(Line::new(chord.eval(margin), chord.eval(1. - margin)));
+                    }
+                }
+            }
+        }
+        Ok(anchors)
+    }
+
+    // Preserve closure and commands. An unrestricted point collapse uses
+    // the contour center. With a visible cap, require a covered anchor.
+    pub(in crate::svg) fn collapsed(&self, anchors: Option<&[Line]>) -> Option<Self> {
         let [x0, y0, x1, y1] = self.bounds();
-        let (x, y) = (x0.midpoint(x1), y0.midpoint(y1));
-        Self(
+        let center = Point::new(x0.midpoint(x1), y0.midpoint(y1));
+        let Point { x, y } = match anchors {
+            None => center,
+            Some(lines) => lines
+                .iter()
+                .map(|line| line.eval(line.nearest(center, 0.).t))
+                .min_by(|p, q| {
+                    p.distance_squared(center)
+                        .total_cmp(&q.distance_squared(center))
+                })?,
+        };
+        Some(Self(
             self.0
                 .iter()
                 .map(|s| match s {
@@ -395,7 +458,7 @@ impl Geometry {
                     _ => Segment::Cubic([x, y, x, y, x, y]),
                 })
                 .collect(),
-        )
+        ))
     }
 
     pub(in crate::svg) fn align(

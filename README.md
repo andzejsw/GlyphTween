@@ -13,7 +13,7 @@ glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animat
 
 The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
 
-[Agent API](docs/agents.md) · [Timelines](docs/timeline.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
+[Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
 
 ## Morph and validate in one command
 
@@ -62,6 +62,18 @@ The optional viewBox centers the artwork and fits it uniformly. Use the same tar
 
 Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
 
+## Edit a shape by its points
+
+Give the play triangle a two-unit gap before it turns into pause bars. Inspect its three anchors, then apply [five edits](docs/edit.json) in one pass. Two new points mark the cut, a split makes two paths, and translations move the halves apart.
+
+```sh
+glyphtween points examples/play-unsplit.svg
+glyphtween edit examples/play-unsplit.svg --ops docs/edit.json -o split.svg --json
+glyphtween morph split.svg examples/pause.svg --strict -o split-pause.svg --json
+```
+
+The [geometry guide](docs/geometry.md) covers Bézier handles, exact curve subdivision, joining paths and changing individual contours. The JSON API, batch runner and MCP tool accept the same edit arrays. A failed operation identifies its index and leaves the destination untouched.
+
 ## Repair mismatched paths
 
 ```sh
@@ -74,7 +86,9 @@ glyphtween check fixed/from.svg fixed/to.svg --json
 
 The `fix` command produces two strictly compatible paths. It can split a single convex filled polygon to match two separated convex polygons, as with the gap between the pause bars. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
 
-For icons that need more than two compatible SVG endpoints, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. Overlapping compound strokes may crossfade as a whole to preserve their endpoints. Review the warnings and a preview. The layered fallback allows 128 tracks.
+For icons that need more than two compatible SVG endpoints, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. The layered fallback allows 128 tracks.
+
+Overlapping strokes stay in one path when an extra contour can shrink invisibly. A butt cap disappears at zero length. Round caps can hide inside existing strokes, and square caps can hide on straight horizontal or vertical runs. If a cap could protrude or paints cannot interpolate, the tool warns and can crossfade the compound. Check the midpoint for changes in opacity.
 
 To keep an editable timeline instead of writing the animated SVG directly, use `glyphtween animate examples/sun.svg examples/moon.svg --auto --project day-night.json`. Plain `animate` and `check` retain strict compatibility checks. Use explicit colors when interpolating between `currentColor` and a fixed color. Match the fill rule, line cap and join on visible paints.
 

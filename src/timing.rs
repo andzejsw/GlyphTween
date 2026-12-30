@@ -2,7 +2,7 @@
 pub(crate) mod curve;
 mod segments;
 use crate::Error;
-pub(crate) use segments::segments;
+pub(crate) use segments::{segments, segments_for_poses};
 
 #[derive(Clone, Debug, Copy, PartialEq, Default)]
 pub struct Easing(Option<[f64; 4]>);
@@ -78,32 +78,39 @@ impl Easing {
             return t;
         }
 
-        // Bisect in parameter space. A small x residual alone isn't enough
-        // near a vertical tangent, where y can still change appreciably.
-        let (mut lo, mut hi) = (0., 1.);
-        for _ in 0..48 {
-            let u = (lo + hi) * 0.5;
-            let v = 1. - u;
-            // Evaluate from the nearest endpoint, or around the flat point
-            // of x1=1, x2=0, to avoid subtracting almost equal coordinates.
-            let residual = if t > 0.75 {
-                (1. - t) - bezier(v, 1. - x2, 1. - x1)
-            } else if t >= 0.25 && x1 > 0.9 && x2 < 0.1 {
-                4. * (u - 0.5).powi(3) + 3. * u * v * ((x1 - 1.) * v + x2 * u) - (t - 0.5)
-            } else {
-                bezier(u, x1, x2) - t
-            };
-            if residual == 0.0 {
-                return bezier(u, y1, y2).clamp(0., 1.);
-            }
-            if residual < 0. {
-                lo = u;
-            } else {
-                hi = u;
-            }
-        }
-        bezier((lo + hi) * 0.5, y1, y2).clamp(0., 1.)
+        bezier(parameter(t, x1, x2), y1, y2).clamp(0., 1.)
     }
+}
+
+fn parameter(t: f64, x1: f64, x2: f64) -> f64 {
+    if t == 0. || t == 1. || (x1 == 1. / 3. && x2 == 2. / 3.) {
+        return t;
+    }
+    // Bisect in parameter space. A small x residual alone isn't enough
+    // near a vertical tangent, where y can still change appreciably.
+    let (mut lo, mut hi) = (0., 1.);
+    for _ in 0..48 {
+        let u = (lo + hi) * 0.5;
+        let v = 1. - u;
+        // Evaluate from the nearest endpoint, or around the flat point
+        // of x1=1, x2=0, to avoid subtracting almost equal coordinates.
+        let residual = if t > 0.75 {
+            (1. - t) - bezier(v, 1. - x2, 1. - x1)
+        } else if t >= 0.25 && x1 > 0.9 && x2 < 0.1 {
+            4. * (u - 0.5).powi(3) + 3. * u * v * ((x1 - 1.) * v + x2 * u) - (t - 0.5)
+        } else {
+            bezier(u, x1, x2) - t
+        };
+        if residual == 0.0 {
+            return u;
+        }
+        if residual < 0. {
+            lo = u;
+        } else {
+            hi = u;
+        }
+    }
+    (lo + hi) * 0.5
 }
 
 fn bezier(u: f64, a: f64, b: f64) -> f64 {

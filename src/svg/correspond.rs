@@ -211,19 +211,39 @@ fn component_paths(path: &Path) -> Result<Vec<Path>, Error> {
         .collect())
 }
 
-// A shared paint must remain one operation if its contours can overlap.
-// Include cap radius and SVG's default miter limit in the separation test.
-fn can_separate(parts: &[Path], style: &Style) -> Result<bool, Error> {
+fn stroke_width(style: &Style) -> f64 {
+    style
+        .get("stroke-width")
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1.)
+}
+
+// Only unmatched contours would become separate paint operations. Matched
+// contours may overlap if they can still be animated as one path.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Overlap {
+    None,
+    Matched,
+    Unmatched,
+}
+
+fn overlap<'a>(
+    parts: impl Iterator<Item = (&'a Option<Path>, &'a Option<Path>)>,
+    style: &Style,
+) -> Result<Overlap, Error> {
+    let mut bounds = Vec::new();
+    let mut joins = false;
+    for (part, other) in parts {
+        if let Some(p) = part {
+            joins |= p.data.stats().0 > 2;
+            bounds.push((p.data.curve_bounds()?, other.is_none()));
+        }
+    }
+    // Include cap radius and SVG's default miter limit in the separation test.
     let mut padding = 0.;
     if style.contains_key("stroke") {
-        let width = style
-            .get("stroke-width")
-            .and_then(|v| v.parse::<f64>().ok())
-            .unwrap_or(1.);
-        padding = width
-            * if !style.contains_key("stroke-linejoin")
-                && parts.iter().any(|p| p.data.stats().0 > 2)
-            {
+        padding = stroke_width(style)
+            * if !style.contains_key("stroke-linejoin") && joins {
                 4.
             } else if style.get("stroke-linecap").is_some_and(|s| s == "square") {
                 std::f64::consts::SQRT_2
@@ -231,14 +251,46 @@ fn can_separate(parts: &[Path], style: &Style) -> Result<bool, Error> {
                 1.
             };
     }
-    let bounds: Vec<_> = parts
-        .iter()
-        .map(|p| p.data.curve_bounds())
-        .collect::<Result<_, _>>()?;
-    Ok(bounds
-        .iter()
-        .enumerate()
-        .all(|(i, &r)| bounds[..i].iter().all(|&s| disjoint(r, s, padding))))
+    let mut result = Overlap::None;
+    for (i, &(r, gap)) in bounds.iter().enumerate() {
+        for &(s, other_gap) in &bounds[..i] {
+            if !disjoint(r, s, padding) {
+                if gap || other_gap {
+                    return Ok(Overlap::Unmatched);
+                }
+                result = Overlap::Matched;
+            }
+        }
+    }
+    Ok(result)
+}
+
+// Check the side where the contour is missing. A butt cap paints nothing
+// at zero length. A square cap may protrude even at a diagonal stroke's end.
+fn cap_anchors(endpoint: &Path) -> Result<Option<Vec<kurbo::Line>>, Error> {
+    let style = &endpoint.style;
+    let Some(stroke) = style.get("stroke") else {
+        return Ok(None);
+    };
+    if stroke_width(style) == 0.
+        || (stroke.len() == 9 && stroke.ends_with("00"))
+        || ["opacity", "stroke-opacity"]
+            .iter()
+            .any(|key| style.get(*key).is_some_and(|s| s == "0"))
+    {
+        return Ok(None);
+    }
+    match style.get("stroke-linecap").map(String::as_str) {
+        Some(cap @ ("round" | "square")) => endpoint
+            .data
+            .cap_anchors(
+                cap == "square",
+                style.get("stroke-linejoin").is_some_and(|s| s == "round"),
+                stroke_width(style) * 0.5,
+            )
+            .map(Some),
+        _ => Ok(None),
+    }
 }
 
 fn align(
@@ -259,6 +311,13 @@ fn align(
     a.data.check(&b.data)
 }
 
+fn crossfade(a: Path, b: Path, result: &mut Prepared, reason: &str) {
+    result.warnings.push(format!(
+        "Crossfading compound paths because {reason}. Inspect the midpoint for opacity changes."
+    ));
+    result.pairs.extend([(Some(a), None), (None, Some(b))]);
+}
+
 fn reconcile(mut a: Path, mut b: Path, result: &mut Prepared) -> Result<(), Error> {
     if a.data.topology() == b.data.topology() {
         align(&mut a, &mut b, false, &mut result.warnings)?;
@@ -268,29 +327,52 @@ fn reconcile(mut a: Path, mut b: Path, result: &mut Prepared) -> Result<(), Erro
 
     let (left, right) = (component_paths(&a)?, component_paths(&b)?);
     let stroke = a.style.contains_key("stroke") || b.style.contains_key("stroke");
-    let separable = !stroke || (can_separate(&left, &a.style)? && can_separate(&right, &b.style)?);
     let parts = matches(left, right, None, true, &mut result.warnings)?;
-    if !separable {
-        result.warnings.push(
-            "Crossfading compound paths to preserve overlapping strokes and cap opacity.".into(),
+    let overlap = if stroke {
+        overlap(parts.iter().map(|(p, q)| (p, q)), &a.style)?
+            .max(overlap(parts.iter().map(|(p, q)| (q, p)), &b.style)?)
+    } else {
+        Overlap::None
+    };
+    if overlap != Overlap::None
+        && a.style != b.style
+        && let Err(error) = super::morph::styles(&a.style, &b.style)
+    {
+        crossfade(
+            a,
+            b,
+            result,
+            &format!("the paints cannot interpolate ({})", error.code),
         );
-        result.pairs.extend([(Some(a), None), (None, Some(b))]);
         return Ok(());
     }
+    let fade = stroke && overlap != Overlap::Unmatched;
+    let (left_anchors, right_anchors) = if overlap == Overlap::Unmatched {
+        (cap_anchors(&a)?, cap_anchors(&b)?)
+    } else {
+        (None, None)
+    };
     let mut compound: Option<(Geometry, Geometry)> = None;
     for pair in parts {
-        let (left, right) = match pair {
-            (Some(p), Some(q)) => (p.data, q.data),
-            gap if stroke => {
+        let aligned = match pair {
+            (Some(p), Some(q)) => Some((p.data, q.data)),
+            gap if fade => {
                 result.pairs.push(gap);
                 continue;
             }
-            (Some(p), None) => {
-                let collapsed = p.data.collapsed();
-                (p.data, collapsed)
-            }
-            (None, Some(q)) => (q.data.collapsed(), q.data),
+            (Some(p), None) => p
+                .data
+                .collapsed(right_anchors.as_deref())
+                .map(|d| (p.data, d)),
+            (None, Some(q)) => q
+                .data
+                .collapsed(left_anchors.as_deref())
+                .map(|d| (d, q.data)),
             (None, None) => unreachable!(),
+        };
+        let Some((left, right)) = aligned else {
+            crossfade(a, b, result, "a collapsed stroke cap could remain visible");
+            return Ok(());
         };
         if let Some((p, q)) = &mut compound {
             p.append(left);
@@ -306,8 +388,10 @@ fn reconcile(mut a: Path, mut b: Path, result: &mut Prepared) -> Result<(), Erro
         )
     })?;
     align(&mut a, &mut b, true, &mut result.warnings)?;
-    result.warnings.push(if stroke {
+    result.warnings.push(if fade {
         "Separated disjoint stroked subpaths for independent fades.".into()
+    } else if stroke {
+        "Collapsed unmatched subpaths within one compound to preserve overlapping stroke opacity. Inspect the midpoint.".into()
     } else {
         "Collapsed unmatched filled subpaths to points. Inspect the midpoint for intersections."
             .into()
@@ -442,15 +526,20 @@ mod tests {
     }
 
     #[test]
-    fn overlapping_strokes_are_crossfaded_as_whole_compounds() {
+    fn overlapping_strokes_keep_one_paint_when_a_round_cap_fits() {
         let a = strokes("<path d='M2 12H20'/>");
         let b = strokes("<path d='M2 12H20 M11 4V20' opacity='.5'/>");
         let out = prepare(&a, &b, None).unwrap();
-        let [(Some(_), None), (None, Some(target))] = out.pairs.as_slice() else {
+        let [(Some(source), Some(target))] = out.pairs.as_slice() else {
             panic!()
         };
+        assert_eq!(
+            source.data.components().unwrap()[1].bounds(),
+            [11., 12., 11., 12.]
+        );
         assert_eq!(target.data.topology(), (2, 0));
-        assert!(out.warnings.iter().any(|w| w.contains("Crossfading")));
+        assert_eq!(target.style["opacity"], "0.5");
+        assert!(out.warnings.iter().any(|w| w.contains("Collapsed")));
     }
 
     #[test]

@@ -213,7 +213,7 @@ fn numeric(style: &Style, key: &str) -> f64 {
     style.get(key).and_then(|v| v.parse().ok()).unwrap_or(1.)
 }
 
-fn styles(a: &Style, b: &Style) -> Result<(Style, Pose, Pose), Error> {
+pub(super) fn styles(a: &Style, b: &Style) -> Result<(Style, Pose, Pose), Error> {
     if a == b {
         return Ok((a.clone(), Pose::default(), Pose::default()));
     }

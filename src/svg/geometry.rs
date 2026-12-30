@@ -1,6 +1,8 @@
 use super::{Error, number, valid_number};
 use svgtypes::{PathParser, PathSegment, Transform};
 mod align;
+mod editor;
+pub(crate) use editor::edit_schema;
 mod split;
 pub(super) use align::assignment;
 

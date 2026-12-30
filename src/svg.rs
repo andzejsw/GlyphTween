@@ -9,6 +9,7 @@ mod repair;
 mod shapes;
 pub mod timeline;
 mod trim;
+pub(crate) use geometry::edit_schema;
 pub use normalize::Icon;
 #[cfg(test)]
 mod tests;

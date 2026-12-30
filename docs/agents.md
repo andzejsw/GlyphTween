@@ -25,7 +25,7 @@ Try this request with [the input file](inspect.json).
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The focused `animate` and `morph` schemas take 306 and 199 tokens respectively. The full schema grew from 1,076 tokens in 1.0 to 1,250 in 1.1 and 1,422 in 1.2. Cache the full schema when you need several commands. The tokenizer is only used for measurement and is not required by GlyphTween.
+In 1.3 the focused schemas take 129 tokens for `points`, 698 for `edit`, 306 for `animate` and 199 for `morph`. The full schema takes 2,183 tokens, up from 1,422 in 1.2. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -81,6 +81,8 @@ For a short script, `auto` combines preparation and alignment with animation.
 | Command | Main inputs | Result fields |
 |---|---|---|
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
+| [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
+| [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |

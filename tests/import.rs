@@ -238,7 +238,7 @@ fn version_three_keeps_path_transform_order_and_animated_translation() {
 }
 
 #[test]
-fn sampled_presets_and_custom_curves_preserve_excursions_and_endpoints() {
+fn presets_and_custom_curves_preserve_excursions_and_endpoints() {
     let custom = "M0 0 C.1 -.6 .4 -.2 .5 .5 C.6 1.2 .9 1.6 1 1";
     for (curve, at, progress) in [
         ("ANTICIPATE", 0.5, -0.125),
@@ -252,12 +252,11 @@ fn sampled_presets_and_custom_curves_preserve_excursions_and_endpoints() {
     ] {
         let source = sliding_tile(if curve == custom { 2 } else { 1 }, curve);
         let report = glyphtween::execute(json!({"command":"import","source":source})).unwrap();
-        assert!(
-            report["warnings"][0]
-                .as_str()
-                .unwrap()
-                .contains("linear intervals")
-        );
+        if curve == "BOUNCE" {
+            assert!(report["warnings"].to_string().contains("BOUNCE"));
+        } else {
+            assert_eq!(report["warnings"], json!([]), "{curve}");
+        }
         let project = &report["project"];
         assert!(project["tracks"][1]["keyframes"].as_array().unwrap().len() <= 256);
         check_tile(project, 0., 0.);

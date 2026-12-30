@@ -1,0 +1,7 @@
+[
+  {"op":"insert","segment":1,"at":0.5},
+  {"op":"insert","segment":3,"at":0.5},
+  {"op":"split","point":4,"other":2},
+  {"op":"transform","path":1,"matrix":[1,0,0,1,-1,0]},
+  {"op":"transform","path":2,"matrix":[1,0,0,1,1,0]}
+]

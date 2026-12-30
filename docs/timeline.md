@@ -39,7 +39,9 @@ glyphtween morph examples/sun.svg examples/moon.svg --duration 750 --easing boun
 glyphtween animate examples/play.svg examples/pause.svg --easing "M0 0 L0.3 0.6 C0.5 0.7 0.75 1 1 1" -o custom.svg
 ```
 
-The second command reaches 60% progress after 30% of the duration. Progress may move backwards or go outside the endpoints. Color channels and opacities stay in range. Overshoot can move geometry outside the viewBox, so inspect the validation report. The renderer keeps representable cubic segments and approximates excursions with up to 24 linear intervals per segment. Each track allows 256 keys after expansion. Use fewer keyframes or simpler curves if the track exceeds this limit.
+The second command reaches 60% progress after 30% of the duration. Progress may move backwards or go outside the endpoints. Color channels and opacities stay in range. Overshoot can move geometry outside the viewBox, so inspect the validation report.
+
+Anticipation, overshoot and compatible custom curves keep cubic timing across their turning points. Extra keys mark crossings of paint and trim limits. Bounce keeps quadratic timing except for a tiny smoothing interval before each jump and the endpoint, covering one millionth of the source interval each. If a segment cannot be represented as a spline, the renderer uses up to 64 linear intervals. Each track allows 256 keys after expansion. Use fewer keyframes or simpler curves if the track exceeds this limit.
 
 Version 1 projects still work. To edit an older project as a timeline, save a version 2 copy.
 

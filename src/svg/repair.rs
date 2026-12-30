@@ -39,7 +39,7 @@ impl Icon {
         self.check_size()
     }
 
-    fn check_size(&self) -> Result<(), Error> {
+    pub(super) fn check_size(&self) -> Result<(), Error> {
         if self.paths.iter().map(|p| p.data.stats().0).sum::<usize>() > MAX_COMMANDS {
             return Err(Error::unsupported(
                 "TOO_MANY_COMMANDS",

@@ -5,9 +5,6 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 const KEY_LIMIT: usize = 256;
-// ShapeShifter times are integral milliseconds but custom anchors have
-// three decimal places. Microseconds keep every anchor on an integer tick.
-const TICKS: u64 = 1000;
 type Frame = (f64, Value, Option<String>);
 
 fn invalid(hint: &str) -> Error {
@@ -99,8 +96,8 @@ impl Key {
 
 struct Block<'a> {
     kind: &'a str,
-    start: u64,
-    end: u64,
+    start: f64,
+    end: f64,
     from: Key,
     to: Key,
     curve: Curve,
@@ -112,7 +109,6 @@ impl<'a> Block<'a> {
             raw[name]
                 .as_f64()
                 .filter(|&n| n.fract() == 0. && (0.0..=f64::from(duration)).contains(&n))
-                .map(|n| n as u64 * TICKS)
                 .ok_or_else(|| {
                     invalid("Use integer startTime and endTime within the animation duration.")
                 })
@@ -146,11 +142,54 @@ impl<'a> Block<'a> {
         })
     }
 
-    fn fraction(&self, time: u64) -> f64 {
-        (time.clamp(self.start, self.end) - self.start) as f64 / (self.end - self.start) as f64
+    fn millis(&self, x: f64) -> f64 {
+        self.start + (self.end - self.start) * x
     }
 
-    fn at(&self, name: &str, time: u64) -> Result<Value, Error> {
+    fn fraction(&self, time: f64) -> f64 {
+        // Avoid losing a joint to round-off when subtracting a large delay.
+        self.curve
+            .joints()
+            .find(|&x| self.millis(x) == time)
+            .unwrap_or_else(|| {
+                (time.clamp(self.start, self.end) - self.start) / (self.end - self.start)
+            })
+    }
+
+    fn joints(&self, name: &str, times: &mut Vec<f64>) {
+        times.extend([self.start, self.end]);
+        if self.from == self.to {
+            return;
+        }
+        let mut joints: Vec<_> = self.curve.joints().collect();
+        let mut limit = |from: f64, to: f64, bound: f64| {
+            if from != to {
+                self.curve
+                    .crossings((bound - from) / (to - from), &mut joints);
+            }
+        };
+        match (&self.from, &self.to) {
+            (Key::Color(a), Key::Color(b)) => {
+                for (&from, &to) in a.iter().zip(b) {
+                    limit(from.into(), to.into(), 0.);
+                    limit(from.into(), to.into(), 255.);
+                }
+            }
+            (Key::Number(a), Key::Number(b)) => match name {
+                "alpha" | "fillAlpha" | "strokeAlpha" | "trimPathStart" | "trimPathEnd"
+                | "trimPathOffset" => {
+                    limit(*a, *b, 0.);
+                    limit(*a, *b, 1.);
+                }
+                "strokeWidth" => limit(*a, *b, 0.),
+                _ => {}
+            },
+            _ => {}
+        }
+        times.extend(joints.into_iter().map(|x| self.millis(x)));
+    }
+
+    fn at(&self, name: &str, time: f64) -> Result<Value, Error> {
         let t = self.curve.sample(self.fraction(time));
         let value = self.from.interpolate(&self.to, t)?;
         // ShapeShifter applies property constraints after interpolation.
@@ -173,10 +212,10 @@ fn check_continuity(
     layer: &Value,
     name: &str,
     blocks: &mut Vec<Block<'_>>,
-    times: &mut BTreeSet<u64>,
+    times: &mut Vec<f64>,
     warnings: &mut Vec<String>,
 ) -> Result<(), Error> {
-    blocks.sort_by_key(|b| b.start);
+    blocks.sort_by(|a, b| a.start.total_cmp(&b.start));
     let jump = || {
         Error::unsupported(
             "DISCONTINUOUS_BLOCKS",
@@ -197,7 +236,7 @@ fn check_continuity(
         }
     }
     let first = &blocks[0];
-    if first.start > 0 {
+    if first.start > 0. {
         // Default-valued properties are omitted from saved projects.
         let base = match layer.get(name) {
             Some(value) => Key::parse(first.kind, value)?,
@@ -216,12 +255,12 @@ fn check_continuity(
             // Hold the original value up to the last whole millisecond before
             // ShapeShifter switches to the first block's fromValue.
             let end = first.start;
-            times.insert(end - TICKS);
+            times.push(end - 1.);
             blocks.insert(
                 0,
                 Block {
                     kind: "number",
-                    start: end - TICKS,
+                    start: end - 1.,
                     end,
                     from: base,
                     to: Key::Number(*target),
@@ -230,7 +269,7 @@ fn check_continuity(
             );
             let id = layer["id"].as_str().unwrap_or("?");
             warnings.push(format!(
-                "Layer {id} approximates the initial {name} jump at {} ms with a 1 ms linear transition.", end / TICKS
+                "Layer {id} approximates the initial {name} jump at {} ms with a 1 ms linear transition.", end
             ));
         }
     }
@@ -238,12 +277,12 @@ fn check_continuity(
 }
 
 // Each output interval has one easing shared by every animated property.
-// Linear segments can be split exactly. An interrupted nonlinear curve, a
-// non-representable spline or conflicting curves need intermediate samples.
+// When another property inserts a joint, restrict each Bézier to the new
+// interval before checking whether the shared timing is representable.
 fn easing<'a>(
     active: impl Iterator<Item = &'a Block<'a>>,
-    start: u64,
-    end: u64,
+    start: f64,
+    end: f64,
 ) -> Result<Option<String>, ()> {
     let mut css = None;
     for block in active {
@@ -262,6 +301,55 @@ fn easing<'a>(
     Ok(css)
 }
 
+// Match the cosine and its derivative at both ends of each interval.
+// The cubic Hermite error in normalized progress is at most π⁴ h⁴ / 768
+// for a step h measured as a fraction of the source block.
+fn cosine_spline(a: f64, b: f64) -> String {
+    let pi = std::f64::consts::PI;
+    // cos(a)-cos(b) as a product avoids cancellation near the endpoints.
+    let height = (pi * (a + b) * 0.5).sin() * (pi * (b - a) * 0.5).sin();
+    let control = |t: f64| ((pi * t).sin() * pi * (b - a) / (6. * height)).clamp(0., 1.);
+    let (left, right) = (control(a), 1. - control(b));
+    format!("cubic-bezier(0.3333333333333333,{left},0.6666666666666666,{right})")
+}
+
+// Keep the most samples where a straight chord misses the source curve.
+// Check quarter points too, since an S curve can cross its chord at halfway.
+fn sample_times(active: &[&Block], start: f64, end: f64, steps: usize) -> Vec<f64> {
+    let error = |a: f64, b: f64| {
+        let mut worst = 0_f64;
+        for block in active {
+            let value = |t| block.curve.sample(block.fraction(t));
+            let (left, right) = (value(a), value(b));
+            for u in [0.25, 0.5, 0.75] {
+                let source = value(a + (b - a) * u);
+                worst = worst.max((source - (left + (right - left) * u)).abs());
+            }
+        }
+        worst
+    };
+    let mut spans = vec![(start, end, error(start, end))];
+    let mut times = Vec::new();
+    while spans.len() < steps {
+        let (i, &(a, b, worst)) = spans
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.2.total_cmp(&b.2))
+            .unwrap();
+        if worst < 0.0001 {
+            break;
+        }
+        let mid = a + (b - a) * 0.5;
+        if mid == a || mid == b {
+            break;
+        }
+        times.push(mid);
+        spans[i] = (a, mid, error(a, mid));
+        spans.push((mid, b, error(mid, b)));
+    }
+    times
+}
+
 pub(super) fn frames(
     layer: &Value,
     blocks: &[&Value],
@@ -272,13 +360,25 @@ pub(super) fn frames(
         return Err(invalid("Provide a layer object and a positive duration."));
     }
     let mut tracks = BTreeMap::<&str, Vec<Block>>::new();
-    let total = u64::from(duration) * TICKS;
-    let mut times = BTreeSet::from([0, total]);
+    // Bézier extrema can fall between microseconds. Preserve their times
+    // as fractional milliseconds until converting to project key fractions.
+    let total = f64::from(duration);
+    let mut times = vec![0., total];
+    let mut bounce = BTreeSet::new();
     let limit = || {
         Error::unsupported(
             "IMPORT_KEY_LIMIT",
             "Simplify this layer to at most 256 keyframes.",
         )
+    };
+    let check_limit = |times: &mut Vec<f64>| {
+        times.sort_by(f64::total_cmp);
+        times.dedup();
+        if times.len() > KEY_LIMIT {
+            Err(limit())
+        } else {
+            Ok(())
+        }
     };
     for raw in blocks {
         let name = raw["propertyName"]
@@ -289,63 +389,104 @@ pub(super) fn frames(
             err.hint = format!("Layer {} ({name}): {}", layer["id"], err.hint);
             err
         })?;
-        times.extend([block.start, block.end]);
-        for x in block.curve.joints() {
-            times.insert(block.start + ((block.end - block.start) as f64 * x).round() as u64);
+        block.joints(name, &mut times);
+        if raw["interpolator"] == "BOUNCE" && block.from != block.to {
+            bounce.insert(name);
         }
         if times.len() > KEY_LIMIT {
-            return Err(limit());
+            check_limit(&mut times)?;
         }
         tracks.entry(name).or_default().push(block);
     }
     for (name, blocks) in &mut tracks {
         check_continuity(layer, name, blocks, &mut times, warnings)?;
-        if times.len() > KEY_LIMIT {
-            return Err(limit());
-        }
     }
-    let times: Vec<_> = times.into_iter().collect();
-    let mut keys = BTreeMap::new();
+    check_limit(&mut times)?;
+    let id = layer["id"].as_str().unwrap_or("?");
+    if !bounce.is_empty() {
+        warnings.push(format!(
+            "Approximated BOUNCE on layer {id} ({}) by smoothing the last millionth of the block before each jump and the endpoint.",
+            bounce.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    let mut keys = Vec::new();
     let mut sampled = Vec::new();
     let mut sampled_properties = BTreeSet::new();
     for interval in times.windows(2) {
         let (start, end) = (interval[0], interval[1]);
         match easing(tracks.values().flatten(), start, end) {
             Ok(css) => {
-                keys.insert(start, css);
+                keys.push((start, css));
             }
             Err(()) => {
+                let mut active = Vec::new();
                 for (&name, blocks) in &tracks {
-                    if blocks
+                    if let Some(block) = blocks
                         .iter()
-                        .any(|b| b.start <= start && end <= b.end && b.from != b.to)
+                        .find(|b| b.start <= start && end <= b.end && b.from != b.to)
                     {
-                        sampled_properties.insert(name);
+                        active.push((name, block));
                     }
                 }
-                sampled.push((start, end));
-                keys.insert(start, None);
+                sampled.push((keys.len(), start, end, active));
+                keys.push((start, None));
             }
         }
     }
-    keys.insert(total, None);
+    keys.push((total, None));
     if !sampled.is_empty() {
-        let steps = ((KEY_LIMIT - keys.len()) / sampled.len() + 1).min(24) as u64;
+        let steps = ((KEY_LIMIT - keys.len()) / sampled.len() + 1).min(64);
         if steps < 2 {
             return Err(limit());
         }
-        for (start, end) in sampled {
-            let n = steps.min(end - start);
-            for i in 1..n {
-                let delta = (end - start) * i / n;
-                keys.insert(start + delta, None);
+        let mut cosines = BTreeSet::new();
+        let pieces = steps.min(16);
+        for (index, start, end, active) in sampled {
+            let first = active[0].1;
+            if active.iter().all(|(_, b)| {
+                matches!(b.curve, Curve::Cosine) && b.start == first.start && b.end == first.end
+            }) {
+                cosines.extend(active.iter().map(|(name, _)| *name));
+                let mut a = start;
+                for i in 1..=pieces {
+                    let b = if i == pieces {
+                        end
+                    } else {
+                        start + (end - start) * i as f64 / pieces as f64
+                    };
+                    if b <= a {
+                        continue;
+                    }
+                    let (u, v) = (first.fraction(a), first.fraction(b));
+                    let spline = (v > u).then(|| cosine_spline(u, v));
+                    if a == start {
+                        keys[index].1 = spline;
+                    } else {
+                        keys.push((a, spline));
+                    }
+                    a = b;
+                }
+            } else {
+                sampled_properties.extend(active.iter().map(|(name, _)| *name));
+                let blocks: Vec<_> = active.into_iter().map(|(_, b)| b).collect();
+                for time in sample_times(&blocks, start, end, steps) {
+                    keys.push((time, None));
+                }
             }
         }
-        warnings.push(format!(
-            "Approximated easing on layer {} ({}) with up to {steps} linear intervals per segment. Check intermediate frames.",
-            layer["id"].as_str().unwrap_or("?"),
+        keys.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if !cosines.is_empty() {
+            warnings.push(format!(
+                "Approximated ACCELERATE_DECELERATE on layer {id} ({}) with up to {pieces} cubic intervals per segment.",
+                cosines.into_iter().collect::<Vec<_>>().join(", ")
+            ));
+        }
+        if !sampled_properties.is_empty() {
+            warnings.push(format!(
+            "Approximated easing on layer {id} ({}) with up to {steps} linear intervals per segment. Check intermediate frames.",
             sampled_properties.into_iter().collect::<Vec<_>>().join(", ")
         ));
+        }
     }
     let mut out = Vec::with_capacity(keys.len());
     let mut bytes = 0;
@@ -364,7 +505,7 @@ pub(super) fn frames(
                 "Reduce geometry or keyframes to fit the 16 MiB layer limit.",
             ));
         }
-        out.push((time as f64 / TICKS as f64, frame, ease));
+        out.push((time, frame, ease));
     }
     Ok(out)
 }

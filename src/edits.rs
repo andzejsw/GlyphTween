@@ -4,6 +4,7 @@ use crate::{
     usage,
 };
 use lexopt::prelude::*;
+use serde_json::json;
 use std::path::{Path, PathBuf};
 
 pub fn mapping(value: String) -> Result<Vec<usize>, Error> {
@@ -33,23 +34,30 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let mut subpath = None;
     let mut shift = None;
     let mut map = None;
+    let mut ops = None;
+    let mut machine = false;
+    let indexed = matches!(cmd, "points" | "shift" | "reverse");
     while let Some(arg) = args.next()? {
         match arg {
             Value(f) => files.push(f.into()),
-            Long("force") if !force => force = true,
+            Long("force") if cmd != "points" && !force => force = true,
+            Long("json") if matches!(cmd, "points" | "edit") && !machine => machine = true,
+            Long("ops") if cmd == "edit" && ops.is_none() => {
+                ops = Some(PathBuf::from(args.value()?))
+            }
             Long("map") if cmd == "fix" && map.is_none() => {
                 map = Some(mapping(args.value()?.string()?)?)
             }
             Long("output-dir") if cmd == "fix" && output.is_none() => {
                 output = Some(PathBuf::from(args.value()?))
             }
-            Short('o') | Long("output") if cmd != "fix" && output.is_none() => {
+            Short('o') | Long("output") if !matches!(cmd, "fix" | "points") && output.is_none() => {
                 output = Some(PathBuf::from(args.value()?))
             }
-            Long("path") if cmd != "fix" && path.is_none() => {
+            Long("path") if indexed && path.is_none() => {
                 path = Some(args.value()?.parse::<usize>()?)
             }
-            Long("subpath") if cmd != "fix" && subpath.is_none() => {
+            Long("subpath") if indexed && subpath.is_none() => {
                 subpath = Some(args.value()?.parse::<usize>()?)
             }
             Long("points") if cmd == "shift" && shift.is_none() => {
@@ -84,7 +92,38 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
         let [file] = files.as_slice() else {
             return Err(usage("Provide one input SVG."));
         };
+        if cmd == "points" {
+            let result = crate::execute(json!({"command":"points","svg":project::svg(file)?,
+                "path":path.unwrap_or(1),"subpath":subpath.unwrap_or(1)}))?;
+            println!("{result}");
+            return Ok(());
+        }
         let destination = output.ok_or_else(|| usage("Missing --output."))?;
+        if cmd == "edit" {
+            let ops = ops.ok_or_else(|| usage("Missing --ops."))?;
+            let array = match ops.to_str() {
+                Some(s) if s.trim_start().starts_with('[') => {
+                    serde_json::from_str(s).map_err(|e| {
+                        Error::invalid("INVALID_JSON", format!("Check the inline edit array. {e}"))
+                    })?
+                }
+                _ => crate::automation::read(&ops)?,
+            };
+            let mut result =
+                crate::execute(json!({"command":"edit","svg":project::svg(file)?,"ops":array}))?;
+            project::write(&destination, result["svg"].as_str().unwrap(), force)?;
+            if machine {
+                result.as_object_mut().unwrap().remove("svg");
+                result["output"] = json!(destination.to_string_lossy());
+                println!("{result}");
+            } else {
+                for note in result["warnings"].as_array().unwrap() {
+                    eprintln!("{}", note.as_str().unwrap());
+                }
+                eprintln!("Wrote {}", destination.display());
+            }
+            return Ok(());
+        }
         let path = path.ok_or_else(|| usage("Missing --path."))?;
         let points = if cmd == "shift" {
             shift.ok_or_else(|| usage("Missing --points."))?

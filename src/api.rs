@@ -13,6 +13,8 @@ use std::num::NonZeroU32;
 struct Command(&'static str, &'static str, &'static str);
 const COMMANDS: &[Command] = &[
     Command("inspect", "svg", ""),
+    Command("points", "svg", "path subpath"),
+    Command("edit", "svg ops", ""),
     Command("normalize", "svg", "viewBox cubic"),
     Command("check", "from to", ""),
     Command("fix", "from to", "map"),
@@ -50,6 +52,10 @@ fn issue(msg: impl Into<String>) -> Error {
 fn selectable(name: &str) -> &'static [&'static str] {
     match name {
         "inspect" => &["viewBox", "paths", "subpaths", "commands"],
+        "points" => &[
+            "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
+        ],
+        "edit" => &["svg", "edits", "paths", "warnings"],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
@@ -69,6 +75,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
 fn shape(name: &str) -> Value {
     match name {
         "project" | "source" => json!({"type":"object"}),
+        "ops" => svg::edit_schema(),
         "easing" => json!({"type":"string","maxLength":65536}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
         "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
@@ -383,6 +390,10 @@ pub fn execute(request: Value) -> Result<Value, Error> {
     }
     let mut result = match name {
         "inspect" => Icon::normalize(r.text("svg")?, None, false)?.inspect(),
+        "points" => Icon::normalize(r.text("svg")?, None, true)?
+            .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
+        "edit" => Icon::normalize(r.text("svg")?, None, true)?
+            .apply_edits(&fields["ops"], include("svg"))?,
         "normalize" => {
             let target = r
                 .opt::<[f64; 4]>("viewBox")?

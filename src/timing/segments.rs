@@ -1,7 +1,7 @@
 //! Split a timing curve into intervals expressible by SVG keySplines.
 //! Coordinates in value space may leave [0,1] even though time cannot.
 use super::{Easing, curve::Curve};
-use crate::Error;
+use crate::{Error, svg::pose::Pose};
 
 pub(crate) struct Segment {
     pub start: f64,
@@ -12,11 +12,62 @@ pub(crate) struct Segment {
 }
 
 pub(crate) fn segments(name: &str, reverse: bool) -> Result<Vec<Segment>, Error> {
+    build(name, reverse, None)
+}
+
+pub(crate) fn segments_for_poses(
+    name: &str,
+    reverse: bool,
+    from: &Pose,
+    to: &Pose,
+) -> Result<Vec<Segment>, Error> {
+    build(
+        name,
+        reverse,
+        Some(if reverse { (to, from) } else { (from, to) }),
+    )
+}
+
+fn clamp_joints(curve: &Curve, a: &Pose, b: &Pose, times: &mut Vec<f64>) {
+    let mut limit = |from: f64, to: f64, bound: f64| {
+        if from != to {
+            curve.crossings((bound - from) / (to - from), times);
+        }
+    };
+    for (from, to) in [
+        (a.opacity, b.opacity),
+        (a.fill_opacity, b.fill_opacity),
+        (a.stroke_opacity, b.stroke_opacity),
+        (a.trim_start, b.trim_start),
+        (a.trim_end, b.trim_end),
+    ] {
+        limit(from, to, 0.);
+        limit(from, to, 1.);
+    }
+    limit(a.trim_end - a.trim_start, b.trim_end - b.trim_start, 0.);
+    if let Some((from, to)) = a.stroke_width.zip(b.stroke_width) {
+        limit(from, to, 0.);
+    }
+    let channels = |s: &str| {
+        let c = s.parse::<svgtypes::Color>().unwrap(); // Poses already validated.
+        [c.red, c.green, c.blue]
+    };
+    for (from, to) in [(&a.fill, &b.fill), (&a.stroke, &b.stroke)] {
+        if let (Some(a), Some(b)) = (from, to) {
+            for (x, y) in channels(a).into_iter().zip(channels(b)) {
+                limit(x.into(), y.into(), 0.);
+                limit(x.into(), y.into(), 255.);
+            }
+        }
+    }
+}
+
+fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec<Segment>, Error> {
     let curve = match name.trim() {
-        "anticipate" => Curve::Anticipate,
-        "overshoot" => Curve::Overshoot,
-        "anticipate-overshoot" => Curve::AnticipateOvershoot,
-        "bounce" => Curve::Bounce,
+        "anticipate" => Curve::parse("ANTICIPATE")?,
+        "overshoot" => Curve::parse("OVERSHOOT")?,
+        "anticipate-overshoot" => Curve::parse("ANTICIPATE_OVERSHOOT")?,
+        "bounce" => Curve::parse("BOUNCE")?,
         s if s.starts_with(['M', 'm']) => Curve::parse(s)?,
         s => {
             let easing = Easing::parse(s)?;
@@ -32,8 +83,13 @@ pub(crate) fn segments(name: &str, reverse: bool) -> Result<Vec<Segment>, Error>
     let mut joints = vec![0.];
     joints.extend(curve.joints());
     joints.push(1.);
+    if let Some((a, b)) = poses {
+        clamp_joints(&curve, a, b, &mut joints);
+        joints.sort_by(f64::total_cmp);
+        joints.dedup();
+    }
     let mut result = Vec::new();
-    let steps = 24.min(255 / (joints.len() - 1));
+    let steps = (255 / (joints.len() - 1)).clamp(1, 64);
     for times in joints.windows(2) {
         let (start, end) = (times[0], times[1]);
         let exact = curve.exact(start, end);

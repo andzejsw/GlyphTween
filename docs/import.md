@@ -37,7 +37,17 @@ The block's `interpolator` may be a path string such as `M0 0 C.1 0 .4 .75 .5 .7
 
 Use one open path from `(0,0)` to `(1,1)` with 1–32 line, quadratic or cubic segments. Anchor x coordinates must increase strictly. As in ShapeShifter, coordinates are rounded to three decimals and control points are confined horizontally to their segment. Convert easing arcs to cubics first. Unknown preset names and invalid paths return errors.
 
-`BOUNCE`, `ANTICIPATE`, `OVERSHOOT`, `ANTICIPATE_OVERSHOOT` and `ACCELERATE_DECELERATE` use up to 24 linear intervals per segment. The same approximation applies to conflicting simultaneous curves, interrupted nonlinear curves and custom segments that exceed the timeline's cubic easing range. A warning identifies each sampled layer. Check fast turns in the preview, especially near the 256-keyframe limit. Transforms and path geometry can travel beyond their endpoints. Opacity and trim fractions stay within 0–1, and stroke widths stay nonnegative.
+`ANTICIPATE`, `OVERSHOOT` and `ANTICIPATE_OVERSHOOT` now retain their polynomial timing. GlyphTween splits curves at turning points and restricts a spline to the part between consecutive keys. This keeps compatible custom curves intact even when another property inserts a key. The importer adds keys where a value reaches a paint or trim limit. Transforms and path geometry can travel beyond their endpoints. Opacity and trim fractions stay within 0–1, and stroke widths stay nonnegative.
+
+The importer reports remaining approximations in `warnings`.
+
+| Case | Handling |
+|---|---|
+| `BOUNCE` | Preserve the quadratic arcs. Smooth the small discontinuities from rounded constants over the last millionth of the block before each jump and the endpoint. |
+| `ACCELERATE_DECELERATE` alone or shared by synchronized properties | Match the cosine value and slope at the ends of up to 16 cubic intervals. With 16 intervals, normalized progress error on the test curve stays below 0.000002. |
+| Conflicting easing on one layer or unrepresentable intervals | Use up to 64 linear intervals per segment, placing more samples where a straight line misses the curve most. |
+
+Each layer allows 256 keys. Dense input can leave fewer intervals for approximation. Check fast turns in a preview. Colors are still quantized to 8-bit channels.
 
 ## Sample results
 

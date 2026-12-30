@@ -15,6 +15,8 @@ Usage:
   glyphtween schema [--command NAME] [--json]
   glyphtween mcp                       Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
+  glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
+  glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
@@ -44,7 +46,8 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Machine-readable inspect, check, morph, import or validate result
+  --json              Machine-readable inspect, edit, check, morph, import or validate result
+  --ops FILE          Ordered JSON edits from a file, stdin (-), or an inline array
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
   --auto              Try to match and align input geometry before animation
@@ -154,7 +157,7 @@ fn run() -> Result<(), Error> {
     if matches!(command, "inspect" | "normalize") {
         return prepare(command, args);
     }
-    if matches!(command, "fix" | "reverse" | "shift") {
+    if matches!(command, "fix" | "reverse" | "shift" | "points" | "edit") {
         return edits::run(command, args);
     }
     if !matches!(command, "check" | "animate" | "frame" | "migrate") {
@@ -319,7 +322,9 @@ pub fn run_cli() -> ExitCode {
     let machine = cmd == "run"
         || cmd == "batch"
         || cmd == "schema"
+        || cmd == "points"
         || ((cmd == "check"
+            || cmd == "edit"
             || cmd == "inspect"
             || cmd == "validate"
             || cmd == "import"

@@ -241,8 +241,12 @@ impl Track {
         let mut times = vec![anchors[0]];
         for (i, pair) in ordered.windows(2).enumerate() {
             let f = if self.reverse { pair[1] } else { pair[0] };
-            let pieces =
-                crate::timing::segments(f.easing.as_deref().unwrap_or("linear"), self.reverse)?;
+            let pieces = crate::timing::segments_for_poses(
+                f.easing.as_deref().unwrap_or("linear"),
+                self.reverse,
+                &pair[0].pose,
+                &pair[1].pose,
+            )?;
             if times.len() + pieces.len() > 256 {
                 return Err(invalid(
                     "Use at most 256 keys per track after sampling complex easing curves.",

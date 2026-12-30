@@ -107,7 +107,7 @@ This returns an animated SVG and Android XML in order. Check each result. A sing
 
 For edits, remember a project and use one `pipeline` request to edit, validate and export. See [compact requests](docs/agents.md#compact-requests-in-113) or run `glyphtween spec short`.
 
-Node.js hosts can get the [file adapter](docs/agents.md#file-based-clients) with `glyphtween spec android-client`. It groups independent actions, reads shared files once per batch and saves the XML locally. The model receives paths, warnings and per-file errors.
+Node.js hosts can get the [file adapter](docs/agents.md#file-based-clients) with `glyphtween spec android-client`. It groups independent actions by byte size, reuses shared inputs within each batch and saves XML locally. The model receives paths, warnings and per-file errors.
 
 ## Agent workflows in 1.1.2
 

@@ -239,12 +239,16 @@ fn overlap<'a>(
             bounds.push((p.data.curve_bounds()?, other.is_none()));
         }
     }
-    // Include cap radius and SVG's default miter limit in the separation test.
+    // Include cap radius and the actual miter limit in the separation test.
     let mut padding = 0.;
     if style.contains_key("stroke") {
         padding = stroke_width(style)
             * if !style.contains_key("stroke-linejoin") && joins {
-                4.
+                style
+                    .get("stroke-miterlimit")
+                    .and_then(|v| v.parse::<f64>().ok())
+                    .unwrap_or(4.)
+                    .max(std::f64::consts::SQRT_2)
             } else if style.get("stroke-linecap").is_some_and(|s| s == "square") {
                 std::f64::consts::SQRT_2
             } else {

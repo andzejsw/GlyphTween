@@ -1,6 +1,7 @@
-//! Import a ShapeShifter v1–3 document into an editable, standalone v2 project.
+//! Import ShapeShifter or XML artwork into an editable, standalone v2 project.
 mod blocks;
 mod layer;
+mod vector;
 
 use crate::{
     Error, HELP, project,
@@ -176,6 +177,13 @@ impl<'a> Importer<'a> {
 }
 
 pub(crate) fn convert(doc: &Value) -> Result<(Spec, Vec<String>), Error> {
+    if let Some(xml) = doc.as_str() {
+        let parsed = crate::svg::xml(xml)?;
+        if parsed.root_element().has_tag_name("svg") {
+            return crate::svg::Icon::import_svg(parsed.root_element()).map(|s| (s, Vec::new()));
+        }
+        return vector::convert(&parsed);
+    }
     // All versions use the same structure. ShapeShifter raises the version
     // when it writes custom curves (2) or transforms on paths (3).
     match doc.get("version") {
@@ -272,10 +280,15 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             _ => return Err(arg.unexpected().into()),
         }
     }
-    let input = input.ok_or_else(|| usage("Provide a ShapeShifter project."))?;
+    let input =
+        input.ok_or_else(|| usage("Provide a ShapeShifter project, VectorDrawable or SVG."))?;
     let dest = dest.ok_or_else(|| usage("Provide an output file with -o."))?;
-    let doc: Value =
-        serde_json::from_str(&project::asset(&input)?).map_err(|e| bad(e.to_string()))?;
+    let data = project::asset(&input)?;
+    let doc: Value = if data.trim_start().starts_with('<') {
+        Value::String(data)
+    } else {
+        serde_json::from_str(&data).map_err(|e| bad(e.to_string()))?
+    };
     let (spec, warnings) = convert(&doc)?;
     project::write(&dest, &project::encode(&spec)?, force)?;
     if json {

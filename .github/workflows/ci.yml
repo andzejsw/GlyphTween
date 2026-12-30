@@ -51,6 +51,16 @@ jobs:
           test -f "$ANDROID_JAR"
           cargo test --locked --test android -- --ignored
 
+      - name: Check optional MCP executable size
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --features mcp
+          bin=target/release/glyphtween
+          if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
+          size=$(wc -c < "$bin")
+          echo "MCP · $size bytes" >> "$GITHUB_STEP_SUMMARY"
+          if (( size >= 2000000 )); then echo "MCP executable exceeds size budget"; exit 1; fi
       - name: Build release
         run: cargo build --release --locked
 
@@ -100,6 +110,13 @@ jobs:
           "./$name" morph examples/sun.svg examples/moon.svg --duration 400 --strict -o day-night.svg --json
           "./$name" validate day-night.svg --frames 13 --strict --json
           "./$name" import docs/orbit.shapeshifter -o orbit.json --json
+          "./$name" import examples/needle.xml -o needle.json --json
+          "./$name" export needle.svg --project needle.json
+          "./$name" import examples/horizon.svg -o horizon.json --json
+          "./$name" export horizon.xml --project horizon.json --format vector
+          "./$name" import horizon.xml -o roundtrip.json --json
+          "./$name" validate roundtrip.json --frames 3 --strict --json
+          "./$name" export checkmark.xml --project docs/checkmark.json --format avd
           "./$name" validate orbit.json --frames 9 --strict --json
           "./$name" preview orbit.json --frames 9 --columns 3 -o preview.png
           test -s preview.png

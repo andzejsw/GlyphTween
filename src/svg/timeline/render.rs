@@ -156,7 +156,7 @@ impl Samples {
         n
     }
 
-    fn paths(&self, motion: &Motion, out: &mut String) {
+    fn paths(&self, motion: &Motion, out: &mut String, android: bool) {
         let fill_alpha = motion.poses.iter().any(|p| p.fill_opacity != 1.);
         let stroke_alpha = motion.poses.iter().any(|p| p.stroke_opacity != 1.);
         for (i, p) in motion.intervals[0].paths.iter().enumerate() {
@@ -181,12 +181,20 @@ impl Samples {
                 }
                 if let Some(&length) = motion.lengths.get(i) {
                     let pose = &key.pose;
-                    let (dash, offset) =
-                        trim::dash(length, pose.trim_start, pose.trim_end, pose.trim_offset);
-                    style.insert("stroke-dasharray", dash);
-                    style.insert("stroke-dashoffset", offset);
-                    if self.keys.len() == 1 && pose.trim_start == pose.trim_end {
-                        style.insert("stroke", "none".to_owned());
+                    // The SVG dash phase combines two independent values. Preserve
+                    // all three native fractions on the internal Android route.
+                    if android {
+                        style.insert("trim-start", pose.trim_start.to_string());
+                        style.insert("trim-end", pose.trim_end.to_string());
+                        style.insert("trim-offset", pose.trim_offset.to_string());
+                    } else {
+                        let (dash, offset) =
+                            trim::dash(length, pose.trim_start, pose.trim_end, pose.trim_offset);
+                        style.insert("stroke-dasharray", dash);
+                        style.insert("stroke-dashoffset", offset);
+                        if self.keys.len() == 1 && pose.trim_start == pose.trim_end {
+                            style.insert("stroke", "none".to_owned());
+                        }
                     }
                 }
                 styles.push(style);
@@ -209,13 +217,17 @@ impl Samples {
 
 impl Timeline {
     pub fn frame(&self, t: f64) -> String {
-        self.render(Some(t))
+        self.render(Some(t), false)
     }
     pub fn animate(&self) -> String {
-        self.render(None)
+        self.render(None, false)
     }
 
-    fn render(&self, t: Option<f64>) -> String {
+    pub(crate) fn for_android(&self, at: Option<f64>) -> String {
+        self.render(at, true)
+    }
+
+    fn render(&self, t: Option<f64>, android: bool) -> String {
         let mut out = header(self.viewport);
         let mut clock = format!(
             r#"dur="{}ms" begin="{}ms" fill="freeze""#,
@@ -227,7 +239,7 @@ impl Timeline {
         for (i, track) in self.tracks.iter().enumerate() {
             if track.mask {
                 let mut paths = String::new();
-                track.samples(t, &clock).paths(track, &mut paths);
+                track.samples(t, &clock).paths(track, &mut paths, android);
                 let clip = paths.replace("fill-rule=", "clip-rule=");
                 writeln!(
                     out,
@@ -243,13 +255,13 @@ impl Timeline {
             }
         }
         for &root in &self.roots {
-            self.layer(root, t, &clock, &mut out);
+            self.layer(root, t, &clock, &mut out, android);
         }
         out.push_str("</svg>\n");
         out
     }
 
-    fn layer(&self, index: usize, t: Option<f64>, clock: &str, out: &mut String) {
+    fn layer(&self, index: usize, t: Option<f64>, clock: &str, out: &mut String, android: bool) {
         let track = &self.tracks[index];
         let keys = track.samples(t, clock);
         let mut groups = keys.groups(out);
@@ -258,10 +270,10 @@ impl Timeline {
             groups += 1;
         }
         if !track.mask {
-            keys.paths(track, out);
+            keys.paths(track, out, android);
         }
         for &child in &track.children {
-            self.layer(child, t, clock, out);
+            self.layer(child, t, clock, out, android);
         }
         for _ in 0..groups {
             out.push_str("</g>\n");

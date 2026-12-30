@@ -6,6 +6,7 @@ use super::{
 use roxmltree::Node;
 use svgtypes::Transform;
 
+mod artwork;
 mod instances;
 
 pub struct Icon {
@@ -17,7 +18,35 @@ impl Icon {
     pub fn normalize(input: &str, target: Option<[f64; 4]>, cubic: bool) -> Result<Self, Error> {
         let doc = document(input)?;
         let root = doc.root_element();
-        if doc.descendants().any(|n| n.is_pi()) {
+        let source = Self::source(root)?;
+        let viewport = target.unwrap_or(source);
+        let mut builder = Builder {
+            instances: instances::Instances::resolve(root, false)?,
+            paths: Vec::new(),
+            count: 0,
+            cubic,
+        };
+        builder.visit(
+            root,
+            &Style::new(),
+            fit(source, viewport),
+            0,
+            Purpose::Artwork,
+        )?;
+        if builder.paths.is_empty() {
+            return Err(Error::invalid(
+                "NO_PATHS",
+                "Add at least one path or shape.",
+            ));
+        }
+        Ok(Self {
+            viewport,
+            paths: builder.paths,
+        })
+    }
+
+    fn source(root: Node<'_, '_>) -> Result<[f64; 4], Error> {
+        if root.document().descendants().any(|n| n.is_pi()) {
             return Err(Error::unsupported(
                 "UNSUPPORTED_CONTENT",
                 "Remove XML processing instructions.",
@@ -40,24 +69,7 @@ impl Icon {
             };
             [0., 0., dimension("width")?, dimension("height")?]
         };
-        let viewport = target.unwrap_or(source);
-        let mut builder = Builder {
-            instances: instances::Instances::resolve(root)?,
-            paths: Vec::new(),
-            count: 0,
-            cubic,
-        };
-        builder.visit(root, &Style::new(), fit(source, viewport), 0)?;
-        if builder.paths.is_empty() {
-            return Err(Error::invalid(
-                "NO_PATHS",
-                "Add at least one path or shape.",
-            ));
-        }
-        Ok(Self {
-            viewport,
-            paths: builder.paths,
-        })
+        Ok(source)
     }
 
     pub fn render(&self) -> String {
@@ -142,6 +154,13 @@ fn scale_stroke(style: &mut Style, t: Transform) -> Result<(), Error> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Purpose {
+    Artwork,
+    Clip,
+    Bounds,
+}
+
 struct Builder<'a, 'input> {
     instances: instances::Instances<'a, 'input>,
     paths: Vec<Path>,
@@ -156,21 +175,25 @@ impl<'a, 'input> Builder<'a, 'input> {
         inherited: &Style,
         parent: Transform,
         depth: usize,
+        purpose: Purpose,
     ) -> Result<(), Error> {
         let tag = node.tag_name().name();
         instances::check_depth(depth)?;
         let target = self.instances.target(node)?;
-        if matches!(tag, "defs" | "title" | "desc") {
+        if matches!(tag, "defs" | "title" | "desc" | "clipPath") {
             return Ok(());
         }
-        let (mut style, transform) = presentation(node, inherited)?;
+        let (mut style, transform) = presentation(node, inherited, purpose != Purpose::Artwork)?;
+        if purpose == Purpose::Clip && style.remove("clip-path").is_some_and(|s| s != "none") {
+            return Err(artwork::nested());
+        }
         let matrix = compose(parent, transform)?;
         if let Some(target) = target {
             // Inherit from the use site, never from the template's ancestors.
-            self.visit(target, &style, matrix, depth + 1)?;
+            self.visit(target, &style, matrix, depth + 1, purpose)?;
         } else if depth == 0 || tag == "g" {
             for child in node.children().filter(Node::is_element) {
-                self.visit(child, &style, matrix, depth + 1)?;
+                self.visit(child, &style, matrix, depth + 1, purpose)?;
             }
         } else {
             let index = self.paths.len() + 1;
@@ -180,17 +203,35 @@ impl<'a, 'input> Builder<'a, 'input> {
                     format!("Use at most {MAX_PATHS} paths."),
                 ));
             }
-            scale_stroke(&mut style, matrix).map_err(|e| e.at_path(index))?;
+            if purpose != Purpose::Artwork {
+                // SVG clip geometry uses clip-rule and ignores paint.
+                let rule = style.remove("clip-rule");
+                style.clear();
+                if let Some(rule) = rule {
+                    style.insert("fill-rule", rule);
+                }
+            } else {
+                scale_stroke(&mut style, matrix).map_err(|e| e.at_path(index))?;
+            }
             let d = shapes::path_data(node).map_err(|e| e.at_path(index))?;
-            let data = Geometry::parse_normalized(&d, &mut self.count, matrix, self.cubic)
-                .map_err(|e| e.at_path(index))?;
+            let data = Geometry::parse_normalized(
+                &d,
+                &mut self.count,
+                matrix,
+                self.cubic || purpose == Purpose::Bounds,
+            )
+            .map_err(|e| e.at_path(index))?;
             self.paths.push(Path { style, data });
         }
         Ok(())
     }
 }
 
-fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transform), Error> {
+fn presentation(
+    node: Node<'_, '_>,
+    inherited: &Style,
+    layered: bool,
+) -> Result<(Style, Transform), Error> {
     let tag = node.tag_name().name();
     if node.tag_name().namespace() != node.document().root_element().tag_name().namespace() {
         return Err(Error::unsupported(
@@ -229,6 +270,23 @@ fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transfo
         tag
     };
     let mut style = inherited.clone();
+    let apply = |s: &mut Style, key: &str, v: &str| -> Result<(), Error> {
+        if layered {
+            match key {
+                "clip-path" => {
+                    s.insert("clip-path", v.into());
+                    return Ok(());
+                }
+                "clip-rule" if matches!(v, "evenodd" | "nonzero") => {
+                    s.insert("clip-rule", v.into());
+                    return Ok(());
+                }
+                "opacity" => return property(s, "path", key, v),
+                _ => {}
+            }
+        }
+        property(s, style_tag, key, v)
+    };
     for attr in node.attributes() {
         let name = attr.name();
         if tag == "use"
@@ -244,6 +302,7 @@ fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transfo
             ));
         }
         if matches!(name, "id" | "transform" | "style")
+            || (layered && tag == "clipPath" && name == "clipPathUnits")
             || (tag == "use" && matches!(name, "x" | "y"))
             || (node == node.document().root_element()
                 && matches!(name, "width" | "height" | "viewBox"))
@@ -251,7 +310,7 @@ fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transfo
         {
             continue;
         }
-        property(&mut style, style_tag, name, attr.value().trim())?;
+        apply(&mut style, name, attr.value().trim())?;
     }
     // Inline CSS declarations take precedence over presentation attributes.
     for rule in node
@@ -264,7 +323,7 @@ fn presentation(node: Node<'_, '_>, inherited: &Style) -> Result<(Style, Transfo
         let (key, value) = rule
             .split_once(':')
             .ok_or_else(|| Error::invalid("INVALID_STYLE", "Use name: value pairs in style."))?;
-        property(&mut style, style_tag, key.trim(), value.trim())?;
+        apply(&mut style, key.trim(), value.trim())?;
     }
     Ok((style, transform))
 }

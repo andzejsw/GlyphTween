@@ -1,4 +1,4 @@
-# GlyphTween 1.3 verification
+# GlyphTween 1.4 verification
 
 ## Install or check a build
 
@@ -50,6 +50,14 @@ cargo test --locked --all-features --test automation
 - Stroke tests compare premultiplied pixel channels at both endpoints and the midpoint, in both directions. They cover translucent intersections, holes, round and square cap coverage, incompatible paints and the warned crossfade.
 - Easing tests compare both project and exported SVG samples with source polynomials and custom curves. The cosine import test checks 97 times against the cosine formula. See [remaining approximations](import.md#custom-easing-and-approximations).
 - The packaged CLI runs [the five-edit example](geometry.md) and validates a morph from its output to the pause icon. Batch and MCP tests apply the same edits through the JSON interface.
+
+## Android and SVG compatibility
+
+Run `cargo test --locked --test svg_import --test vector_import --test android` to check the [XML workflows](xml.md). The optional AAPT2 test also exercises animated clipping, native trims, fractional timing, bounce and imported drawables. The [SDK instructions](../README.md#export-for-an-app-or-game) explain how to run it.
+
+For 1.4 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2. In 1.3 only Play to Pause and Morphing Animals exported to Android. The extra three use clips or trimming.
+
+For each project we sampled nine evenly spaced times including both endpoints. At each time we exported a static VectorDrawable, re-imported it and rendered both versions to 128 px PNGs with GlyphTween. All 45 image pairs matched byte for byte. This checks the conversion within GlyphTween. Neither AAPT2 nor these samples verify playback on Android hardware.
 
 ## Independent icon samples
 

@@ -244,6 +244,7 @@ fn malformed_requests_return_json_and_never_resolve_svg_filenames() {
 #[test]
 fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let dir = tempfile::tempdir().unwrap();
+    let import = json!({"command":"import","source":include_str!("../examples/needle.xml"),"fields":["project"]});
     let edit = json!({"command":"edit","svg":TRIANGLE,"ops":serde_json::from_str::<Value>(include_str!("../docs/edit.json")).unwrap(),"fields":["edits","paths"]});
     let request = json!({"command":"animate","from":PLAY,"to":PAUSE,"fields":["svg"]});
     let messages = [
@@ -258,6 +259,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
             "name":"glyphtween","arguments":edit
         }}),
+        json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":import
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -265,7 +269,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 4);
+    assert_eq!(replies.len(), 5);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -285,6 +289,38 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, edit, 0)
     );
+    let text = replies[4]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(text).unwrap(),
+        run(&dir, import, 0)
+    );
+}
+
+#[test]
+fn import_batch_accepts_both_xml_formats_but_never_opens_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("needle.xml"),
+        include_str!("../examples/needle.xml"),
+    )
+    .unwrap();
+    let requests = json!([
+        {"command":"import","source":include_str!("../examples/horizon.svg"),"fields":["warnings"]},
+        {"command":"import","source":"needle.xml"},
+        {"command":"import","source":include_str!("../examples/needle.xml"),"fields":["project"]}
+    ]);
+    let out = cli(
+        &dir,
+        &["batch", "-", "--jobs", "3"],
+        &requests.to_string(),
+        3,
+    );
+    let response: Value = serde_json::from_str(&out).unwrap();
+    let results = &response["results"];
+    assert_eq!(results[0], json!({"ok":true,"version":1,"warnings":[]}));
+    assert_eq!(results[1]["code"], "INVALID_XML");
+    assert_eq!(results[2]["project"]["tracks"][1]["id"], "compass");
+    assert!(results[2].get("warnings").is_none());
 }
 
 #[test]

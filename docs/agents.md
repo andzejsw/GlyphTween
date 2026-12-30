@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-In 1.3 the focused schemas take 129 tokens for `points`, 698 for `edit`, 306 for `animate` and 199 for `morph`. The full schema takes 2,183 tokens, up from 1,422 in 1.2. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+In 1.4 the focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 306 for `animate` and 199 for `morph`. The full schema takes 2,186 tokens, up from 2,183 in 1.3. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -93,7 +93,7 @@ For a short script, `auto` combines preparation and alignment with animation.
 | `preview` | `project` or `svg` | `png_base64` |
 | `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
-| `import` | ShapeShifter v1–3 object in `source` | v2 `project`, `warnings` |
+| `import` | `source` as a ShapeShifter v1–3 object or a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
 
 Use `format: "vector"` with `at` for static Android output. Use `frames` with `sheet`, `svg-frames` or `png-frames`. Only `sheet` accepts `columns` on export, and only `png-frames` accepts `size`. JSON frame exports allow up to 32 MiB of combined frame data including base64 expansion. For larger sequences, use the CLI's file exporter.
 

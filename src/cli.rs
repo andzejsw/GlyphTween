@@ -22,7 +22,7 @@ Usage:
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
   glyphtween morph FROM.svg TO.svg -o OUT.svg [--auto] [--duration MS] [--validate | --strict] [--json]
   glyphtween migrate INPUT.json -o PROJECT.json
-  glyphtween import SOURCE.shapeshifter -o PROJECT.json [--json]
+  glyphtween import SOURCE.shapeshifter|ICON.xml|ICON.svg -o PROJECT.json [--json]
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg

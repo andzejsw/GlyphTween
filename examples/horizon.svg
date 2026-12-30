@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <clipPath id="window">
+      <circle cx="12" cy="12" r="10"/>
+    </clipPath>
+  </defs>
+  <g id="landscape" clip-path="url(#window)">
+    <rect id="sky" width="24" height="24" fill="#282765"/>
+    <circle id="sun" cx="15" cy="9" r="4" fill="#ffbe64"/>
+    <path id="hills" d="M0 16 Q7 7 15 15 T28 13 V24 H0Z" fill="#6ba6da"/>
+    <path id="ridge" d="M-1 14 Q9 20 15 15 T26 16 V24 H-1Z" fill="#326091"/>
+  </g>
+</svg>

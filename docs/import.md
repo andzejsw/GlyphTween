@@ -1,5 +1,7 @@
 # Migrate a ShapeShifter project
 
+For static SVG or Android VectorDrawable sources, see [XML import and export](xml.md).
+
 <img src="orbit.svg" width="112" alt="A star orbiting a crescent moon">
 
 Use [orbit.shapeshifter](orbit.shapeshifter) to try the workflow from the repository root.
@@ -20,7 +22,7 @@ The output is a self-contained [GlyphTween version 2 timeline](timeline.md). Kee
 | Source | Result |
 |---|---|
 | Vector and groups | Preserves dimensions, root alpha, parent relationships, rotation, pivot, translation and scale. Source IDs become track IDs. |
-| Paths | Compatible path data, winding rules, RGB or Android ARGB hex colors, fill and stroke alpha, width, joins and caps. Outline miter strokes with custom limits first. |
+| Paths | Compatible path data, winding rules, RGB or Android ARGB hex colors, fill and stroke alpha, width, joins, miter limits and caps. |
 | Path transforms | Static and animated scale and rotation about a pivot, then translation in the parent group's coordinates. |
 | Masks | Static or animated clipping of the following siblings in the same group. |
 | Trimming | Uses the timeline's stroke trim controls. Follow the [stroke restrictions](timeline.md). |

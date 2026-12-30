@@ -1,6 +1,6 @@
 //! File-free request interface shared by the library, JSON CLI and MCP.
 use crate::{
-    Error, android, project,
+    Error, project,
     quality::{self, Source},
     sprites,
     svg::{self, Icon, Pair, timeline::Spec},
@@ -74,7 +74,8 @@ fn selectable(name: &str) -> &'static [&'static str] {
 
 fn shape(name: &str) -> Value {
     match name {
-        "project" | "source" => json!({"type":"object"}),
+        "project" => json!({"type":"object"}),
+        "source" => json!({"type":["object","string"]}),
         "ops" => svg::edit_schema(),
         "easing" => json!({"type":"string","maxLength":65536}),
         "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
@@ -301,8 +302,8 @@ impl Request {
         }
         match format {
             "svg" => Ok(json!({"svg":project.animate()})),
-            "avd" => Ok(json!({"xml":android::export(&project.animate(),true)?})),
-            "vector" => Ok(json!({"xml":android::export(&project.frame(self.at()?),false)?})),
+            "avd" => Ok(json!({"xml":project.android(None)?})),
+            "vector" => Ok(json!({"xml":project.android(Some(self.at()?))?})),
             "svg-frames" | "png-frames" | "sheet" => {
                 let mut data = Vec::new();
                 let mut bytes = 0;

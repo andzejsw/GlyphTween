@@ -6,13 +6,14 @@ use std::collections::BTreeMap;
 pub(super) const XLINK: &str = "http://www.w3.org/1999/xlink";
 
 pub(super) struct Instances<'a, 'input> {
+    ids: BTreeMap<&'a str, Node<'a, 'input>>,
     targets: Vec<Option<Node<'a, 'input>>>,
     visits: usize,
     bytes: usize,
 }
 
 impl<'a, 'input> Instances<'a, 'input> {
-    pub(super) fn resolve(root: Node<'a, 'input>) -> Result<Self, Error> {
+    pub(super) fn resolve(root: Node<'a, 'input>, layered: bool) -> Result<Self, Error> {
         let mut ids = BTreeMap::new();
         let elements = root.descendants().filter(Node::is_element);
         for node in elements.clone() {
@@ -57,7 +58,10 @@ impl<'a, 'input> Instances<'a, 'input> {
                     "Reference an existing SVG element by id.",
                 )
             })?;
-            if matches!(target.tag_name().name(), "svg" | "defs" | "title" | "desc") {
+            if matches!(
+                target.tag_name().name(),
+                "svg" | "defs" | "title" | "desc" | "clipPath"
+            ) {
                 return Err(Error::unsupported(
                     "UNSUPPORTED_REFERENCE",
                     "Reference a shape, group or another local <use>.",
@@ -70,13 +74,31 @@ impl<'a, 'input> Instances<'a, 'input> {
         // part of its parent's drawing, so start a separate walk for each one.
         let mut marks = vec![Mark::New; targets.len()];
         for node in elements.filter(|n| *n == root || n.has_tag_name("defs")) {
-            check(node, &targets, &mut marks, 0, node != root)?;
+            check(node, &targets, &mut marks, 0, node != root, layered)?;
         }
         Ok(Self {
+            ids,
             targets,
             visits: 0,
             bytes: 0,
         })
+    }
+
+    pub(super) fn clip(&mut self, id: &str) -> Result<Node<'a, 'input>, Error> {
+        let target = *self
+            .ids
+            .get(id)
+            .filter(|n| n.has_tag_name("clipPath"))
+            .ok_or_else(|| {
+                Error::invalid("INVALID_CLIP", "Reference a local clipPath by its id.")
+            })?;
+        self.bytes += target.range().len();
+        self.target(target)?;
+        Ok(target)
+    }
+
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.ids.contains_key(id)
     }
 
     pub(super) fn target(
@@ -123,6 +145,7 @@ fn check<'a, 'input>(
     marks: &mut [Mark],
     depth: usize,
     hidden: bool,
+    layered: bool,
 ) -> Result<(), Error> {
     let index = node.id().get_usize();
     match marks[index] {
@@ -137,10 +160,17 @@ fn check<'a, 'input>(
     }
     check_depth(depth)?;
     let tag = node.tag_name().name();
+    if tag == "clipPath" && !layered {
+        return Err(Error::unsupported(
+            "UNSUPPORTED_ELEMENT",
+            "Run glyphtween import to preserve SVG clipping as editable tracks.",
+        ));
+    }
     if node != node.document().root_element()
         && !matches!(
             tag,
             "defs"
+                | "clipPath"
                 | "g"
                 | "title"
                 | "desc"
@@ -161,21 +191,28 @@ fn check<'a, 'input>(
     }
     // Visible nodes will be validated with their actual inherited style.
     if hidden || matches!(tag, "title" | "desc") {
-        presentation(node, &Style::new())?;
+        presentation(node, &Style::new(), layered)?;
     }
     for child in node.children().filter(Node::is_element) {
-        if !matches!(tag, "svg" | "g" | "defs") {
+        if !matches!(tag, "svg" | "g" | "defs" | "clipPath") {
             return Err(Error::unsupported(
                 "UNSUPPORTED_ELEMENT",
                 "Remove nested elements within shapes or <use>.",
             ));
         }
         if !child.has_tag_name("defs") {
-            check(child, targets, marks, depth + 1, hidden)?;
+            check(
+                child,
+                targets,
+                marks,
+                depth + 1,
+                hidden || tag == "clipPath",
+                layered,
+            )?;
         }
     }
     if let Some(target) = targets[index] {
-        check(target, targets, marks, depth + 1, hidden)?;
+        check(target, targets, marks, depth + 1, hidden, layered)?;
     }
     marks[index] = Mark::Done;
     Ok(())

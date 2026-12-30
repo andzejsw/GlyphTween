@@ -218,7 +218,12 @@ pub(super) fn styles(a: &Style, b: &Style) -> Result<(Style, Pose, Pose), Error>
         return Ok((a.clone(), Pose::default(), Pose::default()));
     }
     let mut base = a.clone();
-    for key in ["fill-rule", "stroke-linecap", "stroke-linejoin"] {
+    for key in [
+        "fill-rule",
+        "stroke-linecap",
+        "stroke-linejoin",
+        "stroke-miterlimit",
+    ] {
         if a.get(key) == b.get(key) {
             continue;
         }

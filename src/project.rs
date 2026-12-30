@@ -108,6 +108,17 @@ pub enum Animation {
 }
 
 impl Animation {
+    pub fn android(&self, at: Option<f64>) -> Result<String, Error> {
+        let xml = match self {
+            Self::Multi(timeline) => timeline.for_android(at),
+            Self::Simple(..) => match at {
+                Some(time) => self.frame(time),
+                None => self.animate(),
+            },
+        };
+        crate::android::export(&xml, at.is_none())
+    }
+
     pub fn frame(&self, t: f64) -> String {
         match self {
             Self::Simple(pair, _) => pair.frame(t),

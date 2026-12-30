@@ -13,7 +13,7 @@ glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animat
 
 The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
 
-[Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
+[Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
 
 ## Morph and validate in one command
 
@@ -61,6 +61,19 @@ Use `<defs>` and `<use href="#id">` to reuse a shape or group in the same file. 
 The optional viewBox centers the artwork and fits it uniformly. Use the same target on both inputs to align different canvases. Arcs are approximated with cubic Bézier segments. Add `--cubic` to elevate lines and quadratic curves as well. A normalized pair can still need different point counts or ordering corrected.
 
 Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
+
+## Import a clipped SVG or Android drawable
+
+<img src="examples/horizon.svg" width="72" alt="Sunset clipped to a circle">
+
+```sh
+glyphtween import examples/horizon.svg -o horizon.json --json
+glyphtween export horizon.xml --project horizon.json --format vector
+glyphtween import examples/needle.xml -o compass.json --json
+glyphtween export compass.svg --project compass.json
+```
+
+Static imports produce an editable one-second timeline. In the [landscape](examples/horizon.svg), the sky, sun and hills share a circular clip. Move the sun by editing one keyframe and the clip stays in place. The [XML guide](docs/xml.md) covers this animation, Android attributes and supported conversions.
 
 ## Edit a shape by its points
 
@@ -157,7 +170,7 @@ glyphtween export play_pause.xml --project icon.json --format avd
 
 Frame sequences and sheets include both endpoints. Choose 2–120 samples with `--frames` (default 12). PNG size is 16–1,024 pixels. The exporter checks destinations before writing the sequence. Use `--force` to replace existing frame files.
 
-For Android, place the generated XML in `res/drawable`. Use explicit colors and keyframes at whole milliseconds. Clips, group opacity, stroke trimming, and looping sequences of multiple intervals need different artwork or another export format. The exporter reports a diagnostic when it cannot reproduce an effect.
+For Android, place the generated XML in `res/drawable`. The exporter supports static and animated clip paths, stroke trims, miter limits, cubic timing and whole-vector opacity. It converts fractional key times to whole milliseconds while preserving total duration. Use explicit colors. Clip unions, even-odd clipping, some group fades and multi-interval loops have [conversion limits](docs/xml.md#android-output).
 
 The Linux CI job compiles and links sample drawable resources with AAPT2. To run that check locally, set `AAPT2` and `ANDROID_JAR` to the corresponding Android SDK files and run `cargo test --locked --test android -- --ignored`.
 

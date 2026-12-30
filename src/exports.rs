@@ -1,5 +1,5 @@
 //! File and directory exporters share a single source of sampled frames.
-use crate::{Error, HELP, android, project, quality, sprites, usage};
+use crate::{Error, HELP, project, quality, sprites, usage};
 use lexopt::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -99,8 +99,8 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let count = opts.frames.unwrap_or(12);
     let data = match format {
         Format::Svg => project.animate(),
-        Format::Vector => android::export(&project.frame(opts.at.unwrap_or(0.)), false)?,
-        Format::Avd => android::export(&project.animate(), true)?,
+        Format::Vector => project.android(Some(opts.at.unwrap_or(0.)))?,
+        Format::Avd => project.android(None)?,
         Format::Sheet => {
             let mut frames = Vec::new();
             let mut bytes = 0;

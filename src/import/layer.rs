@@ -102,13 +102,10 @@ fn path(layer: &Value, mask: bool, pose: &mut Pose) -> Result<String, Error> {
     if miter < 1. {
         return Err(invalid("Use a strokeMiterLimit of at least 1."));
     }
-    if miter != 4. && join == "miter" && pose.stroke.is_some() {
-        return Err(unsupported("Use strokeMiterLimit 4 or outline the stroke."));
-    }
     // Animated paint belongs to the pose. An absent fill must remain
     // unpainted instead of inheriting SVG's default black.
     Ok(format!(
-        r#"<path d="{d}" fill="none" fill-rule="{rule}" stroke-linecap="{cap}" stroke-linejoin="{join}"/>"#
+        r#"<path d="{d}" fill="none" fill-rule="{rule}" stroke-linecap="{cap}" stroke-linejoin="{join}" stroke-miterlimit="{miter}"/>"#
     ))
 }
 
@@ -230,7 +227,7 @@ mod tests {
             json!({"strokeWidth":-1}),
             json!({"trimPathEnd":0.3,"trimPathStart":0.7}),
             json!({"rotation":"90"}),
-            json!({"strokeColor":"#fff","strokeMiterLimit":6,"strokeWidth":1}),
+            json!({"strokeColor":"#fff","strokeMiterLimit":0.5,"strokeWidth":1}),
             json!({"gradient":"linear"}),
         ] {
             let mut layer = json!({"type":"path","pathData":"M1 1L2 2"});

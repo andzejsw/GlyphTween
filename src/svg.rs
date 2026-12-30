@@ -178,13 +178,17 @@ pub fn view_box(value: &str) -> Result<[f64; 4], Error> {
     Ok(box_values)
 }
 
-fn document(svg: &str) -> Result<Document<'_>, Error> {
+pub(crate) fn xml(svg: &str) -> Result<Document<'_>, Error> {
     let options = ParsingOptions {
         nodes_limit: 8192,
         ..Default::default()
     };
-    let doc = Document::parse_with_options(svg, options)
-        .map_err(|e| Error::invalid("INVALID_XML", format!("Check the input XML. {e}")))?;
+    Document::parse_with_options(svg, options)
+        .map_err(|e| Error::invalid("INVALID_XML", format!("Check the input XML. {e}")))
+}
+
+fn document(svg: &str) -> Result<Document<'_>, Error> {
+    let doc = xml(svg)?;
     let root = doc.root_element();
     if !root.has_tag_name("svg") || !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
         return Err(Error::invalid(
@@ -317,6 +321,13 @@ fn property(style: &mut Style, tag: &str, name: &str, value: &str) -> Result<(),
             let mut normalized = String::new();
             number(&mut normalized, width);
             ("stroke-width", "1", normalized)
+        }
+        "stroke-miterlimit" => {
+            let m = value.parse::<f64>().map_err(|_| unsupported())?;
+            if !valid_number(m) || m < 1. {
+                return Err(unsupported());
+            }
+            ("stroke-miterlimit", "4", m.to_string())
         }
         "stroke-linecap" if matches!(value, "butt" | "round" | "square") => {
             ("stroke-linecap", "butt", value.to_owned())

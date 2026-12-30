@@ -4,11 +4,11 @@
 
 From a source checkout, `cargo install --path . --locked` builds the default CLI. Add `--features mcp` if you need the stdio server. Neither build needs a browser. The tool works offline once installed.
 
-The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) automatically tests GlyphTween and builds the CLI with and without MCP for Windows x64 and Linux x64 on pushes to `main` or `v1.1` and on pull requests. To check macOS arm64, open **Actions → Build and test → Run workflow**, select the branch and choose `macos`. The manual choices also include `linux-windows` and `all`. A Mac-only run uses the same checks and artifact steps as the other platforms, with Linux-specific checks reserved for Linux.
+The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) automatically tests GlyphTween and builds the CLI with and without MCP for Windows x64 and Linux x64 on pushes to `main` and the listed release branches, and on pull requests. To check macOS arm64, open **Actions → Build and test → Run workflow**, select the branch and choose `macos`. The manual choices also include `linux-windows` and `all`. A Mac-only run uses the same checks and artifact steps as the other platforms, with Linux-specific checks reserved for Linux.
 
-[Download a GitHub Release](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.1) for Windows x64 (ZIP) or Linux x64 (tar.gz). Both include MCP. For a development build, download a successful job's artifact and unpack the outer GitHub Actions ZIP first.
+[Download a GitHub Release](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.2) for Windows x64 (ZIP) or Linux x64 (tar.gz). Both include MCP. For a development build, download a successful job's artifact and unpack the outer GitHub Actions ZIP first.
 
-To check the whole release archive, download `SHA256SUMS` from the same release. Compare the matching entry with `Get-FileHash .\glyphtween-v1.1.1-windows-x86_64.zip` in PowerShell or `sha256sum glyphtween-v1.1.1-linux-x86_64.tar.gz` on Linux. Then extract the archive and open its versioned folder. The `SHA256SUMS` file inside that folder covers the executable.
+To check the whole release archive, download `SHA256SUMS` from the same release. Compare the matching entry with `Get-FileHash .\glyphtween-v1.1.2-windows-x86_64.zip` in PowerShell or `sha256sum glyphtween-v1.1.2-linux-x86_64.tar.gz` on Linux. Then extract the archive and open its versioned folder. The `SHA256SUMS` file inside that folder covers the executable.
 
 | Platform | Checksum command | Test command |
 |---|---|---|

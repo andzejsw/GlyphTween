@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**[Download GlyphTween v1.1.1](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.1)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
+**[Download GlyphTween v1.1.2](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.2)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
 
 An agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
 
@@ -99,7 +99,7 @@ For repeated work, configure your client to keep one [compact MCP session](docs/
 
 For independent CLI jobs, [send one batch](docs/agents.md#choose-a-workflow) instead of starting one process per file. On Windows, the [Node.js launcher](docs/agents.md#windows-launcher-for-nodejs) can inherit stdin for file inputs. The caller controls this setting.
 
-Build this branch for the new `batch` and `windows` reference topics. The v1.1.1 downloads already support the workflows.
+Both downloads include an `AGENTS.md` guide. Use the built-in `batch` and `windows` references for examples.
 
 ```sh
 glyphtween spec
@@ -187,8 +187,9 @@ Download the ZIP for Windows or the tarball for Linux. Extract the archive and o
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
 
 ```sh
-git clone --branch v1.1.2 https://github.com/andzejsw/GlyphTween.git
+git clone https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
+git switch --detach refs/tags/v1.1.2
 cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg

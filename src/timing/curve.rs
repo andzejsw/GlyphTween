@@ -1,14 +1,10 @@
-//! ShapeShifter block timing. The project's custom curves use absolute
+//! Custom timing curves use absolute
 //! (elapsed time, progress) points, while timeline easing is local to a key pair.
-use crate::{Error, timing::Easing};
+use crate::Error;
 use kurbo::{CubicBez, ParamCurve, ParamCurveExtrema, Point};
 use svgtypes::{SimplePathSegment as Segment, SimplifyingPathParser};
 
-pub(crate) enum Curve {
-    Exact(String, Easing),
-    Cubic(Vec<CubicBez>),
-    Cosine,
-}
+pub(crate) struct Curve(Vec<CubicBez>);
 
 // Represent a polynomial of elapsed time with evenly spaced x controls.
 fn polynomial(start: f64, end: f64, y: [f64; 4]) -> CubicBez {
@@ -38,7 +34,7 @@ fn bounce() -> Curve {
         let y = |x: f64| 8. * (x - center).powi(2) + base;
         let stop = end - 1e-6 * SCALE;
         if let Some((x, v)) = last {
-            parts.push(polynomial(x, start / SCALE, [v, v, y(start), y(start)]));
+            parts.push(polynomial(x, start / SCALE, [v, v, y(start), y(start)]))
         }
         let step = (stop - start) / 3.;
         parts.push(polynomial(
@@ -87,50 +83,30 @@ fn normalized(p: CubicBez) -> Option<String> {
 
 impl Curve {
     pub fn parse(preset: &str) -> Result<Self, Error> {
-        let css = match preset {
-            "LINEAR" => "linear",
-            "FAST_OUT_SLOW_IN" => "cubic-bezier(0.4,0,0.2,1)",
-            "FAST_OUT_LINEAR_IN" => "cubic-bezier(0.4,0,1,1)",
-            "LINEAR_OUT_SLOW_IN" => "cubic-bezier(0,0,0.2,1)",
-            "ACCELERATE" => {
-                "cubic-bezier(0.3333333333333333,0,0.6666666666666666,0.3333333333333333)"
-            }
-            "DECELERATE" => {
-                "cubic-bezier(0.3333333333333333,0.6666666666666666,0.6666666666666666,1)"
-            }
-            "ACCELERATE_DECELERATE" => return Ok(Self::Cosine),
+        match preset {
             // t²(3t−2), its time reverse, and the two half-duration
             // tension-3 polynomials of AnticipateOvershootInterpolator.
-            "ANTICIPATE" => {
-                return Ok(Self::cubics(vec![polynomial(
-                    0.,
-                    1.,
-                    [0., 0., -2. / 3., 1.],
-                )]));
-            }
-            "OVERSHOOT" => {
-                return Ok(Self::cubics(vec![polynomial(
-                    0.,
-                    1.,
-                    [0., 5. / 3., 1., 1.],
-                )]));
-            }
-            "ANTICIPATE_OVERSHOOT" => {
-                return Ok(Self::cubics(vec![
-                    polynomial(0., 0.5, [0., 0., -0.5, 0.5]),
-                    polynomial(0.5, 1., [0.5, 1.5, 1., 1.]),
-                ]));
-            }
-            "BOUNCE" => return Ok(bounce()),
-            path if path.trim_start().starts_with(['M', 'm']) => return custom(path),
-            _ => {
-                return Err(Error::unsupported(
-                    "UNSUPPORTED_INTERPOLATOR",
-                    "Use a ShapeShifter interpolator preset or a path from M0 0 to 1 1.",
-                ));
-            }
-        };
-        Ok(Self::Exact(css.into(), Easing::parse(css)?))
+            "ANTICIPATE" => Ok(Self::cubics(vec![polynomial(
+                0.,
+                1.,
+                [0., 0., -2. / 3., 1.],
+            )])),
+            "OVERSHOOT" => Ok(Self::cubics(vec![polynomial(
+                0.,
+                1.,
+                [0., 5. / 3., 1., 1.],
+            )])),
+            "ANTICIPATE_OVERSHOOT" => Ok(Self::cubics(vec![
+                polynomial(0., 0.5, [0., 0., -0.5, 0.5]),
+                polynomial(0.5, 1., [0.5, 1.5, 1., 1.]),
+            ])),
+            "BOUNCE" => Ok(bounce()),
+            path if path.trim_start().starts_with(['M', 'm']) => custom(path),
+            _ => Err(Error::unsupported(
+                "UNSUPPORTED_INTERPOLATOR",
+                "Use a supported easing preset or a path from M0 0 to 1 1.",
+            )),
+        }
     }
 
     fn cubics(parts: Vec<CubicBez>) -> Self {
@@ -178,22 +154,17 @@ impl Curve {
                 start = u;
             }
         }
-        Self::Cubic(spans)
+        Self(spans)
     }
 
     pub fn joints(&self) -> impl Iterator<Item = f64> + '_ {
-        let parts: &[CubicBez] = match self {
-            Self::Cubic(parts) => parts,
-            _ => &[],
-        };
-        parts.iter().skip(1).map(|p| p.p0.x)
+        self.0.iter().skip(1).map(|p| p.p0.x)
     }
 
     // Clamping just the extrema changes the motion all the way to the
     // next key. Add the precise crossing of each channel's limit instead.
     pub fn crossings(&self, progress: f64, times: &mut Vec<f64>) {
-        let Self::Cubic(parts) = self else { return };
-        for &p in parts {
+        for &p in &self.0 {
             let height = p.p3.y - p.p0.y;
             let y = (progress - p.p0.y) / height;
             if y > 0. && y < 1. {
@@ -207,16 +178,7 @@ impl Curve {
     }
 
     pub fn exact(&self, start: f64, end: f64) -> Option<String> {
-        let p = match self {
-            Self::Exact(name, _) if name == "linear" || (start == 0. && end == 1.) => {
-                return Some(name.clone());
-            }
-            Self::Exact(_, Easing(Some([x1, y1, x2, y2]))) => {
-                CubicBez::new((0., 0.), (*x1, *y1), (*x2, *y2), (1., 1.))
-            }
-            Self::Cubic(parts) => *parts.iter().find(|p| p.p0.x <= start && p.p3.x >= end)?,
-            _ => return None,
-        };
+        let p = *self.0.iter().find(|p| p.p0.x <= start && p.p3.x >= end)?;
         if p.p0.x == start && p.p3.x == end {
             normalized(p)
         } else {
@@ -228,14 +190,8 @@ impl Curve {
         if t == 0. || t == 1. {
             return t;
         }
-        match self {
-            Self::Exact(_, ease) => ease.sample(t),
-            Self::Cosine => 0.5 - 0.5 * (std::f64::consts::PI * t).cos(),
-            Self::Cubic(parts) => {
-                let p = parts[parts.partition_point(|p| p.p3.x < t)];
-                p.eval(parameter_at(p, t)).y
-            }
-        }
+        let p = self.0[self.0.partition_point(|p| p.p3.x < t)];
+        p.eval(parameter_at(p, t)).y
     }
 }
 
@@ -252,7 +208,7 @@ fn custom(path: &str) -> Result<Curve, Error> {
     {
         return Err(Error::unsupported(
             "UNSUPPORTED_INTERPOLATOR",
-            "Convert easing arcs to cubic Béziers in ShapeShifter.",
+            "Convert easing arcs to cubic Béziers.",
         ));
     }
     let mut parser = SimplifyingPathParser::from(path);
@@ -331,7 +287,7 @@ mod tests {
         let curve = Curve::parse("M0 0 C.4 1.1 .6 .8 1 1").unwrap();
         let mut start = 0.;
         for end in curve.joints().chain([1.]) {
-            let easing = Easing::parse(&curve.exact(start, end).unwrap()).unwrap();
+            let easing = crate::timing::Easing::parse(&curve.exact(start, end).unwrap()).unwrap();
             let (a, b) = (curve.sample(start), curve.sample(end));
             for u in [0.07, 0.3, 0.8] {
                 let expected = curve.sample(start + (end - start) * u);

@@ -128,7 +128,7 @@ fn compact_example_and_warnings_only_requests_work_end_to_end() {
         fixed,
         json!({"ok":true,"version":1,"warnings":output["warnings"]})
     );
-    let source = serde_json::from_str::<Value>(include_str!("../docs/orbit.shapeshifter")).unwrap();
+    let source = include_str!("../examples/horizon.svg");
     let imported = glyphtween::execute(json!({
         "command":"import","source":source,"fields":["warnings"]
     }))
@@ -250,6 +250,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let guided = guided_request();
     let sequence = sequence_request();
     let timeline = timeline_request();
+    let score = score_request();
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -274,6 +275,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{
             "name":"glyphtween","arguments":timeline
         }}),
+        json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":score
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -281,7 +285,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 8);
+    assert_eq!(replies.len(), 9);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -306,7 +310,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, import, 0)
     );
-    for (reply, request) in replies[5..].iter().zip([guided, sequence, timeline]) {
+    for (reply, request) in replies[5..].iter().zip([guided, sequence, timeline, score]) {
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),
@@ -579,4 +583,154 @@ fn timeline_recipes_are_atomic_compact_and_available_in_parallel_batches() {
     cli(&dir, &args, &invalid["ops"].to_string(), 2);
     assert_eq!(fs::read_to_string(&output).unwrap(), data);
     assert_eq!(fs::read_to_string(source).unwrap(), TRACKS);
+}
+
+fn score_request() -> Value {
+    let project: Value = serde_json::from_str(include_str!("../docs/twist.json")).unwrap();
+    json!({"command":"score","project":project,"retries":4,"fields":["score","repaired","attempts"]})
+}
+
+fn sample(project: &Value) -> Value {
+    glyphtween::execute(
+        json!({"command":"export","format":"png-frames","frames":3,"size":64,"project":project}),
+    )
+    .unwrap()["frames"]
+        .take()
+}
+
+#[test]
+fn score_realigns_a_collapsing_morph_and_keeps_both_endpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let req = score_request();
+    let original = &req["project"];
+    let result = run(&dir, json!({"command":"score","project":original}), 0);
+    assert_eq!(result["score"], 92);
+    assert_eq!(result["findings"][0]["frame"], 7);
+    assert_eq!(result["findings"][0]["code"], "UNEXPECTED_EMPTY");
+    assert!(result.get("project").is_none());
+    let mut expanded = req.clone();
+    expanded["fields"] = json!(["score", "original_score", "project", "repaired", "selected"]);
+    let fixed = glyphtween::execute(expanded).unwrap();
+    assert_eq!(fixed["valid"], true);
+    assert_eq!(fixed["selected"], 1);
+    assert_eq!(fixed["original_score"], result["score"]);
+    assert_eq!(fixed["score"], 100);
+    let before = sample(original);
+    let after = sample(&fixed["project"]);
+    assert_eq!((&after[0], &after[2]), (&before[0], &before[2]));
+    assert_ne!(before[1], after[1]);
+    let compact = run(&dir, req.clone(), 0);
+    assert_eq!(compact, glyphtween::execute(req.clone()).unwrap());
+    assert_eq!(compact["repaired"], true);
+    assert!(compact.get("project").is_none() && compact.get("findings").is_none());
+    let jobs = json!([req,{"command":"score","svg":PLAY,"retries":1},req]);
+    fs::write(dir.path().join("batch.json"), jobs.to_string()).unwrap();
+    let batch: Value =
+        serde_json::from_str(&cli(&dir, &["batch", "batch.json", "--jobs", "2"], "", 3)).unwrap();
+    assert_eq!(batch["results"][0], compact);
+    assert_eq!(batch["results"][1]["ok"], false);
+    assert_eq!(batch["results"][2], compact);
+}
+
+#[test]
+fn reference_blocks_a_regression_and_output_requires_an_improvement() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let dir = tempfile::tempdir().unwrap();
+    let mut req = score_request();
+    let input = req["project"].clone();
+    let reference = &sample(&input)[1];
+    req["reference_png"] = reference.clone();
+    req["fields"] = json!([
+        "score",
+        "reference_error",
+        "attempts",
+        "repaired",
+        "project"
+    ]);
+    let result = glyphtween::execute(req).unwrap();
+    assert_eq!(result["repaired"], false);
+    assert_eq!(result["project"], input);
+    assert_eq!(result["reference_error"], 0.0);
+    assert!(!result["attempts"].as_array().unwrap().is_empty());
+    let path = dir.path().join("fixed.json");
+    fs::write(dir.path().join("input.json"), input.to_string()).unwrap();
+    fs::write(
+        dir.path().join("mid.png"),
+        STANDARD.decode(reference.as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    fs::write(&path, "keep").unwrap();
+    let mut args = vec![
+        "score",
+        "input.json",
+        "--retries",
+        "4",
+        "-o",
+        "fixed.json",
+        "--summary",
+        "--json",
+    ];
+    assert!(cli(&dir, &args, "", 4).contains("OUTPUT_EXISTS"));
+    args.push("--force");
+    args.extend(["--reference", "mid.png", "--at", "0.5"]);
+    let text = cli(&dir, &args, "", 0);
+    assert!(
+        !text.contains("findings\":[") && !text.contains("project") && !text.contains("output")
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "keep");
+    args.truncate(args.len() - 4);
+    let response: Value = serde_json::from_str(&cli(&dir, &args, "", 0)).unwrap();
+    assert_eq!(response["output"], "fixed.json");
+    let fixed: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        glyphtween::execute(json!({"command":"score","project":fixed})).unwrap()["score"],
+        100
+    );
+}
+
+#[test]
+fn scoring_rejects_bad_options_and_oversized_references_even_with_fields() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let input = &score_request()["project"];
+    let reference = &sample(input)[1];
+    let mut bytes = STANDARD.decode(reference.as_str().unwrap()).unwrap();
+    bytes[16..24].fill(255);
+    for options in [
+        json!({"reference_png":"bad"}),
+        json!({"reference_png":STANDARD.encode(bytes)}),
+        json!({"reference_png":reference,"size":16}),
+        json!({"reference_png":reference,"at":2}),
+        json!({"at":0.1}),
+        json!({"retries":5}),
+        json!({"size":1024,"frames":120,"retries":1}),
+        json!({"svg":PLAY}),
+        json!({"frames":1}),
+    ] {
+        let mut req = json!({"command":"score","project":input,"fields":["score"]});
+        req.as_object_mut()
+            .unwrap()
+            .extend(options.as_object().unwrap().clone());
+        assert!(glyphtween::execute(req).is_err(), "{options}");
+    }
+}
+
+#[test]
+fn score_accepts_legacy_native_projects_and_exported_svg_but_only_repairs_timelines() {
+    let old = json!({"version":1,"duration_ms":300,"from":PLAY,"to":PAUSE});
+    let svg =
+        glyphtween::execute(json!({"command":"export","project":old,"format":"svg"})).unwrap();
+    let result = glyphtween::execute(json!({"command":"score","project":old})).unwrap();
+    assert_eq!(
+        result,
+        glyphtween::execute(json!({"command":"score","svg":svg["svg"]})).unwrap()
+    );
+    assert_eq!(
+        glyphtween::execute(json!({"command":"score","project":old,"retries":1}))
+            .unwrap_err()
+            .code,
+        "PROJECT_VERSION"
+    );
+    assert!(
+        glyphtween::execute(json!({"command":"score","svg":PLAY,"fields":["project"]})).is_err()
+    );
 }

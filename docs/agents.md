@@ -25,7 +25,7 @@ Try this request with [the input file](inspect.json).
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The 1.6 focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,295 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+The 1.7 focused schemas take 91 tokens for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,567 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -63,7 +63,7 @@ When a local file is the goal, the CLI avoids sending SVG data back to the model
 1. Inspect both SVGs. Use `normalize` with the same `viewBox` if their canvases differ.
 2. Run `check`. On an incompatibility use `fix`, inspect its warnings, then repeat `check` with the two returned SVG strings. Stop when a retry repeats the same failure. Use the diagnostic code and path number to choose an explicit edit.
 3. Request `animate` only after choosing the correspondence. Keep the returned `project` for further work. It contains the keyframes required to reproduce the animation.
-4. Run `validate` with an odd number of frames. A successful operation can return `valid: false`. Use `frame` near the reported times or `preview` for a visual review. Only request large image results when needed.
+4. Run [score](score.md) with an odd number of frames. Start with `"fields":["score","total_findings"]`. Request `findings` for repair hints and `project` to retrieve a verified improvement. Check `valid` even when `ok` is true. Use `frame` or `preview` only when you need images.
 5. Export the verified project using the destination format. Save the returned text or decoded PNG bytes in the calling application.
 
 For a short script, `auto` combines preparation and alignment with animation.
@@ -92,11 +92,12 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | `animate` | `from` and `to`, or a `keyframes` array of SVG strings | `svg`, `project`, `warnings` |
 | `morph` | `from`, `to` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
+| [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, opt-in `project` |
 | `validate` | `project` or `svg`, optional `frames` | `valid`, counts and `warnings` |
 | `preview` | `project` or `svg` | `png_base64` |
 | `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
-| `import` | `source` as a ShapeShifter v1–3 object or a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
+| `import` | `source` as a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
 
 Use `format: "vector"` with `at` for static Android output. Use `frames` with `sheet`, `svg-frames` or `png-frames`. Only `sheet` accepts `columns` on export, and only `png-frames` accepts `size`. JSON frame exports allow up to 32 MiB of combined frame data including base64 expansion. For larger sequences, use the CLI's file exporter.
 

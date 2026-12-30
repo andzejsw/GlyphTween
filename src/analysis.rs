@@ -17,6 +17,22 @@ pub struct FrameStats {
 }
 
 pub fn analyze(tree: &usvg::Tree, pixmap: &tiny_skia::Pixmap) -> Result<FrameStats, Error> {
+    analyze_paths(tree, pixmap, &mut |_| {})
+}
+
+pub(crate) struct PathFinding {
+    pub path: usize,
+    pub clipped: bool,
+    pub intersections: usize,
+}
+
+// Stream only paths with findings. Validation needs just the totals, and
+// scoring can cap its detail list without truncating the analysis.
+pub(crate) fn analyze_paths(
+    tree: &usvg::Tree,
+    pixmap: &tiny_skia::Pixmap,
+    on_finding: &mut dyn FnMut(PathFinding),
+) -> Result<FrameStats, Error> {
     let size = tree.size();
     let (width, height) = (f64::from(size.width()), f64::from(size.height()));
     let scale = (f64::from(pixmap.width()) / width).min(f64::from(pixmap.height()) / height);
@@ -28,6 +44,8 @@ pub fn analyze(tree: &usvg::Tree, pixmap: &tiny_skia::Pixmap) -> Result<FrameSta
         canvas: Rect::new(0., 0., width, height),
         pixmap,
         scale,
+        path_index: 0,
+        on_finding,
         edges: Vec::new(),
         edge_count: 0,
         pairs: 0,
@@ -41,6 +59,8 @@ struct Analysis<'a> {
     canvas: Rect,
     pixmap: &'a tiny_skia::Pixmap,
     scale: f64,
+    path_index: usize,
+    on_finding: &'a mut dyn FnMut(PathFinding),
     edges: Vec<Edge>,
     edge_count: usize,
     pairs: usize,
@@ -133,16 +153,32 @@ impl Analysis<'_> {
         if bounds.is_zero_area() {
             return Ok(());
         }
+        // Number rendered paths in paint order, skipping invisible paint
+        // and paths eliminated by an explicit clip.
+        self.path_index += 1;
         let tolerance = TOLERANCE_PX / self.scale;
-        self.stats.clipped |= !self
+        let clipped = !self
             .canvas
             .inflate(tolerance, tolerance)
             .contains_rect(bounds);
+        self.stats.clipped |= clipped;
+        let before = self.stats.intersections;
         let visible = self.canvas.intersect(bounds);
-        if self.stats.empty || visible.is_zero_area() {
-            return Ok(());
+        if !self.stats.empty && !visible.is_zero_area() {
+            self.contours(path, fill, visible)?;
         }
+        let intersections = self.stats.intersections - before;
+        if clipped || intersections != 0 {
+            (self.on_finding)(PathFinding {
+                path: self.path_index,
+                clipped,
+                intersections,
+            });
+        }
+        Ok(())
+    }
 
+    fn contours(&mut self, path: &usvg::Path, fill: bool, visible: Rect) -> Result<(), Error> {
         let map = |mut p: tiny_skia::Point| {
             path.abs_transform().map_point(&mut p);
             Point::new(p.x.into(), p.y.into())

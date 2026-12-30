@@ -8,6 +8,7 @@ pub(crate) mod morph;
 mod normalize;
 pub(crate) mod pose;
 mod repair;
+pub(crate) mod retry;
 mod shapes;
 pub mod timeline;
 mod trim;

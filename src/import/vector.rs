@@ -1,16 +1,19 @@
 //! Convert a static Android VectorDrawable into editable timeline layers.
-use crate::{Error, svg::timeline::Spec};
+use crate::{
+    Error,
+    svg::timeline::{Keyframe, Spec, Track},
+};
 use roxmltree::{Document, Node};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const ANDROID: &str = "http://schemas.android.com/apk/res/android";
 
-fn invalid(hint: impl Into<String>) -> Error {
+pub(super) fn invalid(hint: impl Into<String>) -> Error {
     Error::invalid("INVALID_VECTOR", hint)
 }
 
-fn unsupported(hint: impl Into<String>) -> Error {
+pub(super) fn unsupported(hint: impl Into<String>) -> Error {
     Error::unsupported("UNSUPPORTED_VECTOR", hint)
 }
 
@@ -61,7 +64,7 @@ fn normalize_trim(layer: &mut Value) -> Result<(), Error> {
     }
     let filled = layer["fillColor"]
         .as_str()
-        .is_some_and(|s| super::blocks::argb(s).is_ok_and(|argb| argb[0] != 0))
+        .is_some_and(|s| super::layer::argb(s).is_ok_and(|argb| argb[0] != 0))
         && layer["fillAlpha"].as_f64() != Some(0.);
     if filled || layer["strokeColor"].is_null() {
         return Err(unsupported(
@@ -226,17 +229,79 @@ pub(super) fn convert(doc: &Document<'_>) -> Result<(Spec, Vec<String>), Error> 
     if !has_path {
         return Err(invalid("Add at least one drawing <path> to the vector."));
     }
-    // Share normalized geometry, validation and clip scoping with ShapeShifter.
-    let mut source = json!({"timeline":{"animation":{"duration":1000,"blocks":[]}}});
-    source["layers"]["vectorLayer"] = vector;
-    let (spec, messages) = super::convert(&source).map_err(|mut err| {
-        err.code = match err.code {
-            "INVALID_SHAPESHIFTER" => "INVALID_VECTOR",
-            "UNSUPPORTED_SHAPESHIFTER" => "UNSUPPORTED_VECTOR",
-            code => code,
-        };
-        err
-    })?;
-    warnings.extend(messages);
+    let mut tracks = Vec::with_capacity(count);
+    let viewport = [
+        vector["width"].as_f64().unwrap(),
+        vector["height"].as_f64().unwrap(),
+    ];
+    add_tracks(&vector, None, viewport, &mut tracks, &mut 0)?;
+    let spec = Spec {
+        version: 2,
+        duration_ms: 1000,
+        delay_ms: 0,
+        repeat: false,
+        tracks,
+    };
+    spec.compile()?;
     Ok((spec, warnings))
+}
+
+// The XML traversal has already checked ids, element types and depth.
+// Each static layer is a native track with identical endpoint poses.
+fn add_tracks(
+    node: &Value,
+    parent: Option<String>,
+    viewport: [f64; 2],
+    tracks: &mut Vec<Track>,
+    bytes: &mut usize,
+) -> Result<(), Error> {
+    let id = node["id"].as_str().unwrap();
+    if node["pathData"]
+        .as_str()
+        .is_some_and(|s| s.len() > 1024 * 1024)
+    {
+        return Err(unsupported("Simplify the source layer before import."));
+    }
+    let (svg, pose) = super::layer::key(node, viewport[0], viewport[1]).map_err(|mut e| {
+        e.hint = format!("Layer {id}. {}", e.hint);
+        e
+    })?;
+    *bytes += 2 * svg.len();
+    if *bytes > 16 * 1024 * 1024 {
+        return Err(unsupported(
+            "Expanded project exceeds 16 MiB. Reduce the size of the artwork.",
+        ));
+    }
+    tracks.push(Track {
+        id: id.to_owned(),
+        parent,
+        clip_svg: None,
+        mask: node["type"] == "mask",
+        start_ms: 0,
+        duration_ms: None,
+        reverse: false,
+        keyframes: vec![
+            Keyframe {
+                at: 0.,
+                svg: svg.clone(),
+                pose: pose.clone(),
+                easing: None,
+            },
+            Keyframe {
+                at: 1.,
+                svg,
+                pose,
+                easing: None,
+            },
+        ],
+    });
+    // A clip scopes only the subsequent siblings in its own group.
+    let mut enclosing = id;
+    for child in node["children"].as_array().into_iter().flatten() {
+        add_tracks(child, Some(enclosing.to_owned()), viewport, tracks, bytes)?;
+        if child["type"] == "mask" {
+            enclosing = child["id"].as_str().unwrap();
+        }
+    }
+    Ok(())
 }

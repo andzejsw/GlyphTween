@@ -1,4 +1,4 @@
-# GlyphTween 1.6 verification
+# GlyphTween 1.7 verification
 
 ## Install or check a build
 
@@ -12,7 +12,7 @@ The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci
 | macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
 | Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe run docs/inspect.json` |
 
-Expect one path and `"ok":true`. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the CLI checksum and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.shapeshifter). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
+Expect one path and `"ok":true`. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the CLI checksum and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.json). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
 
 ## Reproduce the agent workflow
 
@@ -44,22 +44,26 @@ A strict animation between identical path shapes with different colors exits 3 a
 ## Geometry, strokes and timing
 
 ```sh
-cargo test --locked --test editor --test overlap --test easing --test easing_import
+cargo test --locked --test editor --test overlap --test easing --test import
 cargo test --locked --all-features --test automation
 ```
 
 - Subdivision is checked at 1,025 positions on a cubic with a noncentral cut. The test requires less than 10⁻¹² units of position error. Open and closed split/merge examples must render identically after the round trip.
 - Stroke tests compare premultiplied pixel channels at both endpoints and the midpoint, in both directions. They cover translucent intersections, holes, round and square cap coverage, incompatible paints and the warned crossfade.
-- Easing tests compare both project and exported SVG samples with source polynomials and custom curves. The cosine import test checks 97 times against the cosine formula. See [remaining approximations](import.md#custom-easing-and-approximations).
+- Easing tests compare both project and exported SVG samples with source polynomials and custom curves. See [remaining approximations](timeline.md#custom-easing-and-approximations).
 - The packaged CLI runs [the five-edit example](geometry.md) and validates a morph from its output to the pause icon. Batch and MCP tests apply the same edits through the JSON interface.
 
 ## Android and SVG compatibility
 
 Run `cargo test --locked --test svg_import --test vector_import --test android` to check the [XML workflows](xml.md). The optional AAPT2 test also exercises animated clipping, native trims, fractional timing, bounce and imported drawables. The [SDK instructions](../README.md#export-for-an-app-or-game) explain how to run it.
 
-For 1.6 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2.
+The native [Orbit project](orbit.json) exercises rotation, changing color and opacity, and animated path data.
 
-For each project we sampled nine evenly spaced times including both endpoints. At each time we exported a static VectorDrawable, re-imported it and rendered both versions to 128 px PNGs with GlyphTween. All 45 image pairs matched byte for byte. This checks the conversion within GlyphTween. Neither AAPT2 nor these samples verify playback on Android hardware.
+## Quality reports and retry safety
+
+Run `cargo test --locked --all-features --test automation` to check CLI, Rust, batch and MCP responses. The [twisted square](twist.json) regression compares PNGs at both endpoints before and after repair. It also checks that a conflicting midpoint reference prevents the repair and leaves an existing destination intact. The [scoring guide](score.md) describes the sampling assumptions.
+
+The Android tests check resource compilation and linking. Playback on a device requires separate testing.
 
 ## Independent icon samples
 
@@ -77,7 +81,7 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 
 - Sampling can miss brief defects. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
 - Raster operations accept at most 64 nested SVG groups after transforms and clipping. One track can add several groups. Flatten parent transforms if you receive `RENDER_DEPTH`.
-- Import covers a [subset of ShapeShifter formats 1–3](import.md). Two of five upstream samples raised review findings.
+- Project import takes static SVG or Android VectorDrawable XML. Open existing native projects directly.
 - The Android SDK check compiles and links XML resources with AAPT2. Playback on a device requires separate testing.
 - See the [SVG input and export restrictions](../README.md) for path, style and target requirements.
 
@@ -85,16 +89,16 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 
 Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
 
-From the v1.6 source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+From the v1.7 source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
-On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,627,648 to 1,609,216 bytes and the MCP build from 1,637,888 to 1,619,968 bytes. The five workloads below produced identical responses.
+On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,609,216 to 1,646,592 bytes and the MCP build from 1,619,968 to 1,656,832 bytes. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
 
-| Batch | v1.5 ms | v1.6 ms |
+| Batch | v1.6 ms | v1.7 ms |
 |---|---:|---:|
 | 256 play-to-pause repairs | 17.1 | 17.0 |
-| 160 sun-to-moon round trips | 58.2 | 58.1 |
-| 24 validated morphs | 153.3 | 151.0 |
-| 128 exports of 32 SVG frames | 35.6 | 35.0 |
-| 10 nine-frame previews | 89.8 | 90.0 |
+| 160 sun-to-moon round trips | 57.8 | 57.5 |
+| 24 validated morphs | 151.4 | 150.7 |
+| 128 exports of 32 SVG frames | 34.5 | 35.2 |
+| 10 nine-frame previews | 89.2 | 89.4 |
 
-Compact saved projects keep all keys and values. The [play cycle](alignment.md#align-a-sequence) went from 1,869 to 1,670 bytes with default timing. Importing [Orbit](orbit.shapeshifter) produced 2,518 bytes, down from 3,701. Existing projects still load with or without indentation.
+Compact saved projects keep all keys and values. The [play cycle](alignment.md#align-a-sequence) went from 1,869 to 1,670 bytes with default timing in v1.6. Existing projects still load with or without indentation.

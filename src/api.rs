@@ -33,6 +33,11 @@ const COMMANDS: &[Command] = &[
     ),
     Command("frame", "at", "project svg"),
     Command("validate", "", "project svg frames size allow_empty_ends"),
+    Command(
+        "score",
+        "",
+        "project svg frames size allow_empty_ends retries reference_png at",
+    ),
     Command("preview", "", "project svg frames size columns"),
     Command("export", "project", "format at frames size columns"),
     Command("migrate", "project", ""),
@@ -66,6 +71,23 @@ fn selectable(name: &str) -> &'static [&'static str] {
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
         "import" => &["project", "warnings"],
+        "score" => &[
+            "score",
+            "valid",
+            "frames",
+            "clipped_frames",
+            "unexpected_empty_frames",
+            "self_intersections",
+            "total_findings",
+            "findings",
+            "reference_error",
+            "reference_at",
+            "original_score",
+            "attempts",
+            "selected",
+            "repaired",
+            "project",
+        ],
         "validate" => &[
             "valid",
             "frames",
@@ -87,7 +109,6 @@ fn fragment(data: &str) -> Value {
 fn shape(name: &str) -> Value {
     fragment(match name {
         "project" => r#"{"type":"object"}"#,
-        "source" => r#"{"type":["object","string"]}"#,
         "ops" => return svg::edit_schema(),
         "align" => r##"{"$ref":"#/$defs/align"}"##,
         "easing" => r#"{"type":"string","maxLength":65536}"#,
@@ -103,6 +124,10 @@ fn shape(name: &str) -> Value {
         "path" | "subpath" => r#"{"type":"integer","minimum":1}"#,
         "points" => r#"{"type":"integer","minimum":0}"#,
         "frames" => r#"{"type":"integer","minimum":2,"maximum":120}"#,
+        "retries" => r#"{"type":"integer","minimum":0,"maximum":4}"#,
+        "reference_png" => {
+            r#"{"type":"string","contentEncoding":"base64","contentMediaType":"image/png","maxLength":11184812}"#
+        }
         "size" => r#"{"type":"integer","minimum":16,"maximum":1024}"#,
         "columns" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
         "format" => r#"{"enum":["svg","png-frames","svg-frames","sheet","vector","avd"]}"#,
@@ -158,8 +183,16 @@ fn describe(command: Option<&str>) -> Value {
             .collect();
         let mut variant = json!({"required":fields,"additionalProperties":false});
         variant["properties"] = properties;
-        if matches!(name, "validate" | "preview" | "frame") {
+        if matches!(name, "validate" | "preview" | "frame" | "score") {
             variant["oneOf"] = fragment(r#"[{"required":["project"]},{"required":["svg"]}]"#);
+        }
+        if name == "score" {
+            variant["dependentRequired"] = fragment(r#"{"at":["reference_png"]}"#);
+            variant["if"] = fragment(
+                r#"{"anyOf":[{"properties":{"retries":{"minimum":1}},"required":["retries"]},
+                             {"properties":{"fields":{"contains":{"const":"project"}}},"required":["fields"]}]}"#,
+            );
+            variant["then"] = fragment(r#"{"required":["project"]}"#);
         }
         if name == "animate" {
             variant["oneOf"] = fragment(
@@ -499,6 +532,34 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "morph" => r.morph(include)?,
         "frame" => payload("svg", r.source()?.frame(r.at()?)?.into()),
         "export" => r.export()?,
+        "score" => {
+            let (n, size, _) = r.resolution()?;
+            if r.has("at") && !r.has("reference_png") {
+                return Err(issue("Use at with reference_png."));
+            }
+            let reference = if r.has("reference_png") {
+                Some(crate::review::reference(r.text("reference_png")?)?)
+            } else {
+                None
+            };
+            let settings = crate::review::Settings {
+                frames: if r.has("frames") { n } else { 13 },
+                size: if r.has("size") {
+                    size
+                } else {
+                    reference.as_ref().map_or(size, |p| p.width())
+                },
+                allow_empty_ends: r.flag("allow_empty_ends")?,
+                at: if r.has("at") { r.at()? } else { 0.5 },
+                retries: r.opt("retries")?.unwrap_or(0),
+                reference,
+            };
+            settings.run(
+                &r.source()?,
+                fields.get("project"),
+                selection.is_some() && include("project"),
+            )?
+        }
         "validate" => {
             let (frames, size, _) = r.resolution()?;
             json!(quality::assess(
@@ -519,7 +580,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
             )
         }
         "import" => {
-            let (project, warnings) = crate::import::convert(&r.0["source"])?;
+            let (project, warnings) = crate::import::convert(r.text("source")?)?;
             let mut result = json!({"warnings":warnings});
             if include("project") {
                 result["project"] = json!(project);

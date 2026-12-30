@@ -18,12 +18,15 @@ Usage:
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
   glyphtween timeline PROJECT.json --ops FILE.json|- -o OUT.json [--json]
+  glyphtween score PROJECT.json|ICON.svg [--reference IMAGE.png [--at FRACTION]]
+                   [--frames N] [--size PX] [--allow-empty-ends] [--summary]
+                   [--retries 1..4 [-o BETTER.json [--force]]] [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
   glyphtween morph FROM.svg TO.svg -o OUT.svg [--auto] [--duration MS] [--validate | --strict] [--json]
   glyphtween migrate INPUT.json -o PROJECT.json
-  glyphtween import SOURCE.shapeshifter|ICON.xml|ICON.svg -o PROJECT.json [--json]
+  glyphtween import ICON.xml|ICON.svg -o PROJECT.json [--json]
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1] [--align FILE]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
@@ -40,7 +43,7 @@ Options:
   --loop              Repeat the animation
   --reverse           Play keyframes and easing curves backwards
   --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector or avd
-  --frames N          2–120 samples, including both endpoints (default 12)
+  --frames N          2–120 samples including endpoints (13 for score and morph, otherwise 12)
   --columns N         Columns in a preview or sprite sheet (default 4)
   --size PX           Square PNG dimensions per frame (default 128)
   --duration MS       Positive integer milliseconds (default 300)
@@ -131,6 +134,9 @@ fn run() -> Result<(), Error> {
         Some(other) => return Err(other.unexpected().into()),
     };
     let command = command.as_str();
+    if command == "score" {
+        return crate::review::run(args);
+    }
     if command == "morph" {
         return crate::morph::run(args);
     }
@@ -336,11 +342,13 @@ pub fn run_cli() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     let cmd = args.next().unwrap_or_default();
     let machine = cmd == "run"
+        || cmd == "score"
         || cmd == "batch"
         || cmd == "schema"
         || cmd == "points"
         || ((cmd == "check"
             || cmd == "edit"
+            || cmd == "timeline"
             || cmd == "inspect"
             || cmd == "validate"
             || cmd == "import"

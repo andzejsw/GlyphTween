@@ -1,11 +1,28 @@
-//! Convert a single sampled ShapeShifter layer into a strict SVG and a pose.
+//! Map one Android vector layer to a canonical SVG and pose.
 
-use super::{bad as invalid, blocks::argb, unsupported};
+use super::vector::{invalid, unsupported};
 use crate::{
     Error,
     svg::{Icon, pose::Pose},
 };
 use serde_json::Value;
+
+pub(super) fn argb(value: &str) -> Result<[u8; 4], Error> {
+    let bad = || invalid("Use Android hex colors such as #rgb, #argb, #rrggbb or #aarrggbb.");
+    let raw = value.trim();
+    let digits = raw.strip_prefix('#').unwrap_or(raw);
+    if !matches!(digits.len(), 3 | 4 | 6 | 8) || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(bad());
+    }
+    let mut channels = [255; 4];
+    let width = if digits.len() <= 4 { 1 } else { 2 };
+    let skip = 4 - digits.len() / width;
+    for (i, c) in channels[skip..].iter_mut().enumerate() {
+        let hex = &digits[i * width..(i + 1) * width];
+        *c = u8::from_str_radix(hex, 16).map_err(|_| bad())? * if width == 1 { 17 } else { 1 };
+    }
+    Ok(channels)
+}
 
 fn supported(kind: &str, name: &str) -> bool {
     match name {
@@ -42,7 +59,7 @@ fn number(layer: &Value, name: &str, default: f64) -> Result<f64, Error> {
     }
 }
 
-// ShapeShifter puts alpha before RGB. Keep even fully transparent colors so
+// Android puts alpha before RGB. Keep even fully transparent colors so
 // the same property can be animated to an opaque color in a later keyframe.
 fn paint(layer: &Value, color: &str, alpha: &str) -> Result<(Option<String>, f64), Error> {
     let opacity = number(layer, alpha, 1.)?;

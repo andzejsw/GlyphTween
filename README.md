@@ -13,7 +13,7 @@ glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animat
 
 The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
 
-[Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [ShapeShifter import](docs/import.md) · [Release checks and limitations](docs/verification.md)
+[Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [Release checks and limitations](docs/verification.md)
 
 ## Morph and validate in one command
 
@@ -183,6 +183,18 @@ For Android, place the generated XML in `res/drawable`. The exporter supports st
 
 The Linux CI job compiles and links sample drawable resources with AAPT2. To run that check locally, set `AAPT2` and `ANDROID_JAR` to the corresponding Android SDK files and run `cargo test --locked --test android -- --ignored`.
 
+## Score and repair a morph offline
+
+The [twisted square](docs/twist.json) collapses halfway through because the two outlines start at opposite corners. Find the affected frame and try up to four alternative point mappings.
+
+```sh
+glyphtween score docs/twist.json
+glyphtween score docs/twist.json --retries 4 -o fixed.json --summary
+glyphtween validate fixed.json --frames 13 --strict --json
+```
+
+The first report identifies frame 7 of 13. The repair raises the score from 92 to 100 and keeps both endpoint images intact. GlyphTween writes the new project only when a candidate improves the measured result. Add `--reference expected.png --at 0.5` to compare a target frame. The [scoring guide](docs/score.md) covers the metrics, limits and compact JSON requests for agents.
+
 ## Check motion and generate previews
 
 ```sh
@@ -194,15 +206,15 @@ Both commands accept a GlyphTween project or a standalone SVG exported by GlyphT
 
 Validation reports likely viewport clipping, transparent frames and crossings within individual outlines. These are review hints. A deliberate fade, overshoot or self-crossing can trigger them. Use `--allow-empty-ends` for intentional fades to or from a transparent endpoint. Intermediate frames are still checked. The default exit status indicates whether analysis ran. Check `valid` in JSON or add `--strict` to return exit 3 for findings. A clean sample cannot rule out problems between frames. The offline sampler supports the animation subset emitted by GlyphTween.
 
-## Bring a ShapeShifter project into the CLI
+## Preview a native project
 
 ```sh
-glyphtween import docs/orbit.shapeshifter -o orbit.json --json
-glyphtween preview orbit.json --frames 9 --columns 3 -o orbit.png
-glyphtween export orbit.svg --project orbit.json
+glyphtween validate docs/orbit.json --frames 9 --strict --json
+glyphtween preview docs/orbit.json --frames 9 --columns 3 -o orbit.png
+glyphtween export orbit.svg --project docs/orbit.json
 ```
 
-The importer reads ShapeShifter project formats 1–3 and creates an editable GlyphTween timeline. Review the warnings and compare the intermediate frames with the source. See [the compatibility table](docs/import.md) for supported effects and limits.
+The [Orbit timeline](docs/orbit.json) contains the complete animation. Starting in v1.7, `import` accepts static SVG and Android VectorDrawable XML. Existing GlyphTween projects remain editable, including projects converted with v1.6. For legacy `.shapeshifter` files, [v1.6](https://github.com/andzejsw/GlyphTween/tree/988ee7fb3942f26d0bbf70374502d45c3721134f) was the last version with that converter.
 
 ## Integrate a coding agent
 

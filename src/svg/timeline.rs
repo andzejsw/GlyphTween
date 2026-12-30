@@ -5,7 +5,7 @@ use crate::timing::Easing;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spec {
     pub version: u32,
@@ -17,7 +17,7 @@ pub struct Spec {
     pub tracks: Vec<Track>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Track {
     pub id: String,
@@ -36,7 +36,7 @@ pub struct Track {
     pub keyframes: Vec<Keyframe>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Keyframe {
     pub at: f64,

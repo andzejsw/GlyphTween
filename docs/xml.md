@@ -1,6 +1,6 @@
 # From SVG or Android XML to an editable timeline
 
-`import` reads a static SVG, a static Android VectorDrawable, or a [ShapeShifter project](import.md). It identifies XML by the document root. Everything runs locally. GlyphTween never resolves resources or downloads fonts, images or referenced files.
+`import` reads a static SVG or Android VectorDrawable. It identifies XML by the document root. Everything runs locally. GlyphTween never resolves resources or downloads fonts, images or referenced files.
 
 ## Import a clipped landscape
 
@@ -42,7 +42,7 @@ The [compass drawable](../examples/needle.xml) uses a rotated group. Group pivot
 
 - Use a `<vector>` root with positive `android:viewportWidth` and `android:viewportHeight`. Use literal path data, numeric attributes and hexadecimal Android colors. Eight-digit Android colors put alpha first.
 - Supported paint includes fill and stroke alpha, width, caps, joins, miter limits and fill rules. Single-contour stroke trims can cross the seam. Wrapped intervals become an equivalent span and offset. A trim on a visible fill changes the geometry in Android and is rejected on import.
-- Remove resource references, theme values, tint and automatic mirroring before importing. Loading an `<animated-vector>` or animator resource is unsupported. Create animation with [timeline keys](timeline.md) or import a ShapeShifter project.
+- Remove resource references, theme values, tint and automatic mirroring before importing. Loading an `<animated-vector>` or animator resource is unsupported. Create animation with [timeline keys](timeline.md).
 
 ## Android output
 

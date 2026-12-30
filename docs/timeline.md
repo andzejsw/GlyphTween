@@ -34,7 +34,7 @@ glyphtween frame --project docs/two-tracks.json --at 0.6 -o lower-peak.svg
 
 ### Bounce, overshoot and multi-segment curves
 
-The CLI, JSON requests and project keyframes also accept `bounce`, `anticipate`, `overshoot`, `anticipate-overshoot` and [custom easing paths](import.md#custom-easing-and-approximations).
+The CLI, JSON requests and project keyframes also accept `bounce`, `anticipate`, `overshoot`, `anticipate-overshoot` and [custom easing paths](#custom-easing-and-approximations).
 
 ```sh
 glyphtween morph examples/sun.svg examples/moon.svg --duration 750 --easing bounce --validate -o bounce.svg
@@ -112,3 +112,9 @@ For a linear track named `icon`, this keeps the shape visible and dips its opaci
 Numeric properties include transforms, opacity, fill and stroke opacity, stroke width and trim. Give translation, scale and pivot two numbers. Property edits merge key times and sample the other pose channels. They require linear intervals. A new key inside a changing SVG or color interval is rejected to preserve interpolation. Use existing key times in those intervals.
 
 A recipe accepts 1–256 operations. Each track keeps 2–256 distinct, increasing keys. Both projects must pass timeline validation. The editor limits copied payloads to 16 MiB per recipe. An operation failure identifies its one-based `command` index. Final validation failures refer to the completed recipe. No file is written on failure.
+
+## Custom easing and approximations
+
+Supply an open path from `M0 0` to `1 1` with 1–32 line, quadratic or cubic segments. Anchor x coordinates must increase strictly. GlyphTween rounds easing coordinates to three decimals and confines control points horizontally to their segment. Convert easing arcs to cubics first.
+
+For example, `M0 0 C.1 0 .4 .75 .5 .75 C.6 .75 .9 1 1 1` reaches 75% of the motion halfway through the interval. Use `frame` to inspect key times and `preview` to check rapid changes. The timing limits above also apply to custom curves.

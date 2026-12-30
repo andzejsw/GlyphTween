@@ -112,7 +112,6 @@ jobs:
           "./$name" morph split.svg examples/pause.svg --strict -o split-pause.svg --json
           "./$name" morph examples/sun.svg examples/moon.svg --duration 400 --strict -o day-night.svg --json
           "./$name" validate day-night.svg --frames 13 --strict --json
-          "./$name" import docs/orbit.shapeshifter -o orbit.json --json
           "./$name" import examples/needle.xml -o needle.json --json
           "./$name" export needle.svg --project needle.json
           "./$name" import examples/horizon.svg -o horizon.json --json
@@ -120,8 +119,10 @@ jobs:
           "./$name" import horizon.xml -o roundtrip.json --json
           "./$name" validate roundtrip.json --frames 3 --strict --json
           "./$name" export checkmark.xml --project docs/checkmark.json --format avd
-          "./$name" validate orbit.json --frames 9 --strict --json
-          "./$name" preview orbit.json --frames 9 --columns 3 -o preview.png
+          "./$name" validate docs/orbit.json --frames 9 --strict --json
+          "./$name" score docs/twist.json --retries 4 -o untwisted.json --json
+          "./$name" validate untwisted.json --frames 13 --strict --json
+          "./$name" preview docs/orbit.json --frames 9 --columns 3 -o preview.png
           test -s preview.png
           echo "host=$host" >> "$GITHUB_OUTPUT"
 

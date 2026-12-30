@@ -197,7 +197,7 @@ fn main() {
 
 ## Optional MCP server
 
-Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.0.0) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure a stdio client to launch the installed executable with the single argument `mcp`. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
+Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.0) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure a stdio client to launch the installed executable with the single argument `mcp`. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
 
 ```json
 {
@@ -214,7 +214,7 @@ The server exposes one tool named `glyphtween`. Pass the same request object as 
 
 ## Short references and replies in 1.1
 
-From the checkout, build with `cargo install --path . --locked --features mcp`. The published 1.0 binary predates these examples.
+Use the 1.1 release binary or build it from source with `cargo install --path . --locked --features mcp`.
 
 ```sh
 glyphtween spec

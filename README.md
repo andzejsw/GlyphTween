@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**[Download GlyphTween v1.0.0](https://github.com/andzejsw/GlyphTween/releases/tag/v1.0.0)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
+**[Download GlyphTween v1.1.0](https://github.com/andzejsw/GlyphTween/releases/tag/v1.1.0)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
 
 An agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
 
@@ -19,9 +19,9 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 [Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [Release checks and limitations](docs/verification.md)
 
-## Agent workflows on the 1.1 branch
+## Agent workflows in 1.1
 
-The [source build](#build-from-source) adds short command references and a single request to [edit, validate and export](docs/agents.md#edit-and-export-in-one-request). Use [compact MCP](docs/agents.md#compact-mcp-in-11) to keep projects in memory across calls and receive PNG previews as images. The published v1.0 download supports the original stateless interface.
+Use `glyphtween spec` for short command references. The `pipeline` command lets an agent [edit, validate and export](docs/agents.md#edit-and-export-in-one-request). Use [compact MCP](docs/agents.md#compact-mcp-in-11) to keep projects in memory across calls and receive PNG previews as images. Plain `glyphtween mcp` keeps the original stateless interface.
 
 ```sh
 glyphtween spec
@@ -96,7 +96,7 @@ Download the ZIP for Windows or the tarball for Linux. Extract the archive and o
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
 
 ```sh
-git clone --branch v1.1 https://github.com/andzejsw/GlyphTween.git
+git clone --branch v1.1.0 https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
 cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json

@@ -4,13 +4,13 @@ The CLI, Rust library and optional MCP server share one JSON request format. Sup
 
 ## Connect a tool
 
-- Run `glyphtween schema --json` to discover the request schema. Cache it by binary version.
+- Run `glyphtween schema --json` to discover the request schema. Cache it by binary version and, for development builds, by commit or executable checksum.
 - Use `glyphtween schema --command animate` or `glyphtween::command_schema("animate")` when you only need one operation. Replace `animate` with the command name.
 - Run `glyphtween run request.json` or send one request to `glyphtween run -` through stdin. Read one JSON result from stdout.
 - Run `glyphtween batch requests.json --jobs 4` for a JSON array of 1–256 independent requests. Choose 1–16 workers. The default is 1. The `results` array preserves request order. Inspect each item's `ok` when a batch exits with status 3. Input is limited to 16 MiB and the combined batch response to 64 MiB.
 - In Rust, pass a `serde_json::Value` to `glyphtween::execute`. It returns `Result<Value, glyphtween::Error>`. Use `glyphtween::error_report(&error)` to serialize a failure.
 
-The CLI version, response version and project version are independent. GlyphTween 1.x responses use `"version": 1`. The library's `schema()` and the CLI's `schema --json` return the same JSON Schema (draft 2020-12) for request fields. The engine validates embedded SVG and project contents during execution. Unknown request fields are errors. Accept additional response fields and use `code` for branching because the human-readable `hint` may change.
+The CLI and MCP server report the Cargo package version. The response and project versions are independent. Responses use `"version": 1`. Native project versions 1 and 2 remain supported. The library's `schema()` and the CLI's `schema --json` return the same JSON Schema (draft 2020-12) for request fields. The engine validates embedded SVG and project contents during execution. Unknown request fields are errors. Accept additional response fields and use `code` for branching because the human-readable `hint` may change.
 
 Use the [timeline guide](timeline.md) for version 2 projects. The original two-file CLI workflow still saves version 1 for a simple linear pair. Both versions can be exported directly. Use `migrate` to turn a version 1 project into an editable timeline. The JSON `animate` operation always returns version 2.
 
@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The 1.8 focused schemas take 61 tokens for `outline`, 77 for `boolean`, 283 for `export`, 91 for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,696 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+In the 0.9.0 preview, the focused schemas took 61 tokens for `outline`, 77 for `boolean`, 283 for `export`, 91 for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 609 for `animate`, 353 for `morph` and 1,146 for `timeline`. The full schema took 4,027 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -68,7 +68,7 @@ When a local file is the goal, the CLI avoids sending SVG data back to the model
 
 For a short script, `auto` combines preparation and alignment with animation.
 
-Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequence. For a pair, use `map` to set target path order and `align` to specify [subpath order and anchor pairs](alignment.md). The same rules work with `fix`, `morph` and automatic two-key `animate`.
+Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequence. For a pair, use `map` to set target path order and `align` to specify [subpath order and anchor pairs](alignment.md). The same rules work with `fix`, `morph` and automatic two-key `animate`. For three or more keys, use `states` to guide individual inputs. For example, `"states":[{"input":2,"map":[2,1]}]` swaps the second key’s two paths relative to the first. Omit rules for automatic matches. Identical SVG strings share constraints across holds and loops.
 
 ```json
 {
@@ -85,13 +85,13 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
 | [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
-| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array | `project`, `edits`, `tracks` |
+| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes | `project`, `edits`, `tracks` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
 | [`boolean`](path-ops.md) | `svg`, `operation` as `union`, `subtract`, `intersect` or `exclude` | `svg` |
 | [`outline`](path-ops.md) | `svg` with at least one visible stroke | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |
-| `animate` | `from` and `to`, or a `keyframes` array of SVG strings | `svg`, `project`, `warnings` |
+| `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences | `svg`, `project`, `warnings` |
 | `morph` | `from`, `to` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
 | [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, opt-in `project` |

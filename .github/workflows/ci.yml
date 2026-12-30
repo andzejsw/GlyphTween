@@ -107,6 +107,8 @@ jobs:
           "./$name" morph examples/play.svg examples/pause.svg --align docs/align.json --strict -o guided.svg --json
           "./$name" animate examples/play-unsplit.svg examples/pause.svg examples/play-unsplit.svg --auto --project cycle.json
           "./$name" validate cycle.json --strict --frames 17 --json
+          "./$name" animate examples/play.svg examples/pause.svg examples/pause.svg examples/play.svg --auto --loop --duration 900 --states '[{"input":2,"map":[1],"align":[{"path":1,"subpaths":[1,2],"pins":[[1,1,1],[2,1,1]]}]}]' --project held.json
+          "./$name" validate held.json --strict --frames 17 --json
           "./$name" timeline docs/two-tracks.json --ops docs/retime.json -o retimed.json --json
           "./$name" validate retimed.json --strict --frames 11 --json
           "./$name" morph split.svg examples/pause.svg --strict -o split-pause.svg --json
@@ -120,6 +122,10 @@ jobs:
           "./$name" validate roundtrip.json --frames 3 --strict --json
           "./$name" export checkmark.xml --project docs/checkmark.json --format avd
           "./$name" validate docs/orbit.json --frames 9 --strict --json
+          "./$name" timeline docs/motion.json --ops docs/channels.json -o channels.json --json
+          "./$name" export channels.xml --project channels.json --format avd
+          "./$name" export channels.svg --project channels.json
+          "./$name" validate channels.svg --frames 21 --strict --allow-empty-ends --json
           "./$name" score docs/twist.json --retries 4 -o untwisted.json --json
           "./$name" validate untwisted.json --frames 13 --strict --json
           "./$name" preview docs/orbit.json --frames 9 --columns 3 -o preview.png

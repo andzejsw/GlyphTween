@@ -1,0 +1,22 @@
+{
+  "version": 2,
+  "duration_ms": 500,
+  "tracks": [
+    {
+      "id": "badge",
+      "keyframes": [
+        {
+          "at": 0,
+          "svg": "<svg viewBox='0 0 24 24'><path fill='#4338ca' d='M6 6L18 6L18 18L6 18Z'/></svg>",
+          "pose": {"pivot": [12,12]},
+          "easing": "ease-in-out"
+        },
+        {
+          "at": 1,
+          "svg": "<svg viewBox='0 0 24 24'><path fill='#4338ca' d='M12 3L21 12L12 21L3 12Z'/></svg>",
+          "pose": {"pivot": [12,12]}
+        }
+      ]
+    }
+  ]
+}

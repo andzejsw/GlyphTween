@@ -1,9 +1,10 @@
 //! Version two uses one timeline for both SMIL output and offline sampling.
 use super::{Error, Pair, header, parse_svg, pose::Pose, trim, write_path};
+pub(crate) mod channel;
 mod render;
 use crate::timing::Easing;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -33,6 +34,8 @@ pub struct Track {
     pub duration_ms: Option<u32>,
     #[serde(default)]
     pub reverse: bool,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub channels: BTreeMap<String, Vec<channel::Key>>,
     pub keyframes: Vec<Keyframe>,
 }
 
@@ -77,6 +80,7 @@ impl Spec {
             delay_ms,
             repeat,
             tracks: vec![Track {
+                channels: Default::default(),
                 id: "icon".into(),
                 parent: None,
                 clip_svg: None,
@@ -126,9 +130,18 @@ impl Spec {
                         .sum::<usize>()
                 })
                 .sum::<usize>();
+            // Paint and dash animations are serialized once per path. Charge
+            // them here even when a short morph has many independent keys.
+            for (name, channel) in &t.channels {
+                let copies = match name.as_str() {
+                    "translate" | "scale" | "rotation" | "pivot" | "opacity" => 1,
+                    _ => pair.paths.len(),
+                };
+                total += channel.poses.len() * copies;
+            }
             if total > 131072 {
                 return Err(invalid(
-                    "Simplify the timeline to at most 131072 path commands.",
+                    "Simplify the timeline to at most 131072 path commands and independent property samples.",
                 ));
             }
             tracks.push(t);
@@ -175,6 +188,7 @@ impl Spec {
 }
 
 struct Motion {
+    channels: BTreeMap<String, channel::Channel>,
     times: Vec<f64>,
     easings: Vec<Easing>,
     spans: Vec<Span>,
@@ -280,13 +294,52 @@ impl Track {
             intervals.push(geometry);
         }
         let first = &intervals[0];
+        let channels = channel::compile(self, total, duration)?;
+        let field = |name: &str| {
+            channels
+                .get(name)
+                .map_or(poses.as_slice(), |c| c.poses.as_slice())
+        };
+        // Dash lengths depend on both ends, and dash phase combines start
+        // and offset. A shared spline is exact if either operand is constant
+        // or both use the same time grid and easing.
+        if channels.keys().any(|k| k.starts_with("trim_")) {
+            let grid = |name: &str| {
+                channels
+                    .get(name)
+                    .map_or((&times, &easings), |c| (&c.times, &c.easings))
+            };
+            let start = field("trim_start");
+            let end = field("trim_end");
+            if start.iter().any(|p| p.trim_start != start[0].trim_start) {
+                for (name, get) in &TRIM[1..] {
+                    let values = field(name);
+                    if values.iter().any(|p| get(p) != get(&values[0]))
+                        && grid(name) != grid("trim_start")
+                    {
+                        return Err(invalid(&format!(
+                            "Track {:?} needs matching key times and easing for trim_start and {name}, or a constant trim_start.",
+                            self.id
+                        )));
+                    }
+                }
+            }
+            for i in 0..start.len().max(end.len()) {
+                if start[i.min(start.len() - 1)].trim_start > end[i.min(end.len() - 1)].trim_end {
+                    return Err(invalid(&format!(
+                        "Track {:?} needs trim_start at or below trim_end throughout the track.",
+                        self.id
+                    )));
+                }
+            }
+        }
         let mut lengths = Vec::new();
-        if poses
-            .iter()
-            .any(|p| p.trim_start != 0.0 || p.trim_end != 1.0 || p.trim_offset != 0.0)
+        if field("trim_start").iter().any(|p| p.trim_start != 0.)
+            || field("trim_end").iter().any(|p| p.trim_end != 1.)
+            || field("trim_offset").iter().any(|p| p.trim_offset != 0.)
         {
             for (i, path) in first.paths.iter().enumerate() {
-                if poses[0].stroke.is_none() && !path.style.contains_key("stroke") {
+                if field("stroke")[0].stroke.is_none() && !path.style.contains_key("stroke") {
                     return Err(invalid(
                         "Path trimming needs a visible stroke on every path of the track.",
                     ));
@@ -324,6 +377,7 @@ impl Track {
             None
         };
         Ok(Motion {
+            channels,
             poses,
             spans,
             lengths,
@@ -336,6 +390,13 @@ impl Track {
         })
     }
 }
+
+type TrimField = (&'static str, fn(&Pose) -> f64);
+const TRIM: [TrimField; 3] = [
+    ("trim_start", |p| p.trim_start),
+    ("trim_end", |p| p.trim_end),
+    ("trim_offset", |p| p.trim_offset),
+];
 
 pub struct Timeline {
     roots: Vec<usize>,

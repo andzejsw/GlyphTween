@@ -31,7 +31,7 @@ const COMMANDS: &[Command] = &[
     Command(
         "animate",
         "",
-        "from to keyframes duration_ms delay_ms loop reverse easing auto map align",
+        "from to keyframes duration_ms delay_ms loop reverse easing auto map align states",
     ),
     Command("frame", "at", "project svg"),
     Command("validate", "", "project svg frames size allow_empty_ends"),
@@ -181,6 +181,8 @@ fn describe(command: Option<&str>) -> Value {
         {
             properties[key] = if name == "timeline" && key == "ops" {
                 crate::timeline_edit::schema()
+            } else if key == "states" {
+                svg::States::schema()
             } else {
                 shape(key)
             };
@@ -202,6 +204,9 @@ fn describe(command: Option<&str>) -> Value {
             variant["then"] = fragment(r#"{"required":["project"]}"#);
         }
         if name == "animate" {
+            variant["dependentSchemas"]["states"] = fragment(
+                r#"{"required":["auto","keyframes"],"properties":{"auto":{"const":true},"keyframes":{"minItems":3}}}"#,
+            );
             variant["oneOf"] = fragment(
                 r#"[{"required":["from","to"],"not":{"required":["keyframes"]}},
                 {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]"#,
@@ -303,6 +308,9 @@ impl Request {
         if (self.has("map") || self.has("align")) && (!auto || frames.len() != 2) {
             return Err(issue("map and align require auto with two inputs."));
         }
+        if self.has("states") && (!auto || frames.len() < 3) {
+            return Err(issue("states requires auto with three or more keyframes."));
+        }
         let delay = self.opt("delay_ms")?.unwrap_or(0);
         let repeat = self.flag("loop")?;
         let reverse = self.flag("reverse")?;
@@ -317,7 +325,8 @@ impl Request {
                     &svg::Guidance::parse(self.0.get("align"))?,
                 )?
             } else {
-                svg::morph::many(frames)?
+                let states = svg::States::parse(self.0.get("states"), frames.len())?;
+                svg::morph::many(frames, states)?
             };
             warnings = prepared.warnings;
             prepared

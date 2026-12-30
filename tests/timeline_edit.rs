@@ -122,7 +122,7 @@ fn independent_linear_channels_share_keys_without_changing_original_motion() {
 }
 
 #[test]
-fn property_edits_refuse_lossy_subdivision() {
+fn property_edits_avoid_lossy_subdivision_using_a_separate_channel() {
     for patch in [
         json!({"easing":"ease-in"}),
         json!({"svg":SVG.replace("L4", "L9")}),
@@ -137,9 +137,10 @@ fn property_edits_refuse_lossy_subdivision() {
             .as_object_mut()
             .unwrap()
             .extend(patch.as_object().unwrap().clone());
-        let err = execute(request(&input, json!([fade()]))).unwrap_err();
-        assert_eq!(err.command, Some(1));
-        assert_eq!(err.code, "INVALID_TIMELINE_EDIT");
+        let result = execute(request(&input, json!([fade()]))).unwrap();
+        let track = &result["project"]["tracks"][0];
+        assert_eq!(track["keyframes"], input["tracks"][0]["keyframes"]);
+        assert_eq!(track["channels"]["opacity"], fade()["keys"]);
     }
 }
 
@@ -213,7 +214,7 @@ fn discovery_and_execution_bound_batches_and_cloning() {
     let schema = command_schema("timeline").unwrap();
     let ops = &schema["oneOf"][0]["properties"]["ops"];
     assert_eq!(ops["maxItems"], 256);
-    assert_eq!(ops["items"]["oneOf"].as_array().unwrap().len(), 12);
+    assert_eq!(ops["items"]["oneOf"].as_array().unwrap().len(), 16);
     let op = json!({"op":"set_timing","track":"a","reverse":true});
     for invalid in [json!([]), Value::Array(vec![op.clone(); 257])] {
         assert!(execute(request(&project(), invalid)).is_err());

@@ -3,7 +3,7 @@
 mod correspond;
 mod geometry;
 mod guidance;
-pub(crate) use guidance::Guidance;
+pub(crate) use guidance::{Guidance, States};
 pub(crate) mod morph;
 mod normalize;
 mod overlap;

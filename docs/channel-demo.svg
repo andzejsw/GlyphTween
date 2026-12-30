@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="266" viewBox="0 0 960 266" role="img" aria-labelledby="title description" font-family="Consolas, monospace">
+  <title id="title">Four independent timings on a 500 ms badge</title>
+  <desc id="description">A loop at quarter speed and six static samples. A purple square turns teal by 200 ms, finishes rotating by 300 ms, and fades between 350 and 500 ms as it changes into a diamond.</desc>
+  <rect width="960" height="266" fill="#f7f8fc" rx="20"/>
+  <rect x="10" y="10" width="156" height="246" rx="14" fill="#151a32"/>
+  <circle cx="48" cy="47" r="4" fill="#62e0c3"/>
+  <text x="66" y="53" font-size="17" font-weight="bold" letter-spacing="2" fill="#e1e7ff">LOOP</text>
+  <circle cx="88" cy="128" r="55" fill="#f7f8fc"/>
+  <g transform="translate(40 80) scale(4)">
+    <g opacity="1">
+        <animate attributeName="opacity" values="1;1;0" keyTimes="0;0.7;1" calcMode="spline" keySplines="0 0 1 1;0.3333333333333333 0 0.6666666666666666 0.3333333333333333" dur="2000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+    <g transform="translate(12 12)">
+    <g transform="rotate(0)">
+    <animateTransform attributeName="transform" type="rotate" values="0;90;90" keyTimes="0;0.6;1" calcMode="spline" keySplines="0.3333333333333333 0.6666666666666666 0.6666666666666666 1;0 0 1 1" dur="2000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+    <g transform="translate(-12 -12)">
+      <path d="M6 6 L18 6 L18 18 L6 18 Z" fill="#4338ca">
+        <animate attributeName="d" values="M6 6 L18 6 L18 18 L6 18 Z;M12 3 L21 12 L12 21 L3 12 Z" keyTimes="0;1" calcMode="spline" keySplines="0.42 0 0.58 1" dur="2000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+        <animate attributeName="fill" values="#4338ca;#0d9488;#0d9488" keyTimes="0;0.4;1" calcMode="spline" keySplines="0 0 0.2 1;0 0 1 1" dur="2000ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+      </path>
+    </g>
+    </g>
+    </g>
+    </g>
+  </g>
+  <text x="88" y="224" text-anchor="middle" fill="#e1e7ff" font-size="16">0.25× speed</text>
+  <g transform="translate(290 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">0 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <path d="M6 6 L18 6 L18 18 L6 18 Z" fill="#4338ca"/>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(414 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">100 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <g transform="translate(12 12)">
+      <g transform="rotate(50)">
+      <g transform="translate(-12 -12)">
+        <path d="M6.489959137595377 5.755020431202311 L18.24497956879769 6.489959137595377 L17.510040862404622 18.24497956879769 L5.755020431202311 17.510040862404622 Z" fill="#168593"/>
+      </g>
+      </g>
+      </g>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(538 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">200 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <g transform="translate(12 12)">
+      <g transform="rotate(80)">
+      <g transform="translate(-12 -12)">
+        <path d="M7.991303220585879 5.004348389707061 L18.99565161029294 7.991303220585879 L16.008696779414123 18.99565161029294 L5.004348389707061 16.008696779414123 Z" fill="#0d9488"/>
+      </g>
+      </g>
+      </g>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(662 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">300 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <g transform="translate(12 12)">
+      <g transform="rotate(90)">
+      <g transform="translate(-12 -12)">
+        <path d="M10.008696779414121 3.9956516102929394 L20.00434838970706 10.008696779414121 L13.991303220585879 20.00434838970706 L3.9956516102929394 13.991303220585879 Z" fill="#0d9488"/>
+      </g>
+      </g>
+      </g>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(786 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">400 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <g opacity="0.8888888888888887">
+      <g transform="translate(12 12)">
+      <g transform="rotate(90)">
+      <g transform="translate(-12 -12)">
+        <path d="M11.510040862404622 3.2449795687976883 L20.75502043120231 11.510040862404622 L12.489959137595378 20.75502043120231 L3.2449795687976883 12.489959137595378 Z" fill="#0d9488"/>
+      </g>
+      </g>
+      </g>
+      </g>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(879 0)">
+    <text y="36" font-size="16" text-anchor="middle" fill="#485374">475 ms</text>
+    <g transform="translate(-36 46) scale(3)">
+      <g opacity="0.3055555555555557">
+      <g transform="translate(12 12)">
+      <g transform="rotate(90)">
+      <g transform="translate(-12 -12)">
+        <path d="M11.971021501992846 3.014489249003577 L20.985510750996422 11.971021501992846 L12.028978498007154 20.985510750996422 L3.014489249003577 12.028978498007154 Z" fill="#0d9488"/>
+      </g>
+      </g>
+      </g>
+      </g>
+    </g>
+    <path d="M0 123V248" stroke="#d7dded" stroke-dasharray="3 4"/>
+  </g>
+  <g transform="translate(0 142)">
+    <rect x="286" y="-4" width="628" height="8" rx="4" fill="#e0e5f1"/>
+    <rect x="286" y="-4" width="628" height="8" rx="4" fill="#4338ca"/>
+    <text x="186" y="5" text-anchor="start" fill="#34405c" font-size="15">Shape</text>
+  </g>
+  <g transform="translate(0 173)">
+    <rect x="286" y="-4" width="628" height="8" rx="4" fill="#e0e5f1"/>
+    <rect x="286" y="-4" width="256" height="8" rx="4" fill="#0d9488"/>
+    <text x="186" y="5" text-anchor="start" fill="#34405c" font-size="15">Color</text>
+  </g>
+  <g transform="translate(0 204)">
+    <rect x="286" y="-4" width="628" height="8" rx="4" fill="#e0e5f1"/>
+    <rect x="286" y="-4" width="380" height="8" rx="4" fill="#7463d8"/>
+    <text x="186" y="5" text-anchor="start" fill="#34405c" font-size="15">Rotation</text>
+  </g>
+  <g transform="translate(0 235)">
+    <rect x="286" y="-4" width="628" height="8" rx="4" fill="#e0e5f1"/>
+    <rect x="720" y="-4" width="194" height="8" rx="4" fill="#bc5a20"/>
+    <text x="186" y="5" text-anchor="start" fill="#34405c" font-size="15">Fade</text>
+  </g>
+</svg>

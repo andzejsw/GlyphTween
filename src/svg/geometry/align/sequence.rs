@@ -2,11 +2,11 @@
 use super::{Contour, Error, MAX_CURVES, near, split_at};
 use kurbo::{CubicBez, ParamCurveArclen, Vec2};
 
-pub(super) fn invalid_pin(s: usize) -> Error {
+pub(super) fn invalid_pin(s: usize, x: usize, y: usize) -> Error {
     Error::invalid(
         "INVALID_PIN",
         format!(
-            "Use distinct 1-based anchors from points on paired subpath {s}, ordered in one direction. Pair open endpoints with endpoints."
+            "Subpath {s}, source point {x} to target point {y}. Use distinct 1-based anchors from points, ordered in one direction. Pair open endpoints with endpoints."
         ),
     )
 }
@@ -165,7 +165,12 @@ pub(super) struct Fit {
 // For closed contours work around a pin, or a feature common to both
 // contours. Prefer pronounced corners, but also handle fully smooth loops.
 // Shortlist by geometry before running DP to keep cyclic search quadratic.
-pub(super) fn best_fit(a: &mut Contour, b: &mut Contour, pins: &[Match], rev: bool) -> Option<Fit> {
+pub(super) fn best_fit(
+    a: &mut Contour,
+    b: &mut Contour,
+    pins: &[Match],
+    rev: bool,
+) -> Result<Fit, Match> {
     let (n, m) = (a.curves.len(), b.curves.len());
     let target = |j| {
         let k = if rev { m - j } else { j };
@@ -210,7 +215,7 @@ pub(super) fn best_fit(a: &mut Contour, b: &mut Contour, pins: &[Match], rev: bo
         }
         if x == 0 || y == 0 || x == n || y == m || stops.last().is_some_and(|&(_, prev)| y <= prev)
         {
-            return None;
+            return Err((i, j));
         }
         stops.push((x, y));
     }
@@ -254,7 +259,7 @@ pub(super) fn best_fit(a: &mut Contour, b: &mut Contour, pins: &[Match], rev: bo
         }
     }
     best.ambiguous = near(best.cost, second);
-    Some(best)
+    Ok(best)
 }
 
 fn length(c: &CubicBez) -> f64 {
@@ -289,15 +294,12 @@ fn expand_span(
     own: &[f64],
     other: &[f64],
     out: &mut Vec<CubicBez>,
-    restore: Option<usize>,
-) -> Option<usize> {
+    mut widths: Option<&mut Vec<usize>>,
+) {
     let mut start = 0.;
     let mut j = 0;
-    let mut seam = None;
-    for (i, (&curve, &end)) in curves.iter().zip(own).enumerate() {
-        if Some(i) == restore {
-            seam = Some(out.len());
-        }
+    for (&curve, &end) in curves.iter().zip(own) {
+        let before = out.len();
         let mut tail = curve;
         let mut t = 0.;
         // Symmetric arcs can differ by a few ulps between math libraries.
@@ -339,38 +341,42 @@ fn expand_span(
             j += 1;
         }
         out.push(tail);
+        if let Some(counts) = &mut widths {
+            counts.push(out.len() - before);
+        }
         start = end;
     }
-    seam
 }
 
 impl Fit {
-    pub(super) fn apply(self, a: &mut Contour, b: &mut Contour) -> Result<bool, Error> {
+    pub(super) fn apply(
+        self,
+        a: &mut Contour,
+        b: &mut Contour,
+        widths: &mut Vec<usize>,
+    ) -> Result<bool, Error> {
         let (x, y) = self.shift;
         if self.matches.len() == a.curves.len() + 1 && a.curves.len() == b.curves.len() {
             b.curves.rotate_left(y);
             b.curves.rotate_right(x);
+            widths.resize(a.curves.len(), 1);
             return Ok(x != y);
         }
         a.curves.rotate_left(x);
         b.curves.rotate_left(y);
         let mut left = Vec::new();
         let mut right = Vec::new();
-        let restore = a.curves.len() - x;
-        let mut seam = 0;
         for pair in self.matches.windows(2) {
             let [(i, j), (u, v)] = [pair[0], pair[1]];
             let (p, q) = (&a.curves[i..u], &b.curves[j..v]);
             if p.len() == 1 && q.len() == 1 {
-                if i == restore {
-                    seam = left.len();
-                }
+                widths.push(1);
                 left.push(p[0]);
                 right.push(q[0]);
                 continue;
             }
             let (r, s) = (progress(p), progress(q));
-            seam = expand_span(p, &r, &s, &mut left, restore.checked_sub(i)).unwrap_or(seam);
+            expand_span(p, &r, &s, &mut left, Some(widths));
             expand_span(q, &s, &r, &mut right, None);
         }
         if left.len() > MAX_CURVES {
@@ -381,6 +387,10 @@ impl Fit {
                 ),
             ));
         }
+        // Keep the address of every original source anchor, even when
+        // several points have identical coordinates or the seam moved.
+        let seam = widths[..a.curves.len() - x].iter().sum();
+        widths.rotate_right(x);
         left.rotate_left(seam);
         right.rotate_left(seam);
         a.curves = left;

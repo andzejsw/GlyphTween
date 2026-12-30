@@ -2,9 +2,12 @@
 //! Adjacent pairs must never produce two versions of an intermediate key.
 use super::{
     Error, Geometry,
-    align::{Contour, area, best_shift, contours, finish, fit_to_reference, pair},
+    align::{Contour, MAX_CURVES, area, best_shift, contours, finish, fit_to_reference, pair},
 };
-use crate::svg::Path;
+use crate::svg::{
+    Path,
+    guidance::{Guide, at_input},
+};
 
 fn copy(c: &Contour) -> Contour {
     Contour {
@@ -76,7 +79,112 @@ fn orient(
     }
 }
 
+fn limit() -> Error {
+    Error::unsupported(
+        "ALIGNMENT_LIMIT",
+        "Reduce states or curves to fit 131072 animated commands.",
+    )
+}
+
+fn independent(path: &Path) -> bool {
+    path.style.get("fill-rule").is_some_and(|s| s == "evenodd")
+        || path.style.get("fill").is_some_and(|s| s == "none")
+}
+
 impl Geometry {
+    // Fit each target against an untouched copy of input 1. The pair solver
+    // records how many output curves occupy each original source edge.
+    // Refine each edge independently so later keys cannot dislodge a pin.
+    pub(in crate::svg) fn align_guided_states(
+        paths: &mut [&mut Path],
+        guides: &[(usize, Option<&Guide>)],
+        frames: usize,
+        budget: &mut usize,
+        notes: &mut Vec<String>,
+    ) -> Result<(), Error> {
+        let intervals = frames - 1;
+        if paths.iter().any(|p| p.data.stats().0 * intervals > *budget) {
+            return Err(limit());
+        }
+        let (source, others) = paths.split_first_mut().unwrap();
+        let first = contours(&source.data)?;
+        let widths: Vec<_> = first.iter().map(|c| vec![1; c.curves.len()]).collect();
+        let mut grids = vec![widths];
+        let mut states = vec![first];
+        for (path, &(input, rule)) in others.iter_mut().zip(&guides[1..]) {
+            let mut widths = Vec::new();
+            let separate = independent(path);
+            let warnings = Self::align_impl(
+                &mut source.data.clone(),
+                &mut path.data,
+                separate,
+                false,
+                rule.and_then(|r| r.subpaths.as_deref()),
+                rule.map_or(&[], |r| r.pins.as_slice()),
+                Some(&mut widths),
+            )
+            .map_err(|e| at_input(input, e))?;
+            notes.extend(warnings);
+            states.push(contours(&path.data)?);
+            grids.push(widths);
+        }
+        for (j, edges) in grids[0].iter().enumerate() {
+            let mut offsets = vec![0; states.len()];
+            let mut result = vec![Vec::new(); states.len()];
+            let mut total = 0;
+            *budget = budget
+                .checked_sub((1 + usize::from(states[0][j].closed)) * intervals)
+                .ok_or_else(limit)?;
+            for k in 0..edges.len() {
+                let richest = (0..states.len()).max_by_key(|&i| grids[i][j][k]).unwrap();
+                let width = grids[richest][j][k];
+                total += width;
+                if total > MAX_CURVES {
+                    return Err(at_input(
+                        guides[richest].0,
+                        Error::unsupported(
+                            "ALIGNMENT_LIMIT",
+                            format!(
+                                "Simplify subpath {} or adjust its pins to fit {MAX_CURVES} aligned curves.",
+                                j + 1
+                            ),
+                        ),
+                    ));
+                }
+                *budget = budget.checked_sub(width * intervals).ok_or_else(limit)?;
+                let span =
+                    |i: usize, start: usize| &states[i][j].curves[start..start + grids[i][j][k]];
+                if width == 1 {
+                    for (i, start) in offsets.iter_mut().enumerate() {
+                        result[i].push(states[i][j].curves[*start]);
+                        *start += 1;
+                    }
+                    continue;
+                }
+                let reference = Contour {
+                    closed: false,
+                    curves: span(richest, offsets[richest]).to_vec(),
+                };
+                for (i, start) in offsets.iter_mut().enumerate() {
+                    let mut edge = Contour {
+                        closed: false,
+                        curves: span(i, *start).to_vec(),
+                    };
+                    *start += edge.curves.len();
+                    fit_to_reference(&reference, &mut edge);
+                    result[i].extend(edge.curves);
+                }
+            }
+            for (state, curves) in states.iter_mut().zip(result) {
+                state[j].curves = curves;
+            }
+        }
+        for (path, state) in paths.iter_mut().zip(states) {
+            path.data = finish(&state)?;
+        }
+        Ok(())
+    }
+
     pub(in crate::svg) fn align_states(
         paths: &mut [&mut Path],
         frames: usize,
@@ -105,19 +213,14 @@ impl Geometry {
                 .unwrap();
             let reference = &states[index][j];
             let commands = reference.curves.len() + 1 + usize::from(reference.closed);
-            *budget = budget.checked_sub(commands * (frames - 1)).ok_or_else(|| {
-                Error::unsupported(
-                    "ALIGNMENT_LIMIT",
-                    "Reduce states or curves to fit 131072 animated commands.",
-                )
-            })?;
+            *budget = budget
+                .checked_sub(commands * (frames - 1))
+                .ok_or_else(limit)?;
             references.push(index);
         }
         let (first, others) = states.split_first_mut().unwrap();
         for (path, state) in paths[1..].iter().zip(others) {
-            let independent = path.style.get("fill-rule").is_some_and(|s| s == "evenodd")
-                || path.style.get("fill").is_some_and(|s| s == "none");
-            orient(first, state, independent, notes);
+            orient(first, state, independent(path), notes);
         }
         // Pick the densest oriented key independently for each contour.
         for (j, index) in references.into_iter().enumerate() {

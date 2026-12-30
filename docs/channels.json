@@ -1,0 +1,32 @@
+[
+  {
+    "op": "set_channel",
+    "track": "badge",
+    "property": "rotation",
+    "keys": [
+      {"at": 0, "value": 0, "easing": "decelerate"},
+      {"at": 0.6, "value": 90},
+      {"at": 1, "value": 90}
+    ]
+  },
+  {
+    "op": "set_channel",
+    "track": "badge",
+    "property": "opacity",
+    "keys": [
+      {"at": 0, "value": 1},
+      {"at": 0.7, "value": 1, "easing": "accelerate"},
+      {"at": 1, "value": 0}
+    ]
+  },
+  {
+    "op": "set_channel",
+    "track": "badge",
+    "property": "fill",
+    "keys": [
+      {"at": 0, "value": "#4338ca", "easing": "linear-out-slow-in"},
+      {"at": 0.4, "value": "#0d9488"},
+      {"at": 1, "value": "#0d9488"}
+    ]
+  }
+]

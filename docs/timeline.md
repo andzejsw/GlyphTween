@@ -100,6 +100,8 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `remove_track` | Remove `track` after removing or reparenting its children. |
 | `duplicate_track` | Append a copy of `track` with `new_id`. Children stay with their existing parent. |
 | `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
+| `convert_track` | Set `mask` to true for a clipping path or false for a drawing. Keep the track ID and children. |
+| `flatten_group` | Promote the children of `track` and preserve their world transforms. See [layer edits and limits](layers.md). |
 | `reorder_track` | Move `track` to `index` in the global list. Siblings paint in list order. |
 | `set_timing` | Set any of `start_ms`, `duration_ms` or `reverse` for `track`. A null duration ends at the project boundary. |
 | `scale_time` | Multiply the duration and each track boundary by a positive `factor`, rounding to the nearest millisecond. Initial delay stays fixed. |
@@ -107,7 +109,9 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. |
 | `remove_key` | Delete the key at `index` in `track`. Preserve the two endpoints. |
 | `copy_keys` | Copy keys `first` through `last` inclusive from `track` to track id `to`, starting at `at`. Relative spacing is preserved. Avoid time collisions. |
-| `property` | Set a numeric pose `property` on `track` using a `keys` array of `at` and `value` pairs. Include both endpoints. |
+| `set_channel` | Replace one independent `property` on `track` with `keys`. Leave the original poses and SVGs intact. |
+| `clear_channel` | Remove the independent `property` on `track` and restore the underlying pose or SVG values. |
+| `property` | Set `property` on `track` with `keys`. This retains the older merged-key representation for simple linear numeric edits and uses independent channels for morphs, colors and easing. |
 
 For a linear track named `icon`, this keeps the shape visible and dips its opacity at 30% of the way through.
 
@@ -118,7 +122,34 @@ For a linear track named `icon`, this keeps the shape visible and dips its opaci
 ]
 ```
 
-Numeric properties include transforms, opacity, fill and stroke opacity, stroke width and trim. Give translation, scale and pivot two numbers. Property edits merge key times and sample the other pose channels. They require linear intervals. A new key inside a changing SVG or color interval is rejected to preserve interpolation. Use existing key times in those intervals.
+### Independent property timing
+
+The [badge](motion.json) morphs from a square to a diamond in 500 ms. The [recipe](channels.json) completes the color change at 200 ms, finishes the rotation at 300 ms and starts the fade at 350 ms. The shape keeps its original two keys and easing.
+
+```sh
+glyphtween timeline docs/motion.json --ops docs/channels.json -o badge.json --json
+glyphtween export badge.svg --project badge.json
+glyphtween validate badge.svg --frames 21 --strict --allow-empty-ends --json
+glyphtween export badge.xml --project badge.json --format avd
+```
+
+Each `set_channel` operation writes its key array to `track.channels[property]`. You can also author this optional object directly. A channel overrides that one pose field for the whole track. Changing or copying geometry keys leaves the channels in place. Start time, duration and reverse apply to the entire track.
+
+Use 2–256 keys with strictly increasing `at` fractions from 0 to 1 inclusive. Give every key a `value`. An optional `easing` on a key controls the interval to the next key and defaults to linear. Each channel has its own 256-key limit after expanding complex curves.
+
+| Property | Value |
+|---|---|
+| `translate`, `scale`, `pivot` | Two numbers in x, y order |
+| `rotation` | Degrees |
+| `opacity`, `fill_opacity`, `stroke_opacity` | A number from 0 to 1 |
+| `fill`, `stroke` | A solid hex color such as `"#0d9488"` |
+| `stroke_width` | A nonnegative number |
+| `trim_start`, `trim_end` | A fraction from 0 to 1, with start at or below end |
+| `trim_offset` | A number of turns |
+
+Trimming requires a visible stroke with fixed geometry. A constant `trim_start` lets end and offset run independently. When start changes, any changing end or offset must share its times and easing so SVG can represent both dash length and phase accurately.
+
+### Recipe validation
 
 A recipe accepts 1–256 operations. Each track keeps 2–256 distinct, increasing keys. Both projects must pass timeline validation. The editor limits copied payloads to 16 MiB per recipe. An operation failure identifies its one-based `command` index. Final validation failures refer to the completed recipe. No file is written on failure.
 

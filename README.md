@@ -5,13 +5,15 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
+**Release status** — GlyphTween 0.9.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
 ```sh
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
 ```
 
-The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. Only the gallery above loops.
+The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element. It plays once for 300 milliseconds and holds the last frame. Viewers without SVG animation support show the starting icon. The gallery above loops for comparison.
 
 [Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [Release checks and limitations](docs/verification.md)
 
@@ -26,6 +28,19 @@ glyphtween morph examples/sun.svg examples/moon.svg --duration 400 --auto --vali
 In this [animation](docs/sun-moon.svg), the sun's disk changes shape and color while the eight rays fade out. The command writes the SVG to disk and sends a small JSON report to stdout. Check `valid` for sampling findings and read `warnings` for decisions worth reviewing.
 
 `morph` prepares the two icons automatically. The explicit `--auto` flag is optional. Add `--validate` to sample the exported SVG before writing it, or `--strict` to stop without writing if any sample has a finding. Both default to 13 samples at 128 px, including the midpoint. Adjust with `--frames` and `--size`. Select a timing curve with `--easing`, for example `--easing anticipate-overshoot`.
+
+## Give each property its own timing
+
+![A looping badge at quarter speed, six stills and a chart showing when shape, color, rotation and opacity change](docs/channel-demo.svg)
+
+The square turns teal by 200 ms and finishes rotating at 300 ms. It starts to fade at 350 ms as the shape continues toward a diamond. The commands below export the original 500 ms animation.
+
+```sh
+glyphtween timeline docs/motion.json --ops docs/channels.json -o badge.json --json
+glyphtween export badge.svg --project badge.json
+```
+
+Edit the [timing recipe](docs/channels.json) to change a single property without adding keys to the [shape](docs/motion.json). The timeline editor also supports [independent easing](docs/timeline.md#independent-property-timing), [clipping paths and group flattening](docs/layers.md).
 
 ## Try it locally
 
@@ -119,7 +134,7 @@ To keep an editable timeline instead of writing the animated SVG directly, use `
 
 For disjoint filled targets, GlyphTween matches paths with the same paint as a group. It minimizes total squared movement of the paths' bounding boxes, accounting for subpath counts and closure. An ambiguous assignment produces a warning. A group with more than 128 paths falls back to stable ordering by subpath count and closure. Strokes and overlaps retain document order.
 
-Use `--map 2,1` to swap target paths in a pair. This can affect paint order. For finer control, `--align docs/align.json` sets the target subpath order and pins specific anchors. Both options work with `fix`, `morph` and two-input `animate --auto`. See [alignment and limits](docs/alignment.md).
+Use `--map 2,1` to swap target paths in a pair. This can affect paint order. For finer control, `--align docs/align.json` sets the target subpath order and pins specific anchors. Both options work with `fix`, `morph` and two-input `animate --auto`. For three or more inputs, `animate --auto --states rules.json` maps selected states and pins their anchors relative to the first icon. See [alignment and limits](docs/alignment.md).
 
 ```sh
 glyphtween reverse examples/play.svg --path 1 --subpath 2 -o reversed.svg
@@ -232,7 +247,7 @@ glyphtween preview docs/orbit.json --frames 9 --columns 3 -o orbit.png
 glyphtween export orbit.svg --project docs/orbit.json
 ```
 
-The [Orbit timeline](docs/orbit.json) contains the complete animation. Starting in v1.7, `import` accepts static SVG and Android VectorDrawable XML. Existing GlyphTween projects remain editable, including projects converted with v1.6. For legacy `.shapeshifter` files, [v1.6](https://github.com/andzejsw/GlyphTween/tree/988ee7fb3942f26d0bbf70374502d45c3721134f) was the last version with that converter.
+The [Orbit timeline](docs/orbit.json) contains the complete animation. `import` accepts static SVG and Android VectorDrawable XML. Existing GlyphTween projects remain editable, including projects converted with the [last development build that supported legacy `.shapeshifter` files](https://github.com/andzejsw/GlyphTween/tree/988ee7fb3942f26d0bbf70374502d45c3721134f).
 
 ## Integrate a coding agent
 

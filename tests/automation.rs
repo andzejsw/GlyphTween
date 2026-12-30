@@ -13,6 +13,35 @@ const TRIANGLE: &str = include_str!("../examples/play-unsplit.svg");
 const LENSES: &str = include_str!("../docs/lenses.svg");
 const ROUTE: &str = include_str!("../docs/route.svg");
 
+fn channels_request() -> Value {
+    let project: Value = serde_json::from_str(include_str!("../docs/motion.json")).unwrap();
+    let ops: Value = serde_json::from_str(include_str!("../docs/channels.json")).unwrap();
+    json!({"command":"timeline","project":project,"ops":ops})
+}
+
+fn guided_states_request() -> Value {
+    json!({"command":"animate","keyframes":[PLAY,PAUSE,PAUSE,PLAY],"auto":true,"fields":["project"],
+        "states":[{"input":2,"map":[1],"align":[{"path":1,"subpaths":[1,2],"pins":[[1,1,1],[2,1,1]]}]}]})
+}
+
+#[test]
+fn preview_examples_run_in_mixed_batches_and_report_the_package_version() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        cli(&dir, &["--version"], "", 0).trim(),
+        concat!("glyphtween ", env!("CARGO_PKG_VERSION"))
+    );
+    let mut invalid = channels_request();
+    invalid["ops"][0]["keys"][1]["at"] = json!(0);
+    let items = json!([channels_request(), invalid, guided_states_request()]);
+    let output = cli(&dir, &["batch", "-", "--jobs", "3"], &items.to_string(), 3);
+    let batch: Value = serde_json::from_str(&output).unwrap();
+    let results = &batch["results"];
+    assert_eq!(results[0], run(&dir, channels_request(), 0));
+    assert_eq!(results[1]["ok"], false);
+    assert_eq!(results[2], run(&dir, guided_states_request(), 0));
+}
+
 fn web_request() -> Value {
     json!({"command":"export","format":"web","fps":30,"project":score_request()["project"]})
 }
@@ -260,6 +289,8 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let boolean = json!({"command":"boolean","svg":LENSES,"operation":"subtract"});
     let outline = json!({"command":"outline","svg":ROUTE});
     let web = web_request();
+    let channels = channels_request();
+    let states = guided_states_request();
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -296,6 +327,12 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{
             "name":"glyphtween","arguments":web
         }}),
+        json!({"jsonrpc":"2.0","id":13,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":channels
+        }}),
+        json!({"jsonrpc":"2.0","id":14,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":states
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -303,13 +340,17 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 12);
+    assert_eq!(replies.len(), 14);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
         assert!(response["result"].is_object(), "{response}");
     }
     assert_eq!(replies[0]["result"]["protocolVersion"], "2025-11-25");
+    assert_eq!(
+        replies[0]["result"]["serverInfo"]["version"],
+        env!("CARGO_PKG_VERSION")
+    );
     let tools = replies[1]["result"]["tools"].as_array().unwrap();
     assert_eq!(tools.len(), 1);
     assert_eq!(tools[0]["name"], "glyphtween");
@@ -328,10 +369,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, import, 0)
     );
-    for (reply, request) in replies[5..]
-        .iter()
-        .zip([guided, sequence, timeline, score, boolean, outline, web])
-    {
+    for (reply, request) in replies[5..].iter().zip([
+        guided, sequence, timeline, score, boolean, outline, web, channels, states,
+    ]) {
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),

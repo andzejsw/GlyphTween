@@ -267,6 +267,7 @@ impl<'a, 'input> Artwork<'a, 'input> {
             let parent = owner.map(|i| self.tracks[i].id.clone());
             owner = Some(self.tracks.len());
             self.tracks.push(Track {
+                channels: Default::default(),
                 id,
                 parent,
                 clip_svg,

@@ -63,6 +63,7 @@ Options:
   --auto              Align geometry across 2–256 input icons
   --align FILE        Pair subpaths or pin anchors via a JSON array, file or -
                       for two inputs with fix, morph or animate --auto
+  --states FILE       Maps and pins per input for animate --auto with 3+ icons
   --map ORDER         Target path order (1-based, with fix, morph or animate --auto)
   --validate          Check the SVG before writing it with morph (13 samples)
   --strict            Fail on validation findings, preserving existing morph output
@@ -217,6 +218,7 @@ fn run() -> Result<(), Error> {
     let mut delay = None;
     let mut map = None;
     let mut align = None;
+    let mut states = None;
 
     while let Some(arg) = args.next()? {
         match arg {
@@ -232,6 +234,9 @@ fn run() -> Result<(), Error> {
             Long("auto") if command == "animate" && !auto => auto = true,
             Long("align") if command == "animate" && align.is_none() => {
                 align = Some(PathBuf::from(args.value()?))
+            }
+            Long("states") if command == "animate" && states.is_none() => {
+                states = Some(PathBuf::from(args.value()?))
             }
             Long("map") if command == "animate" && map.is_none() => {
                 map = Some(edits::mapping(args.value()?.string()?)?)
@@ -292,6 +297,9 @@ fn run() -> Result<(), Error> {
             if (map.is_some() || align.is_some()) && (!auto || files.len() != 2) {
                 return Err(usage("--map and --align require --auto with two inputs."));
             }
+            if states.is_some() && (!auto || files.len() < 3) {
+                return Err(usage("--states requires --auto with three or more inputs."));
+            }
             let duration = duration.unwrap_or(NonZeroU32::new(300).unwrap());
             use svg::morph::Motion;
             let motion = match files.as_slice() {
@@ -309,7 +317,9 @@ fn run() -> Result<(), Error> {
                 }
                 [a, b] => Some(Motion::Pair(project::inputs(a, b)?)),
                 _ if auto => {
-                    let prepared = svg::morph::many(project::frames(&files)?)?;
+                    let rules = states.as_deref().map(edits::array).transpose()?;
+                    let constraints = svg::States::parse(rules.as_ref(), files.len())?;
+                    let prepared = svg::morph::many(project::frames(&files)?, constraints)?;
                     for message in prepared.warnings {
                         eprintln!("{message}");
                     }

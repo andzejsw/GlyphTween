@@ -491,7 +491,7 @@ impl Geometry {
         subpaths: Option<&[usize]>,
         pins: &[[usize; 3]],
     ) -> Result<Vec<String>, Error> {
-        Self::align_impl(a, b, evenodd, false, subpaths, pins)
+        Self::align_impl(a, b, evenodd, false, subpaths, pins, None)
     }
 
     pub(in crate::svg) fn align_components(
@@ -499,16 +499,17 @@ impl Geometry {
         b: &mut Self,
         evenodd: bool,
     ) -> Result<Vec<String>, Error> {
-        Self::align_impl(a, b, evenodd, true, None, &[])
+        Self::align_impl(a, b, evenodd, true, None, &[], None)
     }
 
-    fn align_impl(
+    pub(super) fn align_impl(
         a: &mut Self,
         b: &mut Self,
         evenodd: bool,
         paired: bool,
         subpaths: Option<&[usize]>,
         pins: &[[usize; 3]],
+        mut divisions: Option<&mut Vec<Vec<usize>>>,
     ) -> Result<Vec<String>, Error> {
         let mut left = contours(a)?;
         let mut right = contours(b)?;
@@ -553,7 +554,7 @@ impl Geometry {
                 return Err(Error::invalid(
                     "INVALID_PIN",
                     format!(
-                        "Choose a source subpath from 1 to {} for each pin.",
+                        "Subpath {s}, source point {x} to target point {y}. Choose a source subpath from 1 to {} for each pin.",
                         left.len()
                     ),
                 ));
@@ -561,7 +562,7 @@ impl Geometry {
             let (p, q) = (&left[s - 1], &right[order[s - 1]]);
             let end = usize::from(!p.closed);
             if x == 0 || x > p.curves.len() + end || y == 0 || y > q.curves.len() + end {
-                return Err(invalid_pin(s));
+                return Err(invalid_pin(s, x, y));
             }
             constraints[s - 1].push((x - 1, y - 1));
         }
@@ -584,8 +585,8 @@ impl Geometry {
             }
             let pins = &mut constraints[i];
             pins.sort_unstable();
-            if pins.windows(2).any(|w| w[0].0 == w[1].0) {
-                return Err(invalid_pin(i + 1));
+            if let Some(w) = pins.windows(2).find(|w| w[0].0 == w[1].0) {
+                return Err(invalid_pin(i + 1, w[1].0 + 1, w[1].1 + 1));
             }
             let forward = best_fit(p, q, pins, false);
             q.reverse();
@@ -594,7 +595,7 @@ impl Geometry {
             let (x, y) = (area(p), area(q));
             let weight = x.abs().min(y.abs());
             let reverse = match (&forward, &backward) {
-                (Some(f), Some(b)) => {
+                (Ok(f), Ok(b)) => {
                     saving += f.cost - b.cost;
                     if weight == 0.0 {
                         b.cost < f.cost
@@ -602,13 +603,26 @@ impl Geometry {
                         x.signum() != y.signum()
                     }
                 }
-                (None, None) => return Err(invalid_pin(i + 1)),
+                (Err(a), Err(b)) => {
+                    let &(x, y) = a.max(b);
+                    return Err(invalid_pin(i + 1, x + 1, y + 1));
+                }
                 _ => {
-                    let reverse = forward.is_none();
+                    let reverse = forward.is_err();
                     if !evenodd && forced.replace(reverse).is_some_and(|prev| prev != reverse) {
+                        let &(x, y) = forward
+                            .as_ref()
+                            .err()
+                            .or_else(|| backward.as_ref().err())
+                            .unwrap();
                         return Err(Error::invalid(
                             "INVALID_PIN",
-                            "Choose pins that preserve relative winding across nonzero-filled subpaths.",
+                            format!(
+                                "Subpath {}, source point {} to target point {}. Choose pins that preserve relative winding across nonzero-filled subpaths.",
+                                i + 1,
+                                x + 1,
+                                y + 1
+                            ),
                         ));
                     }
                     reverse
@@ -636,19 +650,23 @@ impl Geometry {
             if reverse != preferred {
                 warnings.push(format!("Preserved compound winding on subpath {}. Inspect intermediate frames for twisting.",i+1));
             }
-            let tie = matches!((&forward,&backward), (Some(f),Some(b)) if near(f.cost,b.cost));
+            let tie = matches!((&forward,&backward), (Ok(f),Ok(b)) if near(f.cost,b.cost));
             let fit = if reverse {
                 q.reverse();
                 backward
             } else {
                 forward
             }
-            .ok_or_else(|| invalid_pin(i + 1))?;
+            .map_err(|(x, y)| invalid_pin(i + 1, x + 1, y + 1))?;
             if fit.ambiguous || (tie && fit.cost > 0.) {
                 warnings.push(format!("Subpath {} has multiple similar alignments. Check its direction and starting point.",i+1));
             }
             changed |= reverse;
-            changed |= fit.apply(&mut left[i], &mut q)?;
+            let mut widths = Vec::new();
+            changed |= fit.apply(&mut left[i], &mut q, &mut widths)?;
+            if let Some(grid) = &mut divisions {
+                grid.push(widths);
+            }
             aligned.push(q);
         }
         if changed || a.check(b).is_err() {

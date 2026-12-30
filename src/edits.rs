@@ -107,7 +107,7 @@ pub fn mapping(value: String) -> Result<Vec<usize>, Error> {
         .collect()
 }
 
-fn array(input: &Path) -> Result<serde_json::Value, Error> {
+pub(crate) fn array(input: &Path) -> Result<serde_json::Value, Error> {
     match input.to_str() {
         Some(s) if s.trim_start().starts_with('[') => serde_json::from_str(s)
             .map_err(|e| Error::invalid("INVALID_JSON", format!("Check the inline array. {e}"))),

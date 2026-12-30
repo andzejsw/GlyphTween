@@ -3,11 +3,12 @@ use crate::{
     Error,
     svg::{
         pose::Pose,
-        timeline::{Keyframe, Track},
+        timeline::{Keyframe, Track, channel},
     },
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+mod layers;
 
 // Required and optional fields drive both discovery and strict parsing.
 const OPS: &[(&str, &str, &str)] = &[
@@ -15,6 +16,8 @@ const OPS: &[(&str, &str, &str)] = &[
     ("remove_track", "track", ""),
     ("duplicate_track", "track new_id", ""),
     ("group_track", "track parent", ""),
+    ("convert_track", "track mask", ""),
+    ("flatten_group", "track", ""),
     ("reorder_track", "track index", ""),
     ("set_timing", "track", "start_ms duration_ms reverse"),
     ("scale_time", "factor", ""),
@@ -23,6 +26,8 @@ const OPS: &[(&str, &str, &str)] = &[
     ("remove_key", "track index", ""),
     ("copy_keys", "track first last to at", ""),
     ("property", "track property keys", ""),
+    ("set_channel", "track property keys", ""),
+    ("clear_channel", "track property", ""),
 ];
 
 const PROPERTIES: &[&str] = &[
@@ -45,6 +50,7 @@ pub(crate) fn schema() -> Value {
         "items":{"type":"object","required":["op"],"additionalProperties":false,
             "properties":{
                 "op":{"type":"string"},"track":{},
+                "mask":{"type":"boolean"},
                 "new_id":{"type":"string","minLength":1},
                 "parent":{"type":["string","null"],"minLength":1},
                 "index":{"type":"integer","minimum":1},
@@ -59,12 +65,13 @@ pub(crate) fn schema() -> Value {
                 "keys":{"type":"array","minItems":2,"maxItems":256,"items":{
                     "type":"object","required":["at","value"],"additionalProperties":false,
                     "properties":{"at":{"type":"number","minimum":0,"maximum":1},
-                        "value":{"type":["number","array"],"items":{"type":"number"},"minItems":2,"maxItems":2}}
+                        "easing":{"type":"string"},
+                        "value":{"type":["number","array","string"],"items":{"type":"number"},"minItems":2,"maxItems":2}}
                 }}
             }
         }
     }"#).unwrap();
-    schema["items"]["properties"]["property"]["enum"] = json!(PROPERTIES);
+    schema["items"]["properties"]["property"]["enum"] = json!(channel::PROPERTIES);
     schema["items"]["oneOf"] = RECIPE.variants();
     schema
 }
@@ -242,6 +249,9 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
     if op == "scale_time" {
         return scale(project, &data["factor"], total);
     }
+    if matches!(op, "convert_track" | "flatten_group") {
+        return layers::edit(project, data, budget);
+    }
     let tracks = project["tracks"].as_array_mut().unwrap();
     let target = &data["track"];
     if op == "add_track" {
@@ -257,6 +267,47 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
         return Ok(());
     }
     let i = find(tracks, target)?;
+    if matches!(op, "property" | "set_channel" | "clear_channel") {
+        let name = data["property"]
+            .as_str()
+            .filter(|s| channel::PROPERTIES.contains(s))
+            .ok_or_else(|| invalid("Choose a supported pose property."))?;
+        if op == "clear_channel" {
+            let Some(channels) = tracks[i].get_mut("channels").and_then(Value::as_object_mut)
+            else {
+                return Err(invalid("No independent channels on this track."));
+            };
+            if channels.remove(name).is_none() {
+                return Err(invalid("This property has no independent channel."));
+            }
+            if channels.is_empty() {
+                tracks[i].as_object_mut().unwrap().remove("channels");
+            }
+            return Ok(());
+        }
+        let keys = array(&data["keys"])?;
+        check_keys(keys)?;
+        if op == "set_channel"
+            || !PROPERTIES.contains(&name)
+            || tracks[i]["channels"].get(name).is_some()
+            || keys.iter().any(|k| k.get("easing").is_some())
+            || array(&tracks[i]["keyframes"])?.windows(2).any(|p| {
+                (!p[0]["easing"].is_null() && p[0]["easing"] != "linear")
+                    || p[0]["svg"] != p[1]["svg"]
+                    || p[0]["pose"]["fill"] != p[1]["pose"]["fill"]
+                    || p[0]["pose"]["stroke"] != p[1]["pose"]["stroke"]
+            })
+        {
+            let keys = budget.copy(&data["keys"])?;
+            let typed = parse::<Vec<channel::Key>>(&keys)?;
+            channel::validate(name, &typed).map_err(|mut e| {
+                e.hint = format!("Track {target}, channel {name}: {}", e.hint);
+                e
+            })?;
+            tracks[i]["channels"][name] = keys;
+            return Ok(());
+        }
+    }
     match op {
         "remove_track" => {
             if tracks.iter().any(|t| t["parent"] == *target) {
@@ -388,14 +439,6 @@ fn property(frames: &mut Vec<Value>, data: &Value, budget: &mut Budget) -> Resul
         .ok_or_else(|| invalid("Choose a numeric pose property."))?;
     let keys = array(&data["keys"])?;
     check_keys(keys)?;
-    if frames[..frames.len() - 1]
-        .iter()
-        .any(|k| !k["easing"].is_null() && k["easing"] != "linear")
-    {
-        return Err(invalid(
-            "Independent property timing requires linear intervals.",
-        ));
-    }
     let mut controls = Vec::new();
     let mut added = Vec::new();
     for key in keys {
@@ -420,11 +463,6 @@ fn property(frames: &mut Vec<Value>, data: &Value, budget: &mut Budget) -> Resul
         }
         let (a, b) = (&frames[i - 1], &frames[i]);
         let (left, right) = (pose(a)?, pose(b)?);
-        if a["svg"] != b["svg"] || left.fill != right.fill || left.stroke != right.stroke {
-            return Err(invalid(
-                "Cannot split a changing shape or color. Use existing key times.",
-            ));
-        }
         let sample = left.interpolate(&right, fraction(t, frames, i));
         let mut frame = json!({"at":t,"pose":sample});
         frame["svg"] = budget.copy(&a["svg"])?;

@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.10.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**Release status** — GlyphTween 0.11.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -50,12 +50,23 @@ In the [checkmark project](docs/trace.json), the two ends of the stroke move at 
 
 ```sh
 glyphtween describe docs/trace.json
+glyphtween describe docs/trace.json --track mark --channel trim_end
 glyphtween preflight docs/trace.json --format avd
 glyphtween export trace.xml --project docs/trace.json --format avd
 glyphtween preview docs/trace.json --frames 7 --size 96 --columns 7 -o trace.png
 ```
 
 Check for `"compatible":true` before exporting. Use a [timing recipe](docs/intervals.md) to move keys, reverse one property, insert a pause or stagger several layers.
+
+To change the last trim value without rewriting the other keys, use the [single-key recipe](docs/trim-key.json). Check the edited project at its key times and ask the SVG encoder which timing curves require approximation.
+
+```sh
+glyphtween timeline docs/trace.json --ops docs/trim-key.json -o short-trace.json --json
+glyphtween validate short-trace.json --key-aware --json
+glyphtween preflight short-trace.json --format svg --fidelity
+```
+
+For [layer operations](docs/project-artwork.md), select existing track IDs to morph two shapes, cut a hole, center artwork or distribute a selection. The [validation guide](docs/key-quality.md) shows how to find a defect that falls between evenly spaced frames.
 
 ## Try it locally
 
@@ -127,7 +138,7 @@ glyphtween edit examples/play-unsplit.svg --ops docs/edit.json -o split.svg --js
 glyphtween morph split.svg examples/pause.svg --strict -o split-pause.svg --json
 ```
 
-The [geometry guide](docs/geometry.md) covers Bézier handles, exact curve subdivision, joining paths and changing individual contours. The JSON API, batch runner and MCP tool accept the same edit arrays. A failed operation identifies its index and leaves the destination untouched.
+Use `glyphtween measure examples/play.svg --nearest 12,12` to locate the closest point on the first contour. The [geometry guide](docs/geometry.md) covers length, bounds, winding, bending a segment, Bézier handles, subdivision and contour edits. The JSON API, batch runner and MCP tool accept the same edit arrays. A failed operation identifies its index and leaves the destination untouched.
 
 ## Repair mismatched paths
 

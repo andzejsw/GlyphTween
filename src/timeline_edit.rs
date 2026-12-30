@@ -8,6 +8,7 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+mod channel_keys;
 mod intervals;
 mod layers;
 
@@ -20,6 +21,10 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("set_visibility", "track visible", ""),
     ("reparent_track", "track parent", ""),
     ("edit_paths", "track ops", ""),
+    ("morph_tracks", "track to", "at end easing keep_target"),
+    ("boolean_tracks", "tracks operation", "keep_target"),
+    ("align_tracks", "tracks edge", "reference"),
+    ("distribute_tracks", "tracks axis", "spacing"),
     ("group_track", "track parent", ""),
     ("convert_track", "track mask", ""),
     ("flatten_group", "track", ""),
@@ -37,6 +42,9 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("remove_hold", "track index", "property"),
     ("property", "track property keys", ""),
     ("set_channel", "track property keys", ""),
+    ("set_channel_key", "track property index", "at value easing"),
+    ("insert_channel_key", "track property at value", "easing"),
+    ("remove_channel_key", "track property index", ""),
     ("clear_channel", "track property", ""),
     ("copy_channel", "track property to", ""),
     ("reverse_channel", "track property", ""),
@@ -64,7 +72,13 @@ pub(crate) fn schema() -> Value {
                 "op":{"type":"string"},"track":{},
                 "mask":{"type":"boolean"},
                 "visible":{"type":"boolean"},
-                "tracks":{"type":"array","minItems":2,"maxItems":128,"uniqueItems":true,
+                "keep_target":{"type":"boolean"},
+                "operation":{"enum":["union","subtract","intersect","exclude"]},
+                "edge":{"enum":["left","right","top","bottom","center","center_x","center_y"]},
+                "reference":{"enum":["selection","first","canvas"]},
+                "axis":{"enum":["x","y"]},
+                "spacing":{"enum":["centers","gaps"]},
+                "tracks":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,
                           "items":{"type":"string","minLength":1}},
                 "new_id":{"type":"string","minLength":1},
                 "parent":{"type":["string","null"],"minLength":1},
@@ -89,8 +103,20 @@ pub(crate) fn schema() -> Value {
         }
     }"#).unwrap();
     schema["items"]["properties"]["property"]["enum"] = json!(channel::PROPERTIES);
+    let fields = &mut schema["items"]["properties"];
+    fields["value"] = fields["keys"]["items"]["properties"]["value"].clone();
     schema["items"]["properties"]["ops"] = crate::svg::edit_schema();
     schema["items"]["oneOf"] = RECIPE.variants();
+    for (rule, &(op, required, _)) in schema["items"]["oneOf"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .zip(OPS)
+    {
+        if required.starts_with("tracks ") {
+            rule["properties"]["tracks"]["minItems"] = layers::minimum(op).into();
+        }
+    }
     schema
 }
 
@@ -281,6 +307,10 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
             | "duplicate_group"
             | "set_visibility"
             | "reparent_track"
+            | "morph_tracks"
+            | "boolean_tracks"
+            | "align_tracks"
+            | "distribute_tracks"
             | "edit_paths"
     ) {
         return layers::edit(project, data, budget);
@@ -313,6 +343,12 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
             | "remove_hold"
     ) {
         return intervals::edit(tracks, i, op, data, budget);
+    }
+    if matches!(
+        op,
+        "set_channel_key" | "insert_channel_key" | "remove_channel_key"
+    ) {
+        return channel_keys::edit(&mut tracks[i], data, budget);
     }
     if matches!(op, "property" | "set_channel" | "clear_channel") {
         let name = property_name(data)?;

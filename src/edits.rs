@@ -19,7 +19,7 @@ pub(crate) struct Recipe {
 
 // Patch operations need at least one update. Selectors elsewhere can be omitted.
 fn is_patch(op: &str) -> bool {
-    matches!(op, "set_key" | "set_timing")
+    matches!(op, "set_key" | "set_timing" | "set_channel_key")
 }
 
 impl Recipe {

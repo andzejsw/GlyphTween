@@ -196,6 +196,38 @@ fn distant_extra_fades_even_when_the_shared_contours_intersect() {
 }
 
 #[test]
+fn repeated_cubic_endpoint_controls_still_cover_a_round_cap() {
+    let paint = "stroke-linecap='round' stroke-opacity='.6'";
+    let base = "M4 12C4 12 12 4 20 12C12 20 4 12 4 12Z";
+    let a = stroke(base, paint);
+    let b = stroke(&format!("{base} M9 3V15"), paint);
+    let mid = stroke(&format!("{base} M9 6V12"), paint);
+    verify(&a, &b, &mid, 1, "Collapsed");
+}
+
+#[test]
+fn square_cap_can_hide_at_a_perpendicular_crossing() {
+    let paint = "stroke-linecap='square' stroke-opacity='.75' opacity='.6'";
+    let base = "M3 3L21 21 M3 21L21 3";
+    let a = stroke(base, paint);
+    let b = stroke(&format!("{base} M12 2V22"), paint);
+    let mid = stroke(&format!("{base} M12 7V17"), paint);
+    verify(&a, &b, &mid, 1, "Collapsed");
+}
+
+#[test]
+fn acute_or_short_crossings_do_not_hide_a_square_cap() {
+    let paint = "stroke-linecap='square' opacity='.5'";
+    for base in ["M3 3L21 21 M3 20L21 4", "M11 11L13 13 M11 13L13 11"] {
+        let a = stroke(base, paint);
+        let b = stroke(&format!("{base} M12 2V22"), paint);
+        let out =
+            execute(json!({"command":"morph","from":a,"to":b,"fields":["warnings"]})).unwrap();
+        assert!(out["warnings"].to_string().contains("Crossfading"), "{out}");
+    }
+}
+
+#[test]
 fn exposed_square_cap_keeps_a_warned_crossfade() {
     let paint = "stroke-linecap='square' opacity='.5'";
     let a = stroke("M4 4L20 20", paint);

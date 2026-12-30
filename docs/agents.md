@@ -29,7 +29,9 @@ Try this request with [the input file](inspect.json).
 glyphtween capabilities
 glyphtween schema --project
 glyphtween describe docs/trace.json
+glyphtween describe docs/trace.json --track mark --channel trim_end
 glyphtween preflight docs/trace.json --format avd
+glyphtween preflight docs/trace.json --format svg --fidelity
 ```
 
 `capabilities` lists the commands, timeline operations, export formats, properties, limits and MCP availability for the running binary. Select just the entries you need, for example `{"command":"capabilities","fields":["timeline_ops"]}`.
@@ -38,11 +40,15 @@ The native project schema is separate so it adds no tokens to ordinary command s
 
 `describe` validates the project and returns timing and track metadata. Each track includes its key count, channel counts when present and any parent, mask, clip, reverse or hidden settings. A hidden parent suppresses its descendants. A version 1 project has no tracks. Migrate it before using the timeline editor.
 
+Add `"track":"mark"` to get that track's keyframe times, poses and easing without SVG text. Also set `"channel":"trim_end"` to return only that channel's count and authored `tracks[0].channel_keys` in the track summary. Use the one-based index in a [key edit](trim-key.json). Times are local to the track, before reversing playback. Use [layer operations](project-artwork.md) to work directly with the selected IDs.
+
+Request `"fidelity":true` for a successful preflight to list timing notices by track and property. `COSINE_SPLINES` and `BOUNCE_SMOOTHING` identify [preset approximations](timeline.md#bounce-overshoot-and-multi-segment-curves). `LINEARIZED_EASING` indicates a curve interval sampled as lines. `SVG_TRIM_GRID` identifies a combined SVG dash clock, exact for linear intervals and bounded to 1/4096 of path length for curved ones. An empty list means no such timing notices. It cannot certify pixel equivalence across renderers.
+
 Use `preflight` with the same project and options as `export`. It runs the encoder in memory and discards the asset. A target limitation returns `ok: true`, `compatible: false` and a `diagnostic` object with a code and hint. Bad projects or options still fail with `ok: false`. Only export when both `ok` and `compatible` are true. Use `validate` or `score` separately to check sampled artwork.
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `capabilities`, `describe`, `inspect`, `points`, `measure`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -101,10 +107,11 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 |---|---|---|
 | `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `mcp`, `limits` |
 | `project-schema` | none | `schema` |
-| `describe` | `project` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks` |
-| `preflight` | Same as `export` | `format`, `compatible`, optional `diagnostic` |
+| `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks` |
+| `preflight` | Export options plus optional `fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
+| [`measure`](geometry.md) | `svg`, optional `path`, `subpath`, `distance`, `nearest` | `path`, `subpath`, `closed`, `segments`, `length`, `bounds`, `winding`, optional `point` and `nearest` |
 | [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
 | [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes | `project`, `edits`, `tracks` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
@@ -115,8 +122,8 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences | `svg`, `project`, `warnings` |
 | `morph` | `from`, `to` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
-| [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, opt-in `project` |
-| `validate` | `project` or `svg`, optional `frames` | `valid`, counts and `warnings` |
+| [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at`, `key_aware` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, optional `sampling` and `project` |
+| [`validate`](key-quality.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `key_aware` | `valid`, counts and `warnings`. With `key_aware` on v2 projects, `sampling`, `findings` and `total_findings` |
 | `preview` | `project` or `svg` | `png_base64` |
 | `export` | `project`, optional `format` | `svg`, `xml`, `zip_base64` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |

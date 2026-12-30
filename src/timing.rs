@@ -2,7 +2,7 @@
 pub(crate) mod curve;
 mod segments;
 use crate::Error;
-pub(crate) use segments::{reverse_name, segments, segments_for_poses};
+pub(crate) use segments::{Approximations, reverse_name, segments, segments_for_poses};
 
 #[derive(Clone, Debug, Copy, PartialEq, Default)]
 pub struct Easing(Option<[f64; 4]>);

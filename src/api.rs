@@ -17,10 +17,15 @@ struct Command(&'static str, &'static str, &'static str);
 const COMMANDS: &[Command] = &[
     Command("capabilities", "", ""),
     Command("project-schema", "", ""),
-    Command("describe", "project", ""),
-    Command("preflight", "project", "format at frames fps size columns"),
+    Command("describe", "project", "track channel"),
+    Command(
+        "preflight",
+        "project",
+        "format at frames fps size columns fidelity",
+    ),
     Command("inspect", "svg", ""),
     Command("points", "svg", "path subpath"),
+    Command("measure", "svg", "path subpath distance nearest"),
     Command("edit", "svg ops", ""),
     Command("timeline", "project ops", ""),
     Command("normalize", "svg", "viewBox cubic"),
@@ -41,11 +46,15 @@ const COMMANDS: &[Command] = &[
         "from to keyframes duration_ms delay_ms loop reverse easing auto map align states",
     ),
     Command("frame", "at", "project svg"),
-    Command("validate", "", "project svg frames size allow_empty_ends"),
+    Command(
+        "validate",
+        "",
+        "project svg frames size allow_empty_ends key_aware",
+    ),
     Command(
         "score",
         "",
-        "project svg frames size allow_empty_ends retries reference_png at",
+        "project svg frames size allow_empty_ends retries reference_png at key_aware",
     ),
     Command("preview", "", "project svg frames size columns"),
     Command("export", "project", "format at frames fps size columns"),
@@ -89,6 +98,10 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "tracks",
         ],
         "inspect" => &["viewBox", "paths", "subpaths", "commands"],
+        "measure" => &[
+            "path", "subpath", "closed", "segments", "length", "bounds", "winding", "point",
+            "nearest",
+        ],
         "points" => &[
             "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
         ],
@@ -99,6 +112,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
         "import" => &["project", "warnings"],
         "score" => &[
+            "sampling",
             "score",
             "valid",
             "frames",
@@ -116,6 +130,9 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "project",
         ],
         "validate" => &[
+            "sampling",
+            "findings",
+            "total_findings",
             "valid",
             "frames",
             "clipped_frames",
@@ -139,7 +156,15 @@ fn shape(name: &str) -> Value {
         "ops" => return svg::edit_schema(),
         "align" => r##"{"$ref":"#/$defs/align"}"##,
         "easing" => r#"{"type":"string","maxLength":65536}"#,
-        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => r#"{"type":"boolean"}"#,
+        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" | "key_aware" | "fidelity" => {
+            r#"{"type":"boolean"}"#
+        }
+        "track" => r#"{"type":"string","minLength":1}"#,
+        "channel" => return json!({"enum":svg::timeline::channel::PROPERTIES}),
+        "distance" => r#"{"type":"number","minimum":0}"#,
+        "nearest" => {
+            r#"{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-1e12,"maximum":1e12}}"#
+        }
         "viewBox" => r#"{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}"#,
         "map" => {
             r#"{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":1}}"#
@@ -218,6 +243,17 @@ fn describe(command: Option<&str>) -> Value {
         variant["properties"] = properties;
         if matches!(name, "validate" | "preview" | "frame" | "score") {
             variant["oneOf"] = fragment(r#"[{"required":["project"]},{"required":["svg"]}]"#);
+        }
+        if name == "describe" {
+            variant["dependentRequired"] = fragment(r#"{"channel":["track"]}"#);
+        }
+        if matches!(name, "validate" | "score") {
+            variant["dependentSchemas"]["key_aware"] = fragment(
+                r#"{
+                "if":{"properties":{"key_aware":{"const":true}}},
+                "then":{"required":["project"],"properties":{"project":{"required":["version"],"properties":{"version":{"const":2}}}}}
+            }"#,
+            );
         }
         if name == "score" {
             variant["dependentRequired"] = fragment(r#"{"at":["reference_png"]}"#);
@@ -548,6 +584,12 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "outline" => payload("svg", svg::path_ops::outline(r.text("svg")?)?.into()),
         "points" => Icon::normalize(r.text("svg")?, None, true)?
             .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
+        "measure" => Icon::normalize(r.text("svg")?, None, true)?.measure(
+            r.opt("path")?.unwrap_or(1),
+            r.opt("subpath")?.unwrap_or(1),
+            r.opt("distance")?,
+            r.opt("nearest")?,
+        )?,
         "edit" => Icon::normalize(r.text("svg")?, None, true)?
             .apply_edits(&fields["ops"], include("svg"))?,
         "timeline" => {
@@ -614,6 +656,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
                 None
             };
             let settings = crate::review::Settings {
+                key_aware: r.flag("key_aware")?,
                 frames: if r.has("frames") { n } else { 13 },
                 size: if r.has("size") {
                     size
@@ -633,12 +676,14 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         }
         "validate" => {
             let (frames, size, _) = r.resolution()?;
-            json!(quality::assess(
+            json!(quality::assess_project(
                 &r.source()?,
                 frames,
                 size,
                 false,
-                r.flag("allow_empty_ends")?
+                r.flag("allow_empty_ends")?,
+                r.flag("key_aware")?,
+                fields.get("project")
             )?)
         }
         "preview" => {

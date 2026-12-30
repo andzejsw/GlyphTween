@@ -970,3 +970,57 @@ fn score_accepts_legacy_native_projects_and_exported_svg_but_only_repairs_timeli
         glyphtween::execute(json!({"command":"score","svg":PLAY,"fields":["project"]})).is_err()
     );
 }
+
+#[cfg(feature = "mcp")]
+#[test]
+fn mcp_operations_match_library() {
+    let project: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
+    let ops = [
+        json!({"command": "describe", "project": project, "track": "mark", "channel": "trim_end"}),
+        json!({"command": "measure", "svg": PLAY, "nearest": [1, 2]}),
+        json!({"command": "preflight", "project": project, "fidelity": true}),
+        json!({"command": "validate", "project": project, "key_aware": true, "frames": 3}),
+    ];
+    let mut input = vec![
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "test", "version": "1"}
+            }
+        })
+        .to_string(),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string(),
+    ];
+    input.extend(ops.iter().enumerate().map(|(i, arguments)| {
+        json!({
+            "jsonrpc": "2.0",
+            "id": i + 2,
+            "method": "tools/call",
+            "params": {"name": "glyphtween", "arguments": arguments}
+        })
+        .to_string()
+    }));
+    let mut payload = input.join("\n");
+    payload.push('\n');
+    let dir = tempfile::tempdir().unwrap();
+    let responses: Vec<Value> = cli(&dir, &["mcp"], &payload, 0)
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .collect();
+    assert_eq!(responses.len(), ops.len() + 1);
+    assert_eq!(responses[0]["id"], json!(1));
+    assert!(responses[0].get("error").is_none());
+    for (i, op) in ops.into_iter().enumerate() {
+        let response = &responses[i + 1];
+        assert_eq!(response["id"], json!(i + 2));
+        assert_eq!(response["result"]["isError"], false);
+        let actual: Value =
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(actual, glyphtween::execute(op).unwrap());
+    }
+}

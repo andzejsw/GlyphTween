@@ -2,7 +2,7 @@
 use super::align::{Contour, MAX_CURVES, MAX_SUBPATHS, contours, finish};
 use super::{Error, Geometry, valid_number};
 use crate::svg::{Icon, MAX_PATHS, Path};
-use kurbo::{Affine, CubicBez, Point};
+use kurbo::{Affine, CubicBez, Point, Vec2};
 use serde_json::{Value, json};
 
 const MAX_EDITS: usize = 256;
@@ -102,10 +102,61 @@ impl Contour {
         Ok(())
     }
 
-    fn insert(&mut self, i: usize, t: f64) -> Result<(), Error> {
-        if !(t > 0. && t < 1.) {
-            return Err(invalid("Use a segment parameter strictly between 0 and 1."));
+    fn set_handle(
+        &mut self,
+        i: usize,
+        side: &Value,
+        target: Point,
+        mode: Option<&Value>,
+    ) -> Result<(), Error> {
+        let (a, b) = self.links(i);
+        let p = self.anchor(i);
+        let opposite = match side.as_str() {
+            Some("in") => {
+                let j = a.ok_or_else(|| invalid("No incoming handle at the first open point."))?;
+                self.curves[j].p2 = target;
+                b.map(|k| &mut self.curves[k].p1)
+            }
+            Some("out") => {
+                let j = b.ok_or_else(|| invalid("No outgoing handle at the last open point."))?;
+                self.curves[j].p1 = target;
+                a.map(|k| &mut self.curves[k].p2)
+            }
+            _ => return Err(invalid("Set side to in or out.")),
+        };
+        let Some(mode) = mode else { return Ok(()) };
+        if mode == "disconnected" {
+            return Ok(());
         }
+        let opposite =
+            opposite.ok_or_else(|| invalid("Linked handles require two adjacent segments."))?;
+        let delta = target - p;
+        *opposite = match mode.as_str() {
+            Some("mirrored") => p - delta,
+            Some("asymmetric") => {
+                if delta.hypot() == 0. {
+                    return Err(invalid(
+                        "Move the handle away from its anchor to set a direction.",
+                    ));
+                }
+                p - delta.normalize() * p.distance(*opposite)
+            }
+            _ => return Err(invalid("Set mode to disconnected, mirrored or asymmetric.")),
+        };
+        Ok(())
+    }
+
+    fn bend(&mut self, i: usize, t: f64, delta: Vec2) {
+        // The middle Bernstein weights are proportional to (1-t, t).
+        // Move both handles by the least squared displacement that shifts
+        // the point at t by delta while preserving both anchors.
+        let u = 1. - t;
+        let offset = delta / (3. * t * u * (u * u + t * t));
+        self.curves[i].p1 += offset * u;
+        self.curves[i].p2 += offset * t;
+    }
+
+    fn insert(&mut self, i: usize, t: f64) {
         let c = self.curves[i];
         let a = c.p0.lerp(c.p1, t);
         let b = c.p1.lerp(c.p2, t);
@@ -115,7 +166,6 @@ impl Contour {
         let p = l.lerp(r, t);
         self.curves[i] = CubicBez::new(c.p0, a, l, p);
         self.curves.insert(i + 1, CubicBez::new(p, r, d, c.p3));
-        Ok(())
     }
 
     fn open_at(&mut self, i: usize) -> Result<(), Error> {
@@ -204,10 +254,20 @@ impl Contour {
 }
 
 impl Icon {
-    pub(crate) fn points(&self, path: usize, subpath: usize) -> Result<Value, Error> {
+    pub(super) fn selected_contour(
+        &self,
+        path: usize,
+        subpath: usize,
+    ) -> Result<(Contour, usize), Error> {
         let p = &self.paths[index(path, self.paths.len(), "path")?];
-        let list = contours(&p.data).map_err(|e| e.at_path(path))?;
-        let c = &list[index(subpath, list.len(), "subpath").map_err(|e| e.at_path(path))?];
+        let mut list = contours(&p.data).map_err(|e| e.at_path(path))?;
+        let count = list.len();
+        let i = index(subpath, count, "subpath").map_err(|e| e.at_path(path))?;
+        Ok((list.swap_remove(i), count))
+    }
+
+    pub(crate) fn points(&self, path: usize, subpath: usize) -> Result<Value, Error> {
+        let (c, subpaths) = self.selected_contour(path, subpath)?;
         let anchors: Vec<_> = (0..c.point_count())
             .map(|i| {
                 let (a, b) = c.links(i);
@@ -215,7 +275,7 @@ impl Icon {
                 "out":b.map(|j|xy(c.curves[j].p1))})
             })
             .collect();
-        let mut result = json!({"path":path,"subpath":subpath,"paths":self.paths.len(),"subpaths":list.len(),
+        let mut result = json!({"path":path,"subpath":subpath,"paths":self.paths.len(),"subpaths":subpaths,
               "closed":c.closed,"segments":c.curves.len(),"viewBox":self.viewport});
         result["anchors"] = Value::Array(anchors);
         Ok(result)
@@ -226,7 +286,12 @@ impl Icon {
 // Every operation accepts path. Only contour operations accept subpath.
 const ACTIONS: &[(&str, &str, &str)] = &[
     ("move", "point to", "subpath"),
-    ("handle", "point side to", "subpath"),
+    ("handle", "point side to", "subpath mode"),
+    ("corner", "point", "subpath"),
+    ("bend", "segment at delta", "subpath"),
+    ("duplicate", "point", "subpath"),
+    ("append", "to", "subpath"),
+    ("add_contour", "points", "closed"),
     ("insert", "segment at", "subpath"),
     ("delete", "point", "subpath"),
     ("straighten", "segment", "subpath"),
@@ -255,12 +320,20 @@ pub(crate) fn edit_schema() -> Value {
             "to":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
             "matrix":{"type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
             "at":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1},
-            "side":{"enum":["in","out"]}
+            "side":{"enum":["in","out"]},
+            "mode":{"enum":["disconnected","mirrored","asymmetric"]},
+            "closed":{"type":"boolean"}
           }}
     }"#).expect("valid geometry edit schema");
     for name in ["path", "subpath", "point", "segment", "other"] {
         schema["items"]["properties"][name] = json!({"type":"integer","minimum":1});
     }
+    let fields = &mut schema["items"]["properties"];
+    fields["delta"] = fields["to"].clone();
+    fields["points"] =
+        json!({"type":"array","minItems":2,"maxItems":MAX_CURVES + 1,"items":fields["to"]});
+    schema["items"]["if"] = json!({"required":["closed"],"properties":{"closed":{"const":true}}});
+    schema["items"]["then"] = json!({"properties":{"points":{"minItems":3,"maxItems":MAX_CURVES}}});
     schema["maxItems"] = MAX_EDITS.into();
     schema["items"]["oneOf"] = RECIPE.variants();
     schema
@@ -287,12 +360,13 @@ impl<'a> Edit<'a> {
     }
 
     fn vector<const N: usize>(&self, key: &str) -> Result<[f64; N], Error> {
+        Self::numbers(&self.data[key], key)
+    }
+
+    fn numbers<const N: usize>(value: &Value, key: &str) -> Result<[f64; N], Error> {
         let mut values = [0.; N];
         let hint = || invalid(format!("Use {N} numbers between -1e12 and 1e12 for {key}."));
-        let a = self.data[key]
-            .as_array()
-            .filter(|v| v.len() == N)
-            .ok_or_else(hint)?;
+        let a = value.as_array().filter(|v| v.len() == N).ok_or_else(hint)?;
         for (out, v) in values.iter_mut().zip(a) {
             *out = v.as_f64().filter(|&n| valid_number(n)).ok_or_else(hint)?;
         }
@@ -301,6 +375,53 @@ impl<'a> Edit<'a> {
 
     fn point(&self, c: &Contour) -> Result<usize, Error> {
         index(self.number("point")?, c.point_count(), "point")
+    }
+
+    fn at(&self) -> Result<f64, Error> {
+        self.data["at"]
+            .as_f64()
+            .filter(|&t| t > 0. && t < 1.)
+            .ok_or_else(|| invalid("Use a segment parameter strictly between 0 and 1."))
+    }
+
+    fn contour(&self) -> Result<Contour, Error> {
+        let closed = match self.data.get("closed") {
+            None => false,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| invalid("Use true or false for closed."))?,
+        };
+        let min = if closed { 3 } else { 2 };
+        let max = if closed { MAX_CURVES } else { MAX_CURVES + 1 };
+        let points = self.data["points"]
+            .as_array()
+            .filter(|a| (min..=max).contains(&a.len()))
+            .ok_or_else(|| {
+                invalid(format!(
+                    "Provide {min} to {max} points for the new contour."
+                ))
+            })?;
+        let mut curves = Vec::with_capacity(points.len());
+        let point = |v: &Value| {
+            let [x, y] = Self::numbers(v, "each point")?;
+            Ok::<_, Error>(Point::new(x, y))
+        };
+        let start = point(&points[0])?;
+        let mut prev = start;
+        for value in &points[1..] {
+            let next = point(value)?;
+            curves.push(line(prev, next));
+            prev = next;
+        }
+        if closed {
+            if prev == start {
+                return Err(invalid(
+                    "Omit the repeated starting point for a closed contour.",
+                ));
+            }
+            curves.push(line(prev, start));
+        }
+        Ok(Contour { curves, closed })
     }
 
     fn local(&self, c: &mut Contour) -> Result<(), Error> {
@@ -312,31 +433,42 @@ impl<'a> Edit<'a> {
                 c.move_to(self.point(c)?, Point::new(x, y));
             }
             "handle" => {
-                let (a, b) = c.links(self.point(c)?);
                 let [x, y] = self.vector("to")?;
-                let p = Point::new(x, y);
-                match self.data["side"].as_str() {
-                    Some("in") => {
-                        c.curves[a.ok_or_else(|| {
-                            invalid("No incoming handle at the first open point.")
-                        })?]
-                        .p2 = p
-                    }
-                    Some("out") => {
-                        c.curves[b.ok_or_else(|| {
-                            invalid("No outgoing handle at the last open point.")
-                        })?]
-                        .p1 = p
-                    }
-                    _ => return Err(invalid("Set side to in or out.")),
+                c.set_handle(
+                    self.point(c)?,
+                    &self.data["side"],
+                    Point::new(x, y),
+                    self.data.get("mode"),
+                )?;
+            }
+            "corner" => {
+                let i = self.point(c)?;
+                let p = c.anchor(i);
+                let (a, b) = c.links(i);
+                if let Some(j) = a {
+                    c.curves[j].p2 = p;
+                }
+                if let Some(j) = b {
+                    c.curves[j].p1 = p;
                 }
             }
-            "insert" => c.insert(
-                segment()?,
-                self.data["at"]
-                    .as_f64()
-                    .ok_or_else(|| invalid("Set at to a numeric segment parameter."))?,
-            )?,
+            "bend" => {
+                let [dx, dy] = self.vector("delta")?;
+                c.bend(segment()?, self.at()?, Vec2::new(dx, dy));
+            }
+            "duplicate" => {
+                let i = self.point(c)?;
+                let p = c.anchor(i);
+                c.curves.insert(i, line(p, p));
+            }
+            "append" => {
+                if c.closed {
+                    return Err(invalid("Open the contour before appending an anchor."));
+                }
+                let [x, y] = self.vector("to")?;
+                c.curves.push(line(c.anchor(count), Point::new(x, y)));
+            }
+            "insert" => c.insert(segment()?, self.at()?),
             "delete" => c.delete(self.point(c)?)?,
             "straighten" => {
                 let s = &mut c.curves[segment()?];
@@ -399,6 +531,7 @@ impl Icon {
             )
         };
         match edit.op {
+            "add_contour" => list.push(edit.contour()?),
             "split" => {
                 let [c] = list.as_mut_slice() else {
                     return Err(only());

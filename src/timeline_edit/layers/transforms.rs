@@ -44,7 +44,7 @@ fn poses(track: &Value) -> Result<Vec<Pose>, Error> {
     array(&track["keyframes"])?.iter().map(pose).collect()
 }
 
-fn is_transform(name: &str) -> bool {
+pub(super) fn is_transform(name: &str) -> bool {
     matches!(name, "translate" | "scale" | "pivot" | "rotation") || channel::axis(name).is_some()
 }
 
@@ -154,6 +154,22 @@ fn shift_channels(child: &mut Value, mut offset: [f64; 2]) -> Result<[f64; 2], E
     Ok(offset)
 }
 
+pub(super) fn translate(child: &mut Value, offset: [f64; 2]) -> Result<(), Error> {
+    if offset == [0.; 2] {
+        return Ok(());
+    }
+    let offset = shift_channels(child, offset)?;
+    if offset != [0.; 2] {
+        for key in child["keyframes"].as_array_mut().unwrap() {
+            let mut p = pose(key)?;
+            p.translate = add(p.translate, offset);
+            p.validate()?;
+            key["pose"]["translate"] = json!(p.translate);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn compose(
     group: &Value,
     parents: &[Pose],
@@ -173,15 +189,8 @@ pub(super) fn compose(
             "Match the group's start, duration, direction, key times and simple easing, or keep the animated group.",
         ));
     }
-    let mut offset = first.translate;
     if !animated && translation_only(first) {
-        if first.translate == [0.; 2] {
-            return Ok(());
-        }
-        offset = shift_channels(child, offset)?;
-        if offset == [0.; 2] {
-            return Ok(());
-        }
+        return translate(child, first.translate);
     } else if child["channels"]
         .as_object()
         .is_some_and(|c| c.keys().any(|name| is_transform(name)))
@@ -221,7 +230,7 @@ pub(super) fn compose(
             out.scale = p.scale;
             out.rotation = p.rotation;
         } else if translation_only(p) {
-            out.translate = add(if animated { p.translate } else { offset }, c.translate);
+            out.translate = add(p.translate, c.translate);
         } else {
             // With fixed group axes G = R * S, the new translation about
             // child pivot q is t + (pivot - q) + G(child_t + q - pivot).
@@ -264,7 +273,7 @@ fn sub([x, y]: [f64; 2], [a, b]: [f64; 2]) -> [f64; 2] {
     [x - a, y - b]
 }
 
-fn sin_cos(degrees: f64) -> (f64, f64) {
+pub(super) fn sin_cos(degrees: f64) -> (f64, f64) {
     match degrees.rem_euclid(360.) {
         0. => (0., 1.),
         90. => (1., 0.),

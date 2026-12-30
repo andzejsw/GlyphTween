@@ -202,6 +202,7 @@ impl Spec {
 }
 
 struct Motion {
+    approximations: crate::timing::Approximations,
     channels: BTreeMap<String, channel::Channel>,
     times: Vec<f64>,
     easings: Vec<Easing>,
@@ -267,6 +268,7 @@ impl Track {
             key.pose.compatible(initial)?;
         }
         let mut poses = vec![initial.clone()];
+        let mut approximations = crate::timing::Approximations::default();
         let mut spans = Vec::new();
         let mut times = vec![anchors[0]];
         for (i, pair) in ordered.windows(2).enumerate() {
@@ -284,6 +286,7 @@ impl Track {
             }
             let geometry = Pair::parse_interval(&pair[0].svg, &pair[1].svg, intervals.last())?;
             for piece in pieces {
+                approximations.include(piece.approximations);
                 let at = if piece.end == 1. {
                     anchors[i + 1]
                 } else {
@@ -370,6 +373,7 @@ impl Track {
             None
         };
         Ok(Motion {
+            approximations,
             channels,
             poses,
             spans,
@@ -402,6 +406,43 @@ pub struct Timeline {
 }
 
 impl Timeline {
+    pub(crate) fn fidelity(&self, svg: bool, source: &serde_json::Value) -> serde_json::Value {
+        use serde_json::json;
+        let mut notes = Vec::new();
+        for (i, motion) in self.tracks.iter().enumerate() {
+            if motion.hidden {
+                continue;
+            }
+            let mut properties = serde_json::Map::new();
+            let mut add = |property: &str, code: &str| {
+                properties
+                    .entry(property)
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap()
+                    .push(code.into());
+            };
+            for code in motion.approximations.codes() {
+                add("keyframes", code);
+            }
+            for (name, c) in &motion.channels {
+                if name == dash::SVG_DASH {
+                    if svg {
+                        add("trim", "SVG_TRIM_GRID");
+                    }
+                    continue;
+                }
+                for code in c.approximations.codes() {
+                    add(name, code);
+                }
+            }
+            if !properties.is_empty() {
+                notes.push(json!({"track":source["tracks"][i]["id"],"properties":properties}));
+            }
+        }
+        serde_json::Value::Array(notes)
+    }
+
     pub(crate) fn timing(&self) -> (u32, u32, bool) {
         (self.duration, self.delay, self.repeat)
     }

@@ -1,6 +1,6 @@
 # Edit SVG paths offline
 
-Use `points` to see the geometry an agent can edit. Then send one ordered list of operations to `edit`. The output is a static, normalized SVG ready for `check`, `morph` or another editing pass. Neither command needs a graphical session.
+Use `points` to see the anchors and `measure` to locate a point on a curve. Send an ordered list of operations to `edit` for a static, normalized SVG ready for `check`, `morph` or another editing pass. The same operations work inside [timeline edits](timeline.md#edit-a-project) with `edit_paths` on all geometry keys of a track.
 
 ## Cut a triangle into two paths
 
@@ -32,14 +32,38 @@ After the first insertion the lower sloping side becomes segment 3. The second i
 - Each anchor has a `point` index, its `xy` position and absolute `in` and `out` control points. Missing handles at open endpoints are `null`. Segment N runs from point N to the next point. A closed contour wraps to point 1 and includes any implicit straight closing edge.
 - `points` always returns JSON. In the file-free API, request `"fields":["anchors"]` for one contour or `"fields":["segments","closed"]` to skip coordinates.
 
+## Measure and bend a contour
+
+```sh
+glyphtween measure examples/play-unsplit.svg --path 1 --subpath 1 --nearest 2,12 --distance 4
+```
+
+`measure` reads one normalized contour, including the closing edge. Its JSON gives `bounds` as `[min_x,min_y,max_x,max_y]` at the curve extrema, `length` in SVG units, `closed`, `segments` and `winding`. Measurements exclude stroke width. Winding follows signed area in SVG coordinates, where y increases downward. It can be `clockwise`, `counterclockwise`, `degenerate` for zero net area or `open`. A self-intersecting shape can have zero net area.
+
+- `--distance` requests a `point` at a distance along the contour from its first anchor. Use a value from zero through the measured length.
+- `--nearest X,Y` projects a coordinate onto the contour. The returned `nearest` includes the straight-line `gap` to that coordinate.
+- Both locations include `xy`, distance along the contour, one-based `segment` and its local cubic parameter `at`. Lengths and projections are numerical estimates. Use `segment` and `at` directly for `insert` or `bend` when `0 < at < 1`. For an endpoint, use `move` on the anchor.
+
+The command above finds the nearest point to (2,12) at (6,12), halfway along segment 3. To bow that vertical edge outward through (2,12), pass this array to `edit --ops`.
+
+```json
+[{"op":"bend","segment":3,"at":0.5,"delta":[-4,0]}]
+```
+
+In file-free requests use `"command":"measure"` with `svg` and optional `path`, `subpath`, `distance` and `nearest` (an `[x,y]` pair). Request `"fields":["nearest"]` for the projection alone.
+
 ## Operation reference
 
-Each object takes `op` and an optional `path`. The first nine operations also accept `subpath`. Coordinates use `[x,y]` pairs.
+Each object takes `op` and an optional `path`. Operations through `close` also accept `subpath`. Coordinates and displacements use `[x,y]` pairs.
 
 | Operation | Additional fields | Effect |
 |---|---|---|
 | `move` | `point`, `to` | Translate the anchor and its curved handles. Keep straight adjacent edges straight. |
-| `handle` | `point`, `side` (`in` or `out`), `to` | Set a single control point. |
+| `handle` | `point`, `side` (`in` or `out`), `to`, optional `mode` | Set one control point. The default `disconnected` leaves the other handle untouched. `mirrored` reflects the new handle across the anchor. `asymmetric` keeps the opposite handle's length while aligning it in the opposite direction. Both linked modes require two handles and apply to this edit only. |
+| `corner` | `point` | Collapse the handles at this anchor onto the anchor itself. |
+| `bend` | `segment`, `at`, `delta` | Shift the point at the specified parameter by the given displacement, keeping both anchors fixed. Use a parameter strictly between 0 and 1. Close to either end, even a small bend can require large handle movements. |
+| `duplicate` | `point` | Insert a coincident anchor immediately after this one with a zero-length edge. Move the copy separately. |
+| `append` | `to` | Extend the end of an open contour with a straight segment. |
 | `insert` | `segment`, `at` | Subdivide a cubic by de Casteljau’s algorithm. The parameter must be strictly between 0 and 1. Half the parameter range can differ from half the distance along a curve. |
 | `delete` | `point` | Remove the point and retain neighboring outer handles when joining curves. Keep at least two open or three closed points. |
 | `smooth` | `point` | Make two symmetric handles using one sixth of the vector between neighboring anchors. |
@@ -47,6 +71,7 @@ Each object takes `op` and an optional `path`. The first nine operations also ac
 | `reverse` | none | Reverse winding and swap incoming and outgoing controls. This can change nonzero fills. |
 | `open` | optional `point` | Start at that point and keep the last edge. The two open ends coincide and can be moved independently. |
 | `close` | none | Join the ends with a straight segment if necessary, then close the contour. |
+| `add_contour` | `points`, optional `closed` | Append a new subpath to the selected path with the same paint. Supply at least two coordinate pairs for an open polyline (default), or three for a closed polygon. When `closed` is true, omit the repeated starting point. |
 | `split` | `point`, plus `other` for a closed path | Split an open path at an interior point. For closed paths choose two nonadjacent points at distinct positions. Close each half with the cut edge. The first path follows the original direction starting at `point`, and the second follows immediately in document order. |
 | `merge` | none | Join to the next path. For open paths, connect different ends with a straight line. Closed paths must have opposite straight final edges from a cut. Both edges are removed. |
 | `combine` | none | Put this path and the next into one compound path without connecting their contours. |

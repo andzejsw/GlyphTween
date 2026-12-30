@@ -300,6 +300,10 @@ fn cap_anchors(endpoint: &Path) -> Result<Option<Vec<kurbo::Line>>, Error> {
             )?;
             if cap == "round" {
                 endpoint.data.add_curve_anchors(radius, &mut anchors)?;
+            } else if anchors.is_empty()
+                && let Some(crossing) = endpoint.data.square_crossing(radius)?
+            {
+                anchors.push(crossing);
             }
             Ok(Some(anchors))
         }

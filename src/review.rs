@@ -1,7 +1,10 @@
 //! Score an animation and optionally compare bounded, non-destructive repairs.
 use crate::{
     Error, HELP, project,
-    quality::{self, Source},
+    quality::{
+        self, Source,
+        key_samples::{self, Plan},
+    },
     score,
     svg::{retry, timeline::Spec},
     usage,
@@ -42,19 +45,21 @@ pub struct Settings {
     pub frames: u32,
     pub size: u32,
     pub allow_empty_ends: bool,
+    pub key_aware: bool,
     pub reference: Option<Pixmap>,
     pub at: f64,
     pub retries: u32,
 }
 
 impl Settings {
-    fn measure(&self, source: &Source) -> Result<score::Report, Error> {
-        score::evaluate(
+    fn measure(&self, source: &Source, plan: &Plan) -> Result<score::Report, Error> {
+        score::inspect(
             source,
-            self.frames,
+            plan,
             self.size,
             self.allow_empty_ends,
             self.reference.as_ref().map(|p| (p, self.at)),
+            None,
         )
     }
 
@@ -70,7 +75,9 @@ impl Settings {
                 "Use a native project to request project output or up to four retries.",
             ));
         }
-        let spec = if self.retries > 0 {
+        let spec = if self.key_aware {
+            Some(key_samples::spec(project)?)
+        } else if self.retries > 0 {
             let spec: Spec =
                 serde_json::from_str(&project::encode(project.unwrap())?).map_err(|_| {
                     Error::invalid(
@@ -78,8 +85,25 @@ impl Settings {
                         "Use migrate to create a version 2 project before retries.",
                     )
                 })?;
-            let n = spec.tracks.iter().map(|t| t.keyframes.len()).sum::<usize>();
-            let pixels = u64::from(self.frames + 1)
+            Some(spec)
+        } else {
+            None
+        };
+        // Every retry changes artwork only. Compare the exact same instants.
+        let plan = if self.key_aware {
+            Plan::keys(self.frames, self.size, spec.as_ref().unwrap())?
+        } else {
+            Plan::uniform(self.frames)
+        };
+        if self.retries > 0 {
+            let n = spec
+                .as_ref()
+                .unwrap()
+                .tracks
+                .iter()
+                .map(|t| t.keyframes.len())
+                .sum::<usize>();
+            let pixels = (plan.samples.len() as u64 + 1)
                 * u64::from(self.size).pow(2)
                 * u64::from(self.retries + 1);
             if n > 256 || pixels > 128 * 1024 * 1024 {
@@ -88,11 +112,8 @@ impl Settings {
                     "Use at most 256 keys across all tracks and reduce frames, retries or pixel size.",
                 ));
             }
-            Some(spec)
-        } else {
-            None
-        };
-        let mut best = self.measure(source)?;
+        }
+        let mut best = self.measure(source, &plan)?;
         let original_score = best.score;
         let mut chosen = None;
         let mut selected = 0;
@@ -109,7 +130,7 @@ impl Settings {
                     continue;
                 };
                 let Ok(report) =
-                    self.measure(&Source::Project(project::Animation::Multi(timeline)))
+                    self.measure(&Source::Project(project::Animation::Multi(timeline)), &plan)
                 else {
                     continue;
                 };
@@ -181,6 +202,9 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             Long("summary") if !summary => summary = true,
             Long("force") if !force => force = true,
             Long("allow-empty-ends") => request["allow_empty_ends"] = true.into(),
+            Long("key-aware") if request.get("key_aware").is_none() => {
+                request["key_aware"] = true.into()
+            }
             Long(k @ ("frames" | "size" | "retries")) if request.get(k).is_none() => {
                 let name = k.to_owned();
                 request[name] = args.value()?.parse::<u32>()?.into();
@@ -228,6 +252,7 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
         "score",
         "frames",
         "total_findings",
+        "sampling",
         "reference_error",
         "original_score",
         "repaired",

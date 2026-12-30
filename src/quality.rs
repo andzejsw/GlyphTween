@@ -1,5 +1,7 @@
 //! Browser-free inspection and raster export.
-use crate::{Error, HELP, analysis, project, sampling, usage};
+use crate::{Error, HELP, project, sampling, score, usage};
+pub(crate) mod key_samples;
+use key_samples::{Plan, Sampling};
 use lexopt::prelude::*;
 use resvg::{
     tiny_skia::{Pixmap, PixmapPaint, Transform},
@@ -117,17 +119,23 @@ pub(crate) struct Report {
     clipped_frames: u32,
     unexpected_empty_frames: u32,
     pub(crate) warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sampling: Option<Sampling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_findings: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    findings: Option<Vec<score::Finding>>,
 }
 
 fn validate(
     source: &Source,
-    frames: u32,
+    plan: &Plan,
     size: u32,
     json: bool,
     strict: bool,
     allow_empty_ends: bool,
 ) -> Result<(), Error> {
-    let report = assess(source, frames, size, strict, allow_empty_ends)?;
+    let report = inspect(source, plan, size, strict, allow_empty_ends)?;
     if json {
         println!("{}", serde_json::to_string(&report).unwrap());
     } else {
@@ -135,9 +143,16 @@ fn validate(
             eprintln!("{warning}");
         }
         eprintln!(
-            "{frames} frames checked, {} with findings.",
+            "{} frames checked, {} with findings.",
+            report.frames,
             report.warnings.len()
         );
+        if plan.skipped_neighbors > 0 {
+            eprintln!(
+                "{} optional neighbor probes skipped.",
+                plan.skipped_neighbors
+            );
+        }
     }
     if !report.ok {
         return Err(Error::unsupported(
@@ -154,33 +169,61 @@ pub fn assess(
     strict: bool,
     allow_empty_ends: bool,
 ) -> Result<Report, Error> {
-    let mut report = Report {
-        version: 1,
-        ok: true,
-        frames,
-        ..Default::default()
-    };
-    for i in 0..frames {
-        let t = f64::from(i) / f64::from(frames - 1);
-        let (tree, pixmap) = raster(&source.frame(t)?, size)?;
-        let stats = analysis::analyze(&tree, &pixmap)?;
-        report.clipped_frames += u32::from(stats.clipped);
-        let empty = stats.empty && !(allow_empty_ends && (i == 0 || i + 1 == frames));
-        report.unexpected_empty_frames += u32::from(empty);
-        report.self_intersections += stats.intersections;
-        if stats.clipped || empty || stats.intersections != 0 {
-            report.warnings.push(format!(
-                "Sample {} at {t:.4}: {} crossings, clipped={}, empty={}",
-                i + 1,
-                stats.intersections,
-                stats.clipped,
-                stats.empty
-            ));
-        }
+    inspect(
+        source,
+        &Plan::uniform(frames),
+        size,
+        strict,
+        allow_empty_ends,
+    )
+}
+
+pub fn assess_project(
+    source: &Source,
+    frames: u32,
+    size: u32,
+    strict: bool,
+    allow_empty_ends: bool,
+    key_aware: bool,
+    project: Option<&serde_json::Value>,
+) -> Result<Report, Error> {
+    if !key_aware {
+        return assess(source, frames, size, strict, allow_empty_ends);
     }
-    report.valid = report.warnings.is_empty();
-    report.ok = report.valid || !strict;
-    Ok(report)
+    let plan = Plan::keys(frames, size, &key_samples::spec(project)?)?;
+    inspect(source, &plan, size, strict, allow_empty_ends)
+}
+
+fn inspect(
+    source: &Source,
+    plan: &Plan,
+    size: u32,
+    strict: bool,
+    allow_empty_ends: bool,
+) -> Result<Report, Error> {
+    let mut warnings = Vec::new();
+    let report = score::inspect(
+        source,
+        plan,
+        size,
+        allow_empty_ends,
+        None,
+        Some(&mut warnings),
+    )?;
+    let details = report.sampling.is_some();
+    Ok(Report {
+        version: 1,
+        ok: report.valid || !strict,
+        valid: report.valid,
+        frames: report.frames,
+        self_intersections: report.self_intersections,
+        clipped_frames: report.clipped_frames,
+        unexpected_empty_frames: report.unexpected_empty_frames,
+        warnings,
+        sampling: report.sampling,
+        total_findings: details.then_some(report.total_findings),
+        findings: details.then_some(report.findings),
+    })
 }
 
 pub fn png(image: &Pixmap) -> Result<Vec<u8>, Error> {
@@ -224,12 +267,14 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let mut output = None;
     let (mut strict, mut force, mut json) = (false, false, false);
     let mut allow_empty_ends = false;
+    let mut key_aware = false;
     while let Some(arg) = args.next()? {
         match arg {
             Value(f) if input.is_none() => input = Some(PathBuf::from(f)),
             Long("json") if validation && !json => json = true,
             Long("strict") if validation && !strict => strict = true,
             Long("allow-empty-ends") if validation && !allow_empty_ends => allow_empty_ends = true,
+            Long("key-aware") if validation && !key_aware => key_aware = true,
             Long("frames") if frames.is_none() => frames = Some(args.value()?.parse::<u32>()?),
             Long("size") if size.is_none() => size = Some(args.value()?.parse::<u32>()?),
             Long("columns") if !validation && columns.is_none() => {
@@ -255,10 +300,27 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             "Choose 2–120 frames, 1–120 columns and a tile size of 16–1024 pixels.",
         ));
     }
-    let source =
-        Source::load(&input.ok_or_else(|| usage("Provide an SVG export or JSON project."))?)?;
+    let path = input.ok_or_else(|| usage("Provide an SVG export or JSON project."))?;
+    if key_aware {
+        let data = project::asset(&path)?;
+        if !data.trim_start().starts_with('{') {
+            return Err(key_samples::native_only());
+        }
+        let source = Source::Project(project::decode(&data)?);
+        let spec = serde_json::from_str(&data).map_err(|_| key_samples::native_only())?;
+        let plan = Plan::keys(frames, size, &spec)?;
+        return validate(&source, &plan, size, json, strict, allow_empty_ends);
+    }
+    let source = Source::load(&path)?;
     if validation {
-        validate(&source, frames, size, json, strict, allow_empty_ends)
+        validate(
+            &source,
+            &Plan::uniform(frames),
+            size,
+            json,
+            strict,
+            allow_empty_ends,
+        )
     } else {
         let path = output.ok_or_else(|| usage("Missing --output."))?;
         let bytes = preview(&source, frames, size, columns)?;

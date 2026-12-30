@@ -94,6 +94,92 @@ fn describe_validates_without_returning_artwork() {
 }
 
 #[test]
+fn describe_selects_authored_keys_without_unrelated_artwork() {
+    let mut p = trace();
+    let mut other = p["tracks"][0].clone();
+    other["id"] = "other".into();
+    p["tracks"].as_array_mut().unwrap().push(other);
+    let res = cli(
+        &["describe", "-", "--track", "mark", "--channel", "trim_end"],
+        &p.to_string(),
+        true,
+    );
+    assert_eq!(
+        res,
+        execute(json!({"command":"describe","project":p,"track":"mark","channel":"trim_end"}))
+            .unwrap()
+    );
+    assert_eq!(res["tracks"].as_array().unwrap().len(), 1);
+    let t = &res["tracks"][0];
+    assert_eq!(t["channels"], json!({"trim_end":2}));
+    assert_eq!(t["channel_keys"], p["tracks"][0]["channels"]["trim_end"]);
+    assert!(!res.to_string().contains("svg"));
+    let summary = cli(&["describe", "-", "--track", "other"], &p.to_string(), true);
+    assert_eq!(
+        summary["tracks"][0]["keyframes"][0]["easing"],
+        "ease-in-out"
+    );
+    assert!(!summary.to_string().contains("svg"));
+    for opts in [
+        json!({"track":"absent"}),
+        json!({"track":"mark","channel":"opacity"}),
+        json!({"channel":"trim_end"}),
+        json!({"track":0}),
+    ] {
+        let mut r = opts;
+        r["command"] = "describe".into();
+        r["project"] = p.clone();
+        assert!(execute(r).is_err());
+    }
+}
+
+#[test]
+fn timing_notices_follow_the_compiler_and_target() {
+    let mut p = trace();
+    let report = cli(
+        &["preflight", "-", "--format", "svg", "--fidelity"],
+        &p.to_string(),
+        true,
+    );
+    assert_eq!(
+        report["fidelity"],
+        json!([{"track":"mark","properties":{"trim":["SVG_TRIM_GRID"]}}])
+    );
+    for format in [
+        "avd",
+        "vector",
+        "svg-frames",
+        "png-frames",
+        "sheet",
+        "web",
+        "zip",
+    ] {
+        let response =
+            execute(json!({"command":"preflight","project":p,"format":format,"fidelity":true}))
+                .unwrap();
+        assert_eq!(response["fidelity"], json!([]), "{format}");
+    }
+    let t = &mut p["tracks"][0];
+    t["channels"]["translate_x"][0]["easing"] = "reversed(bounce)".into();
+    t["keyframes"][0]["easing"] = "accelerate-decelerate".into();
+    let mut hidden = t.clone();
+    hidden["id"] = "hidden".into();
+    hidden["hidden"] = true.into();
+    p["tracks"].as_array_mut().unwrap().push(hidden);
+    let res = execute(json!({"command":"preflight","project":p,"fidelity":true})).unwrap();
+    assert_eq!(res["fidelity"].as_array().unwrap().len(), 1);
+    let props = &res["fidelity"][0]["properties"];
+    assert_eq!(props["keyframes"], json!(["COSINE_SPLINES"]));
+    assert!(
+        props["translate_x"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("BOUNCE_SMOOTHING"))
+    );
+    assert!(execute(json!({"command":"preflight","project":p,"fidelity":"true"})).is_err());
+}
+
+#[test]
 fn preflight_uses_the_exporter_and_malformed_requests_still_fail() {
     let mut p = trace();
     for fmt in [

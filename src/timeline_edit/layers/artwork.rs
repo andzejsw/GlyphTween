@@ -1,0 +1,195 @@
+//! Combine leaf artwork without flattening its animated ancestors.
+use super::{Budget, Error, Value, group_poses, invalid, transforms::is_transform};
+use crate::{
+    svg::{
+        self, Guidance, morph, path_ops,
+        pose::Pose,
+        timeline::{Keyframe, Spec, Track},
+    },
+    timeline_edit::parse,
+};
+use serde_json::json;
+
+pub(super) fn edit(
+    tracks: &mut Vec<Value>,
+    mut indices: Vec<usize>,
+    data: &Value,
+    total: u32,
+    budget: &mut Budget,
+) -> Result<(), Error> {
+    let keep = data
+        .get("keep_target")
+        .map(parse::<bool>)
+        .transpose()?
+        .unwrap_or(false);
+    let morph = data["op"] == "morph_tracks";
+    let mut operands = scene(Vec::new(), total);
+    for &i in &indices {
+        let layer = &tracks[i];
+        budget.charge(layer, 6)?;
+        let mut track: Track = parse(layer)?;
+        track.hidden = false;
+        track.parent = None;
+        operands.tracks.push(track);
+    }
+    // A previous add_track may have supplied malformed channels or a different
+    // viewBox. Check before consuming tracks and removing their old channels.
+    operands.compile()?;
+    let mut groups = Vec::new();
+    for (&i, track) in indices.iter().zip(&mut operands.tracks) {
+        groups.push(operand(&tracks[i], track, morph).map_err(|mut e| {
+            e.hint = format!("Track {}. {}", tracks[i]["id"], e.hint);
+            e
+        })?);
+    }
+    let keys = if morph {
+        transition(operands, groups, data)?
+    } else {
+        let operation = data["operation"]
+            .as_str()
+            .ok_or_else(|| invalid("Provide the Boolean operation name."))?;
+        combine(operands, operation, groups[0].opacity)?
+    };
+    budget.charge(&keys, 6)?;
+    let source = &mut tracks[indices[0]];
+    source["keyframes"] = keys;
+    source.as_object_mut().unwrap().remove("channels");
+    if !keep {
+        // Operands can be in any order, including before the source.
+        indices[1..].sort_unstable();
+        for &i in indices[1..].iter().rev() {
+            tracks.remove(i);
+        }
+    }
+    Ok(())
+}
+
+// Use the normal timeline sampler to resolve inherited styles, pose overrides
+// and constant channels. Group opacity must stay separate from path paint.
+fn operand(layer: &Value, t: &mut Track, morph: bool) -> Result<Pose, Error> {
+    let first = &t.keyframes[0];
+    if t.keyframes
+        .iter()
+        .any(|k| k.svg != first.svg || k.pose != first.pose)
+        || t.channels
+            .values()
+            .any(|c| c.windows(2).any(|p| p[0].value != p[1].value))
+    {
+        return Err(invalid(
+            "Choose static artwork. Move shared animation onto a parent track first.",
+        ));
+    }
+    if first.pose.trim_start != 0.
+        || first.pose.trim_end != 1.
+        || first.pose.trim_offset != 0.
+        || t.channels.keys().any(|n| n.starts_with("trim_"))
+    {
+        return Err(invalid(
+            "Apply trim after editing. Realigning a contour can change its starting point.",
+        ));
+    }
+    let group = group_poses(layer, true)?.swap_remove(0);
+    t.channels
+        .retain(|name, _| name != "opacity" && !(morph && is_transform(name)));
+    for k in &mut t.keyframes {
+        k.pose.opacity = 1.;
+        if morph {
+            k.pose.translate = [0.; 2];
+            k.pose.pivot = [0.; 2];
+            k.pose.scale = [1.; 2];
+            k.pose.rotation = 0.;
+        }
+    }
+    Ok(group)
+}
+
+fn scene(tracks: Vec<Track>, duration_ms: u32) -> Spec {
+    Spec {
+        version: 2,
+        duration_ms,
+        delay_ms: 0,
+        repeat: false,
+        tracks,
+    }
+}
+
+fn combine(operands: Spec, operation: &str, opacity: f64) -> Result<Value, Error> {
+    let count = operands.tracks.len();
+    let pose = Pose {
+        opacity,
+        ..Pose::default()
+    };
+    let scene = operands.compile()?.frame(0.);
+    if svg::xml(&scene)?
+        .descendants()
+        .filter(|n| n.has_tag_name("path"))
+        .count()
+        != count
+    {
+        return Err(invalid(
+            "Use one filled path per track. Combine contours with edit_paths first.",
+        ));
+    }
+    let svg = path_ops::boolean(&scene, operation)?;
+    let key = |at| Keyframe {
+        at,
+        svg: svg.clone(),
+        pose: pose.clone(),
+        easing: None,
+    };
+    Ok(json!([key(0.), key(1.)]))
+}
+
+fn transition(operands: Spec, groups: Vec<Pose>, data: &Value) -> Result<Value, Error> {
+    let at = data.get("at").map(parse::<f64>).transpose()?.unwrap_or(0.);
+    let end = data.get("end").map(parse::<f64>).transpose()?.unwrap_or(1.);
+    if !(0. <= at && at < end && end <= 1.) {
+        return Err(invalid(
+            "Use 0 <= at < end <= 1 in the source track's local key times.",
+        ));
+    }
+    let easing: Option<String> = parse(&data["easing"])?;
+    if let Some(name) = &easing {
+        crate::timing::segments(name, false)?;
+    }
+    let total = operands.duration_ms;
+    let mut endpoints = operands
+        .tracks
+        .into_iter()
+        .map(|track| scene(vec![track], total).compile().map(|t| t.frame(0.)));
+    let prepared = morph::prepare(
+        &endpoints.next().unwrap()?,
+        &endpoints.next().unwrap()?,
+        None,
+        &Guidance::default(),
+    )?;
+    let mut animation = prepared.motion.sequence(total, 0, false, false, None);
+    if animation.tracks.len() != 1 {
+        return Err(invalid(
+            "Choose compatible outlines that fit one track. Morph separate painted paths individually.",
+        ));
+    }
+    let mut frames = animation.tracks.remove(0).keyframes;
+    for (key, p) in frames.iter_mut().zip(groups) {
+        key.pose.translate = p.translate;
+        key.pose.pivot = p.pivot;
+        key.pose.scale = p.scale;
+        key.pose.rotation = p.rotation;
+        key.pose.opacity *= p.opacity;
+    }
+    let mut keys = Vec::new();
+    if at > 0. {
+        keys.push(frames[0].clone());
+    }
+    frames[0].at = at;
+    frames[0].easing = easing;
+    frames[1].at = end;
+    keys.extend(frames);
+    if end < 1. {
+        keys.push(Keyframe {
+            at: 1.,
+            ..keys.last().unwrap().clone()
+        });
+    }
+    Ok(json!(keys))
+}

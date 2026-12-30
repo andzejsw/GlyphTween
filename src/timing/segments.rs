@@ -9,6 +9,34 @@ pub(crate) struct Segment {
     pub from: f64,
     pub to: f64,
     pub easing: Easing,
+    pub approximations: Approximations,
+}
+
+// Keep provenance from the actual compiler so preflight does not have to
+// re-parse curves or guess whether a particular interval was sampled.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Approximations {
+    cosine: bool,
+    bounce: bool,
+    linearized: bool,
+}
+
+impl Approximations {
+    pub(crate) fn include(&mut self, other: Self) {
+        self.cosine |= other.cosine;
+        self.bounce |= other.bounce;
+        self.linearized |= other.linearized;
+    }
+
+    pub(crate) fn codes(self) -> impl Iterator<Item = &'static str> {
+        [
+            self.cosine.then_some("COSINE_SPLINES"),
+            self.bounce.then_some("BOUNCE_SMOOTHING"),
+            self.linearized.then_some("LINEARIZED_EASING"),
+        ]
+        .into_iter()
+        .flatten()
+    }
 }
 
 pub(crate) fn segments(name: &str, reverse: bool) -> Result<Vec<Segment>, Error> {
@@ -99,6 +127,7 @@ fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec
                 from: 0.,
                 to: 1.,
                 easing: if reverse { easing.reversed() } else { easing },
+                approximations: Approximations::default(),
             }]);
         }
     };
@@ -131,6 +160,11 @@ fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec
                 from: curve.sample(a),
                 to: curve.sample(b),
                 easing,
+                approximations: Approximations {
+                    cosine: name.trim() == "accelerate-decelerate",
+                    bounce: matches!(name.trim(), "bounce" | "BOUNCE"),
+                    linearized: exact.is_none(),
+                },
             });
             a = b;
         }

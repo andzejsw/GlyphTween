@@ -14,17 +14,18 @@ Usage:
   glyphtween batch [REQUESTS.json|-] [--jobs N]
   glyphtween schema [--command NAME | --project] [--json]
   glyphtween capabilities [--json]
-  glyphtween describe PROJECT.json [--json]
-  glyphtween preflight PROJECT.json [--format FORMAT] [--json]
+  glyphtween describe PROJECT.json [--track ID [--channel NAME]] [--json]
+  glyphtween preflight PROJECT.json [--format FORMAT] [--fidelity] [--json]
   glyphtween mcp                       Optional stdio server (--features mcp)
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
+  glyphtween measure INPUT.svg [--path N] [--subpath N] [--distance LENGTH] [--nearest X,Y] [--json]
   glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
   glyphtween boolean INPUT.svg --operation union|subtract|intersect|exclude -o OUT.svg [--json]
   glyphtween outline INPUT.svg -o OUT.svg [--json]
   glyphtween timeline PROJECT.json --ops FILE.json|- -o OUT.json [--json]
   glyphtween score PROJECT.json|ICON.svg [--reference IMAGE.png [--at FRACTION]]
-                   [--frames N] [--size PX] [--allow-empty-ends] [--summary]
+                   [--frames N] [--size PX] [--allow-empty-ends] [--summary] [--key-aware]
                    [--retries 1..4 [-o BETTER.json [--force]]] [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
@@ -37,7 +38,7 @@ Usage:
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
   glyphtween export OUT [--project FILE] [--format FORMAT] [--frames N | --fps N] [--json]
   glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
-  glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends]
+  glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends] [--key-aware]
   glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
 
 Options:
@@ -174,7 +175,10 @@ fn run() -> Result<(), Error> {
     if command == "import" {
         return crate::import::run(args);
     }
-    if matches!(command, "capabilities" | "describe" | "preflight") {
+    if matches!(
+        command,
+        "capabilities" | "describe" | "preflight" | "measure"
+    ) {
         return automation::probe(command, args);
     }
     if matches!(command, "run" | "schema" | "batch") {
@@ -392,6 +396,7 @@ pub fn run_cli() -> ExitCode {
         || cmd == "describe"
         || cmd == "preflight"
         || cmd == "points"
+        || cmd == "measure"
         || ((cmd == "check"
             || cmd == "boolean"
             || cmd == "outline"

@@ -223,22 +223,53 @@ pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
                 file = Some(PathBuf::from(path))
             }
             Long("json") if !json => json = true,
-            Long("format") if cmd == "preflight" && req.get("format").is_none() => {
-                req["format"] = args.value()?.string()?.into()
+            Long(key @ ("track" | "channel" | "format"))
+                if req.get(key).is_none()
+                    && matches!(
+                        (cmd, key),
+                        ("describe", "track" | "channel") | ("preflight", "format")
+                    ) =>
+            {
+                let name = key.to_owned();
+                req[&name] = args.value()?.string()?.into()
             }
-            Long(key @ ("at" | "size" | "fps" | "frames" | "columns"))
-                if cmd == "preflight" && req.get(key).is_none() =>
+            Long("fidelity") if cmd == "preflight" && req.get("fidelity").is_none() => {
+                req["fidelity"] = true.into();
+            }
+            Long("nearest") if cmd == "measure" && req.get("nearest").is_none() => {
+                let arg = args.value()?.string()?;
+                let bad = || crate::usage("Provide --nearest X,Y with two finite coordinates.");
+                let (x, y) = arg.split_once(',').ok_or_else(bad)?;
+                let coord = |v: &str| {
+                    v.trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|v| v.is_finite())
+                        .ok_or_else(bad)
+                };
+                req["nearest"] = serde_json::json!([coord(x)?, coord(y)?]);
+            }
+            Long(key)
+                if req.get(key).is_none()
+                    && matches!(
+                        (cmd, key),
+                        ("preflight", "at" | "size" | "fps" | "frames" | "columns")
+                            | ("measure", "path" | "subpath" | "distance")
+                    ) =>
             {
                 let name = key.to_owned();
                 let num = args.value()?.string()?;
                 req[&name] = serde_json::from_str::<serde_json::Number>(&num)
-                    .map_err(|_| crate::usage("Expected a numeric export option."))?
+                    .map_err(|_| crate::usage("Expected a numeric option."))?
                     .into();
             }
             _ => return Err(arg.unexpected().into()),
         }
     }
-    if cmd != "capabilities" {
+    if cmd == "measure" {
+        req["svg"] =
+            crate::project::svg(&file.ok_or_else(|| crate::usage("Provide an SVG file."))?)?.into();
+    } else if cmd != "capabilities" {
         req["project"] = read(
             &file.ok_or_else(|| crate::usage("Provide a native project file or - for stdin."))?,
         )?;

@@ -93,7 +93,7 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 
 ## Limits to plan for
 
-- Sampling can miss brief defects. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
+- Sampling can miss brief defects. For native v2 projects, use [key-aware validation](key-quality.md) to check short intervals. A successful validation cannot determine which points an artist intended to match. Inspect a contact sheet before integrating complex motion.
 - Raster operations accept at most 64 nested SVG groups after transforms and clipping. One track can add several groups. Flatten parent transforms if you receive `RENDER_DEPTH`.
 - Project import takes static SVG or Android VectorDrawable XML. Open existing native projects directly.
 - The Android SDK check compiles and links XML resources with AAPT2. Test playback on target devices for platform-specific rendering.
@@ -104,6 +104,24 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
 
 From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+
+### v0.11 preview
+
+On Windows x64 with Rust 1.101.0, the CLI grew from 2,003,456 to 2,114,048 bytes. The build with MCP grew from 2,014,208 to 2,124,800 bytes. No new Rust dependency was needed.
+
+All five batches produced identical output over 32 alternating rounds. The median differences below are under 1% in this run. They cover default settings. Opting into `--key-aware` adds work in proportion to the additional samples.
+
+| Batch | 0.10.0 preview ms | 0.11.0 preview ms |
+|---|---:|---:|
+| 256 play-to-pause repairs | 14.6 | 14.6 |
+| 160 sun-to-moon round trips | 49.1 | 49.5 |
+| 24 validated morphs | 152.1 | 152.5 |
+| 128 exports of 32 SVG frames | 33.8 | 34.0 |
+| 10 nine-frame previews | 90.2 | 90.4 |
+
+A separate check compared the 0.10 and 0.11 previews on eight documented projects and twelve imported examples. All 180 PNGs matched byte for byte. All 121 ordered pairs of example SVGs gave the same repair results, including 18 successful repairs. On the 0.11 preview, one and four workers returned identical ordered results for 900 requests exercising the new geometry and timeline commands with valid and malformed inputs.
+
+### v0.10 preview
 
 On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,947,136 to 2,003,456 bytes and the MCP build from 1,958,912 to 2,014,208 bytes. The comparison used 32 rounds. In a separate test, all 369 repair responses matched the 0.9 preview, including 220 successful repairs. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
 

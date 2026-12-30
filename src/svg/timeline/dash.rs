@@ -147,6 +147,7 @@ pub(super) fn compile(
         // inside an interval. A varying offset can still require sampling.
         ordered_ends: shared(&end),
         output: Channel {
+            approximations: Default::default(),
             times: vec![],
             poses: vec![],
             easings: vec![],

@@ -24,9 +24,17 @@ pub(super) fn capabilities() -> Value {
 pub(super) fn describe(r: &Request) -> Result<Value, Error> {
     let (duration, delay, repeat) = r.project()?.timing();
     let data = &r.0["project"];
+    let selected = r.has("track").then(|| r.text("track")).transpose()?;
+    let channel = r.has("channel").then(|| r.text("channel")).transpose()?;
+    if channel.is_some() && selected.is_none() {
+        return Err(super::issue("Select a track when inspecting a channel."));
+    }
     let mut tracks = Vec::new();
     if let Some(items) = data["tracks"].as_array() {
         for t in items {
+            if selected.is_some_and(|id| t["id"] != id) {
+                continue;
+            }
             let start = t["start_ms"].as_u64().unwrap_or(0);
             let mut item = json!({"id":t["id"],"start_ms":start,
                 "duration_ms":t["duration_ms"].as_u64().unwrap_or(u64::from(duration)-start),
@@ -42,13 +50,40 @@ pub(super) fn describe(r: &Request) -> Result<Value, Error> {
             if t["clip_svg"].is_string() {
                 item["clip"] = true.into();
             }
-            if let Some(channels) = t["channels"].as_object() {
+            if let Some(name) = channel {
+                let keys = t["channels"][name].as_array().ok_or_else(|| {
+                    super::issue("Choose a channel listed in this track's summary.")
+                })?;
+                item["channels"][name] = keys.len().into();
+                item["channel_keys"] = json!(keys);
+            } else if let Some(channels) = t["channels"].as_object() {
                 for (name, keys) in channels {
                     item["channels"][name] = json!(keys.as_array().map_or(0, Vec::len));
                 }
             }
+            if selected.is_some() && channel.is_none() {
+                item["keyframes"] = t["keyframes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|key| {
+                        let mut summary = json!({"at":key["at"]});
+                        for field in ["easing", "pose"] {
+                            if let Some(value) = key.get(field) {
+                                summary[field] = value.clone();
+                            }
+                        }
+                        summary
+                    })
+                    .collect();
+            }
             tracks.push(item);
         }
+    }
+    if selected.is_some() && tracks.is_empty() {
+        return Err(super::issue(
+            "Choose an existing track id in a version 2 project.",
+        ));
     }
     Ok(
         json!({"project_version":data["version"],"duration_ms":duration,"delay_ms":delay,
@@ -60,8 +95,18 @@ pub(super) fn describe(r: &Request) -> Result<Value, Error> {
 // malformed projects and invalid requests still use the usual error path.
 pub(super) fn preflight(r: &Request, project: Animation) -> Result<Value, Error> {
     let format = r.0.get("format").and_then(Value::as_str).unwrap_or("svg");
+    let fidelity = r.flag("fidelity")?.then(|| match &project {
+        Animation::Simple(..) => json!([]),
+        Animation::Multi(timeline) => timeline.fidelity(format == "svg", &r.0["project"]),
+    });
     match r.export(project, true) {
-        Ok(_) => Ok(json!({"format":format,"compatible":true})),
+        Ok(_) => {
+            let mut result = json!({"format":format,"compatible":true});
+            if let Some(notes) = fidelity {
+                result["fidelity"] = notes;
+            }
+            Ok(result)
+        }
         Err(err) if err.exit == 3 => {
             Ok(json!({"format":format,"compatible":false,"diagnostic":err}))
         }

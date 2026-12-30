@@ -103,6 +103,9 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `set_visibility` | Set `visible` on `track` to true or false. Hidden layers are still validated. |
 | `reparent_track` | Change `parent` on `track` while keeping its world transform. The new hierarchy controls clipping and opacity. |
 | `edit_paths` | Apply the same geometry `ops` to every key on `track`. See [layer examples](layers.md). |
+| [`morph_tracks`](project-artwork.md#morph-two-tracks) | Morph `track` into `to` over an optional local interval from `at` to `end`. Set `keep_target` to retain the target. |
+| [`boolean_tracks`](project-artwork.md#boolean-operations) | Apply `operation` to `tracks` in order. Other operands are consumed unless `keep_target` is true. |
+| [`align_tracks`, `distribute_tracks`](project-artwork.md#align-and-distribute) | Align geometric bounds by `edge` or distribute along an `axis`. |
 | `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
 | `convert_track` | Set `mask` to true for a clipping path or false for a drawing. Keep the track ID and children. |
 | `flatten_group` | Promote the children of `track` and preserve their world transforms. See [layer edits and limits](layers.md). |
@@ -119,6 +122,9 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `add_hold`, `remove_hold` | Select `track`, `index` and optional `property`. Adding a pause also requires `at`. See [hold examples](intervals.md). |
 | `stagger_tracks` | Set successive start times for `tracks` using `start_ms` and `step_ms`. See [timing recipes](intervals.md). |
 | `set_channel` | Replace one independent `property` on `track` with `keys`. Leave the original poses and SVGs intact. |
+| `insert_channel_key` | Insert a `value` at a new `at` fraction in an existing `track` and `property`. Optional `easing` controls the following interval. |
+| `set_channel_key` | Change any of `at`, `value` or `easing` at a one-based `index` in the selected `track` and `property`. Use `"easing":null` to restore linear easing. [Example](trim-key.json) |
+| `remove_channel_key` | Remove an interior key by `track`, `property` and one-based `index`. Use `clear_channel` to remove a whole channel. |
 | `clear_channel` | Remove the independent `property` on `track` and restore the underlying pose or SVG values. |
 | `property` | Set `property` on `track` with `keys`. This retains the older merged-key representation for simple linear numeric edits and uses independent channels for morphs, colors and easing. |
 

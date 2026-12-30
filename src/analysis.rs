@@ -16,6 +16,7 @@ pub struct FrameStats {
     pub intersections: usize,
 }
 
+#[cfg(test)]
 pub fn analyze(tree: &usvg::Tree, pixmap: &tiny_skia::Pixmap) -> Result<FrameStats, Error> {
     analyze_paths(tree, pixmap, &mut |_| {})
 }
@@ -26,8 +27,8 @@ pub(crate) struct PathFinding {
     pub intersections: usize,
 }
 
-// Stream only paths with findings. Validation needs just the totals, and
-// scoring can cap its detail list without truncating the analysis.
+// Stream only paths with findings. Both reports can cap their detail lists
+// without truncating the analysis.
 pub(crate) fn analyze_paths(
     tree: &usvg::Tree,
     pixmap: &tiny_skia::Pixmap,

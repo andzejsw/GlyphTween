@@ -10,6 +10,8 @@ glyphtween score fixed.json --frames 25 --size 256
 
 [This square](twist.json) disappears at the midpoint. With 13 evenly spaced samples including the endpoints, frame 7 has `at: 0.5`. Alignment changes which corners correspond and restores the missing frame. The first retry scores 100, up from 92.
 
+For version 2 projects, add [`--key-aware`](key-quality.md) to check short intervals, independent property keys and easing reversals between regular samples.
+
 ## Compact calls
 
 Use the same object with `run`, [batch, Rust or MCP](agents.md). Embed the project or SVG content directly. For example, an agent can start with just a score and the number of findings.

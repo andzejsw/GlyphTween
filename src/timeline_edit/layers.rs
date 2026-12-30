@@ -1,15 +1,76 @@
 //! Layer edits operate on the private project shared by one timeline recipe.
+mod artwork;
+mod layout;
 mod transforms;
-use super::{Budget, check_id, find, invalid};
+use super::{Budget, array, check_id, find, invalid};
 use crate::{Error, svg::Icon};
 use serde_json::Value;
 use transforms::{compose, group_poses, uncompose};
 
+pub(super) fn minimum(op: &str) -> usize {
+    match op {
+        "align_tracks" => 1,
+        "distribute_tracks" => 3,
+        _ => 2,
+    }
+}
+
+fn selection(tracks: &[Value], data: &Value, op: &str) -> Result<Vec<usize>, Error> {
+    let ids = if op == "morph_tracks" {
+        vec![&data["track"], &data["to"]]
+    } else {
+        let ids = array(&data["tracks"])?;
+        let min = minimum(op);
+        if !(min..=128).contains(&ids.len()) {
+            return Err(invalid(&format!("Select {min} to 128 distinct tracks.")));
+        }
+        ids.iter().collect()
+    };
+    let mut indices = Vec::new();
+    for id in ids {
+        let i = find(tracks, id)?;
+        let layer = &tracks[i];
+        if indices.contains(&i) {
+            return Err(invalid("Select each track only once."));
+        }
+        if let Some(&first) = indices.first()
+            && layer["parent"] != tracks[first]["parent"]
+        {
+            return Err(invalid(
+                "Use reparent_track to place the operands under one parent first.",
+            ));
+        }
+        if layer["mask"] == true
+            || !layer["clip_svg"].is_null()
+            || tracks.iter().any(|t| t["parent"] == *id)
+        {
+            return Err(invalid(
+                "Choose unclipped drawing tracks without children. A common parent can clip them.",
+            ));
+        }
+        if let Some(channels) = layer["channels"].as_object() {
+            for keys in channels.values() {
+                super::check_keys(array(keys)?)?;
+            }
+        }
+        indices.push(i);
+    }
+    Ok(indices)
+}
+
 pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Error> {
     let total = project["duration_ms"].as_u64().unwrap() as u32;
     let tracks = project["tracks"].as_array_mut().unwrap();
+    let op = data["op"].as_str().unwrap();
+    if matches!(op, "morph_tracks" | "boolean_tracks") {
+        return artwork::edit(tracks, selection(tracks, data, op)?, data, total, budget);
+    }
+    if matches!(op, "align_tracks" | "distribute_tracks") {
+        let indices = selection(tracks, data, op)?;
+        return layout::edit(tracks, indices, data);
+    }
     let i = find(tracks, &data["track"])?;
-    match data["op"].as_str().unwrap() {
+    match op {
         "set_visibility" => {
             let visible = data["visible"]
                 .as_bool()

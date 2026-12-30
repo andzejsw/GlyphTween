@@ -3,6 +3,7 @@ use svgtypes::{PathParser, PathSegment, Transform};
 mod align;
 mod anchors;
 mod editor;
+mod measure;
 pub(crate) use editor::edit_schema;
 mod split;
 mod states;

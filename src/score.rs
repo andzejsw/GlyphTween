@@ -2,7 +2,11 @@
 
 use crate::{
     Error, analysis,
-    quality::{Source, raster},
+    quality::{
+        Source,
+        key_samples::{Context, Plan, Sampling},
+        raster,
+    },
     usage,
 };
 use resvg::tiny_skia::Pixmap;
@@ -19,6 +23,10 @@ pub(crate) struct Finding {
     pub code: &'static str,
     pub count: usize,
     pub hint: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -32,6 +40,8 @@ pub(crate) struct Report {
     pub unexpected_empty_frames: u32,
     pub total_findings: usize,
     pub findings: Vec<Finding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sampling: Option<Sampling>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_error: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -55,10 +65,10 @@ impl Report {
                 || self.reference_error < other.reference_error)
     }
 
-    fn record(&mut self, finding: Finding) {
+    fn record(&mut self, finding: impl FnOnce() -> Finding) {
         self.total_findings += 1;
         if self.findings.len() < MAX_FINDINGS {
-            self.findings.push(finding);
+            self.findings.push(finding());
         }
     }
 
@@ -66,12 +76,12 @@ impl Report {
         self.valid = self.total_findings == 0;
         // Per-frame penalties are averaged before rounding up, so even one
         // defect is visible. The reference measures one specified instant.
-        let geometry = (100 * self.unexpected_empty_frames
-            + 50 * self.clipped_frames
-            + 30 * self.self_intersections as u32)
-            .div_ceil(self.frames);
-        let reference = (40. * self.reference_error.unwrap_or_default()).ceil() as u32;
-        self.score = 100u32.saturating_sub(geometry + reference);
+        let geometry = (100 * u64::from(self.unexpected_empty_frames)
+            + 50 * u64::from(self.clipped_frames)
+            + 30 * self.self_intersections as u64)
+            .div_ceil(u64::from(self.frames));
+        let reference = (40. * self.reference_error.unwrap_or_default()).ceil() as u64;
+        self.score = 100u64.saturating_sub(geometry + reference) as u32;
     }
 }
 
@@ -94,14 +104,16 @@ pub(crate) fn difference(a: &Pixmap, b: &Pixmap) -> f64 {
     error as f64 / coverage.max(1) as f64
 }
 
-pub(crate) fn evaluate(
+pub(crate) fn inspect(
     source: &Source,
-    frames: u32,
+    plan: &Plan,
     size: u32,
     allow_empty_ends: bool,
     reference: Option<(&Pixmap, f64)>,
+    mut warnings: Option<&mut Vec<String>>,
 ) -> Result<Report, Error> {
-    if !(2..=120).contains(&frames) || !(16..=1024).contains(&size) {
+    let frames = plan.samples.len() as u32;
+    if !(2..=512).contains(&frames) || !(16..=1024).contains(&size) {
         return Err(usage("Choose 2–120 frames and a size of 16–1024 pixels."));
     }
     if let Some((image, at)) = reference {
@@ -118,17 +130,21 @@ pub(crate) fn evaluate(
     let mut report = Report {
         version: 1,
         frames,
+        sampling: plan.sampling(),
         reference_at: reference.map(|(_, at)| at),
         ..Report::default()
     };
-    for frame in 1..=frames {
-        let at = f64::from(frame - 1) / f64::from(frames - 1);
+    for (i, &(at, ref context)) in plan.samples.iter().enumerate() {
+        let frame = i as u32 + 1;
+        let at_ms = plan.duration_ms.map(|d| at * f64::from(d));
         let (tree, pixels) = raster(&source.frame(at)?, size)?;
         let stats = analysis::analyze_paths(&tree, &pixels, &mut |issue| {
             if issue.clipped {
-                report.record(Finding {
+                report.record(|| Finding {
                     frame,
                     at,
+                    at_ms,
+                    context: context.clone(),
                     path: Some(issue.path),
                     code: "CLIPPED",
                     count: 1,
@@ -136,9 +152,11 @@ pub(crate) fn evaluate(
                 });
             }
             if issue.intersections > 0 {
-                report.record(Finding {
+                report.record(|| Finding {
                     frame,
                     at,
+                    at_ms,
+                    context: context.clone(),
                     path: Some(issue.path),
                     code: "SELF_INTERSECTION",
                     count: issue.intersections,
@@ -148,16 +166,32 @@ pub(crate) fn evaluate(
         })?;
         report.clipped_frames += u32::from(stats.clipped);
         report.self_intersections += stats.intersections;
-        if stats.empty && !(allow_empty_ends && (frame == 1 || frame == frames)) {
+        let empty = stats.empty && !(allow_empty_ends && (frame == 1 || frame == frames));
+        if empty {
             report.unexpected_empty_frames += 1;
-            report.record(Finding {
+            report.record(|| Finding {
                 frame,
                 at,
+                at_ms,
+                context: context.clone(),
                 path: None,
                 code: "UNEXPECTED_EMPTY",
                 count: 1,
                 hint: "Check opacity, visibility and path positions at this time.",
             });
+        }
+        if (stats.clipped || empty || stats.intersections != 0)
+            && let Some(warnings) = &mut warnings
+        {
+            // Distinct short intervals can have the same four-decimal label.
+            let time = match at_ms {
+                Some(ms) => format!("{ms} ms"),
+                None => format!("{at:.4}"),
+            };
+            warnings.push(format!(
+                "Sample {frame} at {time}: {} crossings, clipped={}, empty={}",
+                stats.intersections, stats.clipped, stats.empty
+            ));
         }
         if let Some((image, time)) = reference
             && time == at
@@ -178,6 +212,23 @@ pub(crate) fn evaluate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn evaluate(
+        source: &Source,
+        frames: u32,
+        size: u32,
+        allow_empty_ends: bool,
+        reference: Option<(&Pixmap, f64)>,
+    ) -> Result<Report, Error> {
+        inspect(
+            source,
+            &Plan::uniform(frames),
+            size,
+            allow_empty_ends,
+            reference,
+            None,
+        )
+    }
 
     fn source(body: &str) -> Source {
         Source::Svg(format!("<svg viewBox='0 0 24 24'>{body}</svg>"))

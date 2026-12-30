@@ -45,6 +45,7 @@ pub struct Key {
 }
 
 pub(super) struct Channel {
+    pub(super) approximations: crate::timing::Approximations,
     pub(super) times: Vec<f64>,
     pub(super) easings: Vec<Easing>,
     pub(super) poses: Vec<Pose>,
@@ -151,6 +152,7 @@ impl Channel {
         let mut times = vec![anchors[0].1];
         let mut poses = vec![anchors[0].2.clone()];
         let mut easings = Vec::new();
+        let mut approximations = crate::timing::Approximations::default();
         for pair in anchors.windows(2) {
             let (a, start, from) = &pair[0];
             let (b, end, to) = &pair[1];
@@ -167,6 +169,7 @@ impl Channel {
                 ));
             }
             for piece in pieces {
+                approximations.include(piece.approximations);
                 let t = if piece.end == 1. {
                     *end
                 } else {
@@ -181,6 +184,7 @@ impl Channel {
             }
         }
         Ok(Self {
+            approximations,
             times,
             easings,
             poses,

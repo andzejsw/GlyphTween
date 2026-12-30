@@ -214,7 +214,21 @@ fn discovery_and_execution_bound_batches_and_cloning() {
     let schema = command_schema("timeline").unwrap();
     let ops = &schema["oneOf"][0]["properties"]["ops"];
     assert_eq!(ops["maxItems"], 256);
-    assert_eq!(ops["items"]["oneOf"].as_array().unwrap().len(), 27);
+    let variants = ops["items"]["oneOf"].as_array().unwrap();
+    for action in [
+        "set_timing",
+        "set_channel_key",
+        "insert_channel_key",
+        "remove_channel_key",
+        "morph_tracks",
+        "boolean_tracks",
+    ] {
+        assert!(
+            variants
+                .iter()
+                .any(|v| v["properties"]["op"]["const"] == action)
+        );
+    }
     let op = json!({"op":"set_timing","track":"a","reverse":true});
     for invalid in [json!([]), Value::Array(vec![op.clone(); 257])] {
         assert!(execute(request(&project(), invalid)).is_err());

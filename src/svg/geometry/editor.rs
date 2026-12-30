@@ -292,6 +292,8 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("duplicate", "point", "subpath"),
     ("append", "to", "subpath"),
     ("add_contour", "points", "closed"),
+    ("fit", "points tolerance", "subpath"),
+    ("simplify", "tolerance", "subpath"),
     ("insert", "segment at", "subpath"),
     ("delete", "point", "subpath"),
     ("straighten", "segment", "subpath"),
@@ -311,12 +313,17 @@ const RECIPE: crate::edits::Recipe = crate::edits::Recipe {
     geometry: true,
 };
 
+pub(crate) fn edit_ops() -> Vec<&'static str> {
+    ACTIONS.iter().map(|(op, _, _)| *op).collect()
+}
+
 pub(crate) fn edit_schema() -> Value {
     let mut schema:Value=serde_json::from_str(r#"{
         "type":"array","minItems":1,
         "items":{"type":"object","required":["op"],"additionalProperties":false,
           "properties":{
             "op":{"type":"string"},
+            "tolerance":{"type":"number","exclusiveMinimum":0,"maximum":1000000},
             "to":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
             "matrix":{"type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
             "at":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1},
@@ -330,8 +337,17 @@ pub(crate) fn edit_schema() -> Value {
     }
     let fields = &mut schema["items"]["properties"];
     fields["delta"] = fields["to"].clone();
-    fields["points"] =
-        json!({"type":"array","minItems":2,"maxItems":MAX_CURVES + 1,"items":fields["to"]});
+    fields["points"] = json!({"type":"array","minItems":2,"maxItems":4096,"items":fields["to"]});
+    schema["items"]["allOf"] = json!([
+        {
+            "if":{"properties":{"op":{"const":"add_contour"}}},
+            "then":{"properties":{"points":{"maxItems":MAX_CURVES+1}}}
+        },
+        {
+            "if":{"properties":{"op":{"const":"fit"}}},
+            "then":{"properties":{"points":{"items":{"items":{"minimum":-1e9,"maximum":1e9}}}}}
+        }
+    ]);
     schema["items"]["if"] = json!({"required":["closed"],"properties":{"closed":{"const":true}}});
     schema["items"]["then"] = json!({"properties":{"points":{"minItems":3,"maxItems":MAX_CURVES}}});
     schema["maxItems"] = MAX_EDITS.into();
@@ -493,6 +509,27 @@ impl<'a> Edit<'a> {
     }
 }
 
+pub(crate) fn separate_layers(svg: &str) -> Result<Vec<String>, Error> {
+    let icon = Icon::normalize(svg, None, true)?;
+    let [path] = icon.paths.as_slice() else {
+        return Err(invalid("Choose a single compound path."));
+    };
+    contours(&path.data)?
+        .into_iter()
+        .map(|c| {
+            let part = Path {
+                data: edited(&[c])?,
+                style: path.style.clone(),
+            };
+            Ok(Icon {
+                viewport: icon.viewport,
+                paths: vec![part],
+            }
+            .render())
+        })
+        .collect()
+}
+
 fn edited(list: &[Contour]) -> Result<Geometry, Error> {
     if list.len() > MAX_SUBPATHS || list.iter().any(|c| c.curves.len() > MAX_CURVES) {
         return Err(Error::unsupported(
@@ -532,6 +569,35 @@ impl Icon {
         };
         match edit.op {
             "add_contour" => list.push(edit.contour()?),
+            "fit" | "simplify" => {
+                let j = index(edit.number("subpath")?, list.len(), "subpath")?;
+                let c = &mut list[j];
+                let tolerance = edit.data["tolerance"]
+                    .as_f64()
+                    .filter(|v| *v > 0. && *v <= 1e6)
+                    .ok_or_else(|| invalid("Use a positive tolerance up to 1000000."))?;
+                if edit.op == "fit" {
+                    let samples = edit.data["points"]
+                        .as_array()
+                        .filter(|v| (2..=4096).contains(&v.len()))
+                        .ok_or_else(|| invalid("Provide 2 to 4096 samples."))?;
+                    let points = samples
+                        .iter()
+                        .map(|p| Edit::numbers::<2>(p, "sample"))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    c.curves = super::fit::fit(&points, tolerance)
+                        .map_err(invalid)?
+                        .into_iter()
+                        .map(|controls| {
+                            let [a, b, c, d] = controls.map(|[x, y]| Point::new(x, y));
+                            CubicBez::new(a, b, c, d)
+                        })
+                        .collect();
+                    c.closed = false;
+                } else {
+                    c.curves = super::simplify::simplify(&c.curves, tolerance, c.closed);
+                }
+            }
             "split" => {
                 let [c] = list.as_mut_slice() else {
                     return Err(only());

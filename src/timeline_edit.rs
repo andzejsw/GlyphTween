@@ -22,6 +22,7 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("import_tracks", "source", "prefix parent fit"),
     ("remove_track", "track", ""),
     ("duplicate_track", "track new_id", ""),
+    ("separate_track", "track new_ids", ""),
     ("duplicate_group", "track new_id", ""),
     ("set_visibility", "track visible", ""),
     ("reparent_track", "track parent", ""),
@@ -37,7 +38,11 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
         "tracks targets",
         "at end return_at easing keep_target cross_group combine",
     ),
-    ("boolean_tracks", "tracks operation", "keep_target"),
+    (
+        "boolean_tracks",
+        "tracks operation",
+        "keep_target cross_group",
+    ),
     ("align_tracks", "tracks edge", "reference"),
     ("distribute_tracks", "tracks axis", "spacing"),
     ("group_track", "track parent", ""),
@@ -108,6 +113,8 @@ pub(crate) fn schema() -> Value {
                 "tracks":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,
                           "items":{"type":"string","minLength":1}},
                 "new_id":{"type":"string","minLength":1},
+                "new_ids":{"type":"array","minItems":1,"maxItems":127,"uniqueItems":true,
+                          "items":{"type":"string","minLength":1}},
                 "parent":{"type":["string","null"],"minLength":1},
                 "index":{"type":"integer","minimum":1},
                 "start_ms":{"type":"integer","minimum":0,"maximum":4294967295},
@@ -199,6 +206,10 @@ impl Budget {
             }
             _ => {}
         }
+        self.reserve(size)
+    }
+
+    fn reserve(&mut self, size: usize) -> Result<(), Error> {
         self.0 = self
             .0
             .checked_sub(size)
@@ -358,6 +369,7 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
         "convert_track"
             | "flatten_group"
             | "duplicate_group"
+            | "separate_track"
             | "set_visibility"
             | "reparent_track"
             | "morph_tracks"

@@ -5,7 +5,9 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.13.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**Release status** — GlyphTween 0.14.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+
+In 0.14 an agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 

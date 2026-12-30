@@ -270,9 +270,11 @@ pub(crate) fn many(frames: Vec<String>, states: States) -> Result<Prepared, Erro
     notes.sort();
     notes.dedup();
     Ok(Prepared {
-        faded,
         repairs: tracks.len(),
-        motion: Motion::Layers(tracks),
+        motion: Motion::Layers {
+            tracks,
+            generated_fades: faded,
+        },
         warnings: notes,
     })
 }

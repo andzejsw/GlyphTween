@@ -59,6 +59,46 @@ fn bool_project(a_keys: Value) -> Value {
 }
 
 #[test]
+fn arrival_only_suggestion_fills_start_and_replays() {
+    let p = morph_project();
+    let out=execute(json!({"command":"timeline","project":p,"suggest":true,"ops":[{"op":"morph_tracks","track":"a","to":"b","end":0.55}]})).unwrap();
+    assert_eq!(out["adjusted"], json!([1]));
+    assert_eq!(out["ops"][0]["at"], 0.3);
+    let q = apply(&p, out["ops"].clone());
+    assert_bounds(&q, "a", 0.55, [6., 6., 18., 18.]);
+}
+
+#[test]
+fn omitted_interval_uses_available_internal_hold() {
+    let p = morph_project();
+    let q = apply(&p, json!([{"op":"morph_tracks","track":"a","to":"b"}]));
+    assert_bounds(&q, "a", 0.5, [6., 6., 18., 18.]);
+    assert_eq!(frame(&q, 0.8), frame(&p, 0.8));
+}
+
+#[test]
+fn internal_morph_interpolates_fill_and_restores_pose_alpha() {
+    let mut p = morph_project();
+    for k in p["tracks"][1]["keyframes"].as_array_mut().unwrap() {
+        k["svg"] = TARGET
+            .replace("<path ", "<path fill='#ff8000' fill-opacity='0.5' ")
+            .into();
+        k["pose"] = json!({"fill_opacity":0.5});
+    }
+    let q = apply(&p, json!([{"op":"morph_tracks","track":"a","to":"b"}]));
+    let center = frame(&q, 0.5);
+    assert!(
+        center.contains("#ff8000") && center.contains(r#"fill-opacity="0.25""#),
+        "{center}"
+    );
+    assert!(frame(&q, 0.4).contains("#804000"));
+    assert!(frame(&q, 0.85).contains("#000000"));
+    p["tracks"][0]["channels"] =
+        json!({"fill":[{"at":0,"value":"#ffffff"},{"at":1,"value":"#333333"}]});
+    assert!(run(&p, json!([{"op":"morph_tracks","track":"a","to":"b"}])).is_err());
+}
+
+#[test]
 fn morph_auto_returns_to_held_shape() {
     let p = morph_project();
     let op = json!({"op":"morph_tracks","track":"a","to":"b","at":0.35,"end":0.52});

@@ -67,6 +67,7 @@ impl Icon {
             ));
         }
         let spec = Spec {
+            generated_fades: false,
             opacity: None,
             version: 2,
             duration_ms: 1000,

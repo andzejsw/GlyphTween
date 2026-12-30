@@ -80,7 +80,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     .require_fidelity(strict_fidelity)?;
     let spec = motion.sequence(duration.unwrap_or(300), 0, false, false, easing);
     let timeline = spec.compile()?;
-    timeline.require_fidelity(strict_fidelity, true)?;
+    timeline.require_fidelity(strict_fidelity, "svg")?;
     let mut svg = timeline.animate();
     let mut result = json!({"ok":true,"version":1,"repairs":repairs});
     if validate || strict {

@@ -3,6 +3,7 @@ mod artwork;
 mod cross;
 mod layout;
 mod outline;
+mod separate;
 mod sets;
 mod transforms;
 use super::{Budget, array, check_id, find, invalid};
@@ -72,8 +73,31 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
     if op == "morph_sets" {
         return sets::edit(tracks, data, total, budget);
     }
+    if op == "separate_track" {
+        return separate::separate(tracks, data, budget);
+    }
     if op == "boolean_tracks" {
-        return artwork::edit(tracks, selection(tracks, data, op)?, data, total, budget);
+        let indices = selection(tracks, data, op)?;
+        let mut saved = Vec::new();
+        if data
+            .get("cross_group")
+            .map(super::parse::<bool>)
+            .transpose()?
+            .unwrap_or(false)
+        {
+            for &i in &indices[1..] {
+                if let Some(original) = cross::map_target(tracks, indices[0], i, total, budget)?
+                    && data["keep_target"] == true
+                {
+                    saved.push((i, original));
+                }
+            }
+        }
+        artwork::edit(tracks, indices, data, total, budget)?;
+        for (i, original) in saved {
+            tracks[i] = original;
+        }
+        return Ok(());
     }
     if matches!(op, "align_tracks" | "distribute_tracks") {
         let indices = selection(tracks, data, op)?;

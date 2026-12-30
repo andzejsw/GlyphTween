@@ -49,7 +49,16 @@ pub(super) fn edit(
             &tracks[indices[0]],
             data,
         )?;
-        svg::reconcile(keys.as_array_mut().unwrap())?;
+        let from = &operands.tracks[0].keyframes[0].pose;
+        let to = &operands.tracks[1].keyframes[0].pose;
+        let poses_differ = from.fill.is_some() != to.fill.is_some()
+            || from.stroke.is_some() != to.stroke.is_some()
+            || from.stroke_width.is_some() != to.stroke_width.is_some();
+        let frames = keys.as_array_mut().unwrap();
+        if poses_differ || svg::reconcile(frames).is_err() {
+            morph::harmonize(frames, &operands.tracks[0])?;
+            svg::reconcile(frames)?;
+        }
         keys
     } else {
         let mut groups = Vec::new();
@@ -190,6 +199,7 @@ fn operand(layer: &Value, t: &mut Track, morph: bool) -> Result<Pose, Error> {
 
 fn scene(tracks: Vec<Track>, duration_ms: u32) -> Spec {
     Spec {
+        generated_fades: false,
         opacity: None,
         version: 2,
         duration_ms,

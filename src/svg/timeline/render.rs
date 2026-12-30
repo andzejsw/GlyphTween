@@ -40,17 +40,31 @@ impl Motion {
         }
     }
 
-    fn samples(&self, t: Option<f64>, clock: &str) -> Samples {
-        let mut main = Samples::new(&self.times, &self.easings, t, clock, |at| self.sample(at));
+    fn samples(&self, t: Option<f64>, clock: &str, android: bool) -> Samples {
+        let mut main = Samples::new(
+            &self.times,
+            &self.easings,
+            android.then_some(&self.native),
+            t,
+            clock,
+            |at| self.sample(at),
+        );
         for (name, channel) in &self.channels {
             if name == super::dash::SVG_DASH && t.is_some() {
                 continue;
             }
-            let samples = Samples::new(&channel.times, &channel.easings, t, clock, |at| Sample {
-                interval: 0,
-                fraction: 0.,
-                pose: channel.sample(at),
-            });
+            let samples = Samples::new(
+                &channel.times,
+                &channel.easings,
+                android.then_some(&channel.native),
+                t,
+                clock,
+                |at| Sample {
+                    interval: 0,
+                    fraction: 0.,
+                    pose: channel.sample(at),
+                },
+            );
             main.channels.insert(name.clone(), samples);
         }
         main
@@ -61,6 +75,7 @@ impl Samples {
     fn new(
         times: &[f64],
         easings: &[Easing],
+        native: Option<&crate::timing::native::NativeTiming>,
         t: Option<f64>,
         clock: &str,
         sample: impl Fn(f64) -> Sample,
@@ -73,14 +88,26 @@ impl Samples {
             };
         }
         let mut times = times.to_vec();
-        let mut splines = easings.to_vec();
+        let linear = easings.iter().all(|e| *e == Easing::default())
+            && native.is_none_or(|n| !n.has_presets());
+        let mut splines = Vec::new();
+        if !linear {
+            splines.extend(easings.iter().map(Easing::spline));
+        }
+        if let Some(native) = native {
+            native.compact(&mut times, &mut splines);
+        }
         if times[0] > 0. {
             times.insert(0, 0.);
-            splines.insert(0, Easing::default());
+            if !linear {
+                splines.insert(0, Easing::default().spline());
+            }
         }
         if *times.last().unwrap() < 1. {
             times.push(1.);
-            splines.push(Easing::default());
+            if !linear {
+                splines.push(Easing::default().spline());
+            }
         }
         let keys = times.iter().map(|&t| sample(t)).collect();
         let mut timing = format!(
@@ -91,14 +118,10 @@ impl Samples {
                 .collect::<Vec<_>>()
                 .join(";")
         );
-        if splines.iter().all(|e| *e == Easing::default()) {
+        if linear {
             timing.push_str(r#"calcMode="linear""#);
         } else {
-            let curves = splines
-                .iter()
-                .map(Easing::spline)
-                .collect::<Vec<_>>()
-                .join(";");
+            let curves = splines.join(";");
             write!(timing, r#"calcMode="spline" keySplines="{curves}""#).unwrap();
         }
         Samples {
@@ -466,7 +489,9 @@ impl Timeline {
             }
             if track.mask {
                 let mut paths = String::new();
-                track.samples(t, &clock).paths(track, &mut paths, android);
+                track
+                    .samples(t, &clock, android)
+                    .paths(track, &mut paths, android);
                 let clip = paths.replace("fill-rule=", "clip-rule=");
                 writeln!(
                     out,
@@ -483,11 +508,18 @@ impl Timeline {
         }
         // Composite the entire drawing once so overlapping roots fade together.
         let groups = self.opacity.as_ref().map_or(0, |alpha| {
-            Samples::new(&alpha.times, &alpha.easings, t, &clock, |at| Sample {
-                interval: 0,
-                fraction: 0.,
-                pose: alpha.sample(at),
-            })
+            Samples::new(
+                &alpha.times,
+                &alpha.easings,
+                android.then_some(&alpha.native),
+                t,
+                &clock,
+                |at| Sample {
+                    interval: 0,
+                    fraction: 0.,
+                    pose: alpha.sample(at),
+                },
+            )
             .groups(&mut out, android)
         });
         for &root in &self.roots {
@@ -505,7 +537,7 @@ impl Timeline {
         if track.hidden {
             return;
         }
-        let keys = track.samples(t, clock);
+        let keys = track.samples(t, clock, android);
         let mut groups = keys.groups(out, android);
         if track.mask || track.clip.is_some() {
             writeln!(out, r#"<g clip-path="url(#clip{index})">"#).unwrap();

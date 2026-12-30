@@ -374,7 +374,7 @@ fn run() -> Result<(), Error> {
                     ),
                 };
                 let motion = spec.compile()?;
-                motion.require_fidelity(strict_fidelity, true)?;
+                motion.require_fidelity(strict_fidelity, "svg")?;
                 match out {
                     Some(file) => (file, motion.animate()),
                     None => (project, project::encode(&spec)?),

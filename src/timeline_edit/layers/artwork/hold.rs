@@ -1,3 +1,4 @@
+mod selection;
 use super::{Error, Track, Value, invalid};
 use crate::svg::timeline::Keyframe;
 use crate::timeline_edit::parse;
@@ -43,18 +44,28 @@ pub(super) fn insert(
         _ => return Err(invalid("data.easing must be a string or null")),
     };
     let explicit_at = data.get("at").map(parse::<f64>).transpose()?;
-    let end = data.get("end").map(parse::<f64>).transpose()?.unwrap_or(1.);
+    let explicit_end = data.get("end").map(parse::<f64>).transpose()?;
     let explicit_return = data.get("return_at").map(parse::<f64>).transpose()?;
     let src = &source.keyframes;
     let same = |a: &Keyframe, b: &Keyframe| a.svg == b.svg && a.pose == b.pose;
-    let at = explicit_at.unwrap_or_else(|| {
-        src.iter()
-            .rev()
-            .take_while(|k| same(k, last_source))
-            .last()
-            .unwrap()
-            .at
-    });
+    let chosen = if explicit_end.is_none() && explicit_return.is_none() {
+        selection::interval(src, |k| k.at, same, explicit_at)
+    } else {
+        None
+    };
+    let end = explicit_end
+        .or_else(|| chosen.map(|(_, end)| end))
+        .unwrap_or(1.);
+    let at = explicit_at
+        .or_else(|| chosen.map(|(at, _)| at))
+        .unwrap_or_else(|| {
+            src.iter()
+                .rev()
+                .take_while(|k| same(k, last_source))
+                .last()
+                .unwrap()
+                .at
+        });
     let held = src.partition_point(|k| k.at <= at).saturating_sub(1);
     let held_key = &src[held];
     let hold_end = src[held..]

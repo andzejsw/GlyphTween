@@ -49,6 +49,32 @@ fn animate_strict_rejects_accelerate_decelerate_but_normal_and_ease_in_out_work(
 }
 
 #[test]
+fn generated_fade_provenance_survives_reload_and_edits() {
+    for request in [
+        json!({"command":"morph","from":SOLID,"to":EXTRA,"fields":["project"]}),
+        json!({"command":"animate","keyframes":[SOLID,EXTRA,SOLID],"auto":true}),
+    ] {
+        let p = execute(request).unwrap()["project"].clone();
+        assert_eq!(p["generated_fades"], true);
+        let reload: Value = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+        let q = execute(
+            json!({"command":"timeline","project":reload,"ops":[{"op":"scale_time","factor":2}]}),
+        )
+        .unwrap();
+        let r =
+            execute(json!({"command":"preflight","project":q["project"],"fidelity":true})).unwrap();
+        assert_eq!(
+            r["fidelity"][0]["properties"]["opacity"][0],
+            "GENERATED_FADE"
+        );
+        assert_fidelity_loss!(
+            execute(json!({"command":"export","project":q["project"],"strict_fidelity":true}))
+                .unwrap_err()
+        );
+    }
+}
+
+#[test]
 fn morph_strict_rejects_generated_fades_otherwise_succeeds() {
     let req = |strict| {
         json!({

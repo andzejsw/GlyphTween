@@ -55,6 +55,8 @@ The second command reaches 60% progress after 30% of the duration. Progress may 
 
 Anticipation, overshoot and compatible custom curves keep cubic timing across their turning points. Extra keys mark crossings of paint and trim limits. Bounce keeps quadratic timing except for a tiny smoothing interval before each jump and the endpoint, covering one millionth of the source interval each. If a segment cannot be represented as a spline, the renderer uses up to 64 linear intervals. Each track allows 256 keys after expansion. Use fewer keyframes or simpler curves if the track exceeds this limit.
 
+Animated Android XML uses [native interpolators](xml.md#android-output) for supported presets, including forward bounce and the half-cosine. The same project can pass strict AVD export and report an approximation for SVG.
+
 Version 1 projects still work. To edit an older project as a timeline, save a version 2 copy.
 
 ```sh
@@ -107,8 +109,9 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `edit_paths` | Apply geometry `ops` to every key on `track`, or supply a one-based `index` for one key. With `index`, `linked` also edits adjacent identical SVGs. Optional `repair` keeps neighboring commands compatible. [Example](edit-key.json) |
 | [`outline_track`](project-artwork.md#add-artwork-and-outline-strokes) | Convert fixed stroke geometry on `track` into filled paths. |
 | [`morph_tracks`](project-artwork.md#morph-two-tracks) | Morph `track` into `to` over an optional local interval from `at` to `end`. Use `return_at` for a return leg or `cross_group` across fixed groups. Set `keep_target` to retain the target. |
-| [`morph_sets`](project-artwork.md#morph-a-selection) | Morph `tracks` into `targets` in order. Set `combine` for one compound morph. |
-| [`boolean_tracks`](project-artwork.md#boolean-operations) | Apply `operation` to `tracks` in order. Other operands are consumed unless `keep_target` is true. |
+| [`separate_track`](project-artwork.md#split-a-track-by-contour) | Keep the first contour on `track` and name the rest in `new_ids`. |
+| [`morph_sets`](project-artwork.md#morph-a-selection) | Morph `tracks` into `targets` in order, expanding container groups into leaves. Set `combine` for one compound morph. |
+| [`boolean_tracks`](project-artwork.md#boolean-operations) | Apply `operation` to `tracks` in order. Set `cross_group` for compatible fixed parents. Other operands are consumed unless `keep_target` is true. |
 | [`align_tracks`, `distribute_tracks`](project-artwork.md#align-and-distribute) | Align geometric bounds by `edge` or distribute along an `axis`. |
 | `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
 | `convert_track` | Set `mask` to true for a clipping path or false for a drawing. Keep the track ID and children. |

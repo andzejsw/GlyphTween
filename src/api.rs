@@ -95,11 +95,13 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "formats",
             "properties",
             "timeline_ops",
+            "edit_ops",
             "mcp",
             "limits",
         ],
         "describe" => &[
             "project_version",
+            "generated_fades",
             "opacity",
             "duration_ms",
             "delay_ms",
@@ -423,7 +425,7 @@ impl Request {
         };
         // Even a warnings-only request must check the complete timeline.
         let timeline = spec.compile()?;
-        timeline.require_fidelity(strict, true)?;
+        timeline.require_fidelity(strict, "svg")?;
         let mut result = json!({"warnings":warnings});
         if include("svg") {
             result["svg"] = Value::String(timeline.animate());
@@ -456,7 +458,7 @@ impl Request {
         .require_fidelity(strict)?;
         let spec = motion.sequence(duration, 0, false, false, self.opt("easing")?);
         let timeline = spec.compile()?;
-        timeline.require_fidelity(strict, true)?;
+        timeline.require_fidelity(strict, "svg")?;
         let (svg, valid) = crate::morph::assess(timeline.animate(), frames, size, &mut warnings)?;
         let mut result = json!({"warnings":warnings,"repairs":repairs,"valid":valid});
         if include("svg") {
@@ -482,7 +484,7 @@ impl Request {
         {
             return Err(issue("An export option does not apply to this format."));
         }
-        project.require_fidelity(self.flag("strict_fidelity")?, format == "svg")?;
+        project.require_fidelity(self.flag("strict_fidelity")?, format)?;
         let fps = self.opt::<u32>("fps")?;
         if let Some(rate) = fps {
             if self.has("frames") {

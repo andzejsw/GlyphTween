@@ -9,7 +9,10 @@ use super::{
 
 pub(crate) enum Motion {
     Pair(Pair),
-    Layers(Vec<Track>),
+    Layers {
+        tracks: Vec<Track>,
+        generated_fades: bool,
+    },
 }
 
 impl Motion {
@@ -30,7 +33,10 @@ impl Motion {
                 reverse,
                 easing,
             ),
-            Self::Layers(mut tracks) => {
+            Self::Layers {
+                mut tracks,
+                generated_fades,
+            } => {
                 for track in &mut tracks {
                     track.reverse = reverse;
                     for key in track.keyframes.iter_mut().rev().skip(1) {
@@ -38,6 +44,7 @@ impl Motion {
                     }
                 }
                 Spec {
+                    generated_fades,
                     opacity: None,
                     version: 2,
                     duration_ms,
@@ -51,15 +58,24 @@ impl Motion {
 }
 
 pub(crate) struct Prepared {
-    faded: bool,
     pub motion: Motion,
     pub warnings: Vec<String>,
     pub repairs: usize,
 }
+mod harmonize;
 mod states;
+pub(crate) use harmonize::harmonize;
 impl Prepared {
     pub(crate) fn require_fidelity(self, strict: bool) -> Result<Self, Error> {
-        if strict && self.faded {
+        if strict
+            && matches!(
+                self.motion,
+                Motion::Layers {
+                    generated_fades: true,
+                    ..
+                }
+            )
+        {
             return Err(Error::unsupported(
                 "FIDELITY_LOSS",
                 "Automatic correspondence needs a fade. Match path counts and contours or allow fades.",
@@ -81,7 +97,6 @@ pub(crate) fn prepare(
             // A successful classic repair operates on the whole icon pair.
             let repairs = usize::from(!warnings.is_empty() || Pair::parse(from, to).is_err());
             return Ok(Prepared {
-                faded: false,
                 motion: Motion::Pair(pair),
                 warnings,
                 repairs,
@@ -177,9 +192,11 @@ pub(crate) fn prepare(
         warnings.push(format!("Faded {appearing} appearing and {disappearing} disappearing path(s). Inspect intermediate frames."));
     }
     Ok(Prepared {
-        faded: appearing + disappearing > 0,
         repairs: tracks.len(),
-        motion: Motion::Layers(tracks),
+        motion: Motion::Layers {
+            tracks,
+            generated_fades: appearing + disappearing > 0,
+        },
         warnings,
     })
 }

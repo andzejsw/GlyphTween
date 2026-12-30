@@ -16,6 +16,8 @@ pub struct Spec {
     pub delay_ms: u32,
     #[serde(default, rename = "loop")]
     pub repeat: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generated_fades: bool,
     #[serde(
         default,
         deserialize_with = "opacity_keys",
@@ -91,6 +93,7 @@ impl Spec {
             })
             .collect();
         Self {
+            generated_fades: false,
             opacity: None,
             version: 2,
             duration_ms,
@@ -219,6 +222,7 @@ impl Spec {
             ));
         }
         Ok(Timeline {
+            generated_fades: self.generated_fades,
             opacity,
             roots,
             tracks,
@@ -231,6 +235,7 @@ impl Spec {
 }
 
 struct Motion {
+    native: crate::timing::native::NativeTiming,
     approximations: crate::timing::Approximations,
     channels: BTreeMap<String, channel::Channel>,
     times: Vec<f64>,
@@ -298,6 +303,7 @@ impl Track {
         }
         let mut poses = vec![initial.clone()];
         let mut approximations = crate::timing::Approximations::default();
+        let mut native = crate::timing::native::NativeTiming::default();
         let mut spans = Vec::new();
         let mut times = vec![anchors[0]];
         for (i, pair) in ordered.windows(2).enumerate() {
@@ -313,6 +319,12 @@ impl Track {
                     "Use at most 256 keys per track after sampling complex easing curves.",
                 ));
             }
+            native.interval(
+                f.easing.as_deref().unwrap_or("linear"),
+                self.reverse,
+                times.len() - 1,
+                &pieces,
+            );
             let geometry = Pair::parse_interval(&pair[0].svg, &pair[1].svg, intervals.last())?;
             for piece in pieces {
                 approximations.include(piece.approximations);
@@ -402,6 +414,7 @@ impl Track {
             None
         };
         Ok(Motion {
+            native,
             approximations,
             channels,
             poses,
@@ -426,6 +439,7 @@ const TRIM: [TrimField; 3] = [
 ];
 
 pub struct Timeline {
+    generated_fades: bool,
     opacity: Option<channel::Channel>,
     roots: Vec<usize>,
     tracks: Vec<Motion>,
@@ -436,9 +450,15 @@ pub struct Timeline {
 }
 
 impl Timeline {
-    pub(crate) fn require_fidelity(&self, strict: bool, svg: bool) -> Result<(), Error> {
+    pub(crate) fn require_fidelity(&self, strict: bool, format: &str) -> Result<(), Error> {
         if !strict {
             return Ok(());
+        }
+        if self.generated_fades {
+            return Err(Error::unsupported(
+                "FIDELITY_LOSS",
+                "GENERATED_FADE. This project was created with automatic fades. Rebuild with matching paths or allow fades.",
+            ));
         }
         let fail = |position: usize, property: &str, code: &str| {
             Err(Error::unsupported(
@@ -449,7 +469,11 @@ impl Timeline {
             ))
         };
         if let Some(channel) = &self.opacity
-            && let Some(code) = channel.approximations.codes().next()
+            && let Some(code) = channel
+                .native
+                .for_format(format, channel.approximations)
+                .codes()
+                .next()
         {
             return Err(Error::unsupported(
                 "FIDELITY_LOSS",
@@ -461,17 +485,27 @@ impl Timeline {
                 continue;
             }
             let position = index + 1;
-            if let Some(code) = motion.approximations.codes().next() {
+            if let Some(code) = motion
+                .native
+                .for_format(format, motion.approximations)
+                .codes()
+                .next()
+            {
                 return fail(position, "motion", code);
             }
             for (name, channel) in &motion.channels {
                 if name.as_str() == dash::SVG_DASH {
-                    if svg && channel.sampled_dash {
+                    if format == "svg" && channel.sampled_dash {
                         return fail(position, "trim", "SVG_TRIM_GRID");
                     }
                     continue;
                 }
-                if let Some(code) = channel.approximations.codes().next() {
+                if let Some(code) = channel
+                    .native
+                    .for_format(format, channel.approximations)
+                    .codes()
+                    .next()
+                {
                     return fail(position, name, code);
                 }
             }
@@ -479,11 +513,18 @@ impl Timeline {
         Ok(())
     }
 
-    pub(crate) fn fidelity(&self, svg: bool, source: &serde_json::Value) -> serde_json::Value {
+    pub(crate) fn fidelity(&self, format: &str, source: &serde_json::Value) -> serde_json::Value {
         use serde_json::json;
         let mut notes = Vec::new();
+        if self.generated_fades {
+            notes.push(json!({"project":true,"properties":{"opacity":["GENERATED_FADE"]}}));
+        }
         if let Some(alpha) = &self.opacity {
-            let codes: Vec<_> = alpha.approximations.codes().collect();
+            let codes: Vec<_> = alpha
+                .native
+                .for_format(format, alpha.approximations)
+                .codes()
+                .collect();
             if !codes.is_empty() {
                 notes.push(json!({"project":true,"properties":{"opacity":codes}}));
             }
@@ -501,17 +542,21 @@ impl Timeline {
                     .unwrap()
                     .push(code.into());
             };
-            for code in motion.approximations.codes() {
+            for code in motion
+                .native
+                .for_format(format, motion.approximations)
+                .codes()
+            {
                 add("keyframes", code);
             }
             for (name, c) in &motion.channels {
                 if name == dash::SVG_DASH {
-                    if svg {
+                    if format == "svg" {
                         add("trim", "SVG_TRIM_GRID");
                     }
                     continue;
                 }
-                for code in c.approximations.codes() {
+                for code in c.native.for_format(format, c.approximations).codes() {
                     add(name, code);
                 }
             }

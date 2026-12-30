@@ -315,6 +315,9 @@ fn animator(
                 out.push_str(" android:repeatCount=\"infinite\"");
             }
             match splines.get(k).copied() {
+                Some(s) if crate::timing::native::whitelisted(s) => {
+                    writeln!(out, r#" android:interpolator="{s}"/>"#).unwrap();
+                }
                 None | Some("0 0 1 1") => {
                     out.push_str(" android:interpolator=\"@android:interpolator/linear\"/>\n")
                 }

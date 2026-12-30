@@ -121,7 +121,14 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let format = opts.validate()?;
     let input = file.unwrap_or_else(|| PathBuf::from("animation.glyphtween.json"));
     let project = project::load(&input)?;
-    project.require_fidelity(strict_fidelity, format == Format::Svg)?;
+    project.require_fidelity(
+        strict_fidelity,
+        match format {
+            Format::Svg => "svg",
+            Format::Avd => "avd",
+            _ => "",
+        },
+    )?;
     let count = match opts.fps {
         Some(rate) => web::frame_count(&project, rate)?,
         None => opts.frames.unwrap_or(12),

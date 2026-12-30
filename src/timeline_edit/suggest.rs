@@ -9,6 +9,24 @@ pub(crate) fn suggest(project: &Value, ops: &Value) -> Result<Value, Error> {
     let Some(list) = ops.as_array().filter(|v| v.len() <= 256) else {
         return Err(original_error);
     };
+    if let Some(i) = original_error.command.and_then(|n| n.checked_sub(1))
+        && let Some(op) = list.get(i)
+        && let Some(at) = hold_start(project, op)
+    {
+        // A specified arrival might fall in an earlier hold. Fill only a
+        // missing start and replay the whole recipe, including preceding edits.
+        let mut candidate = ops.clone();
+        candidate[i]["at"] = at.into();
+        if let Ok(updated) = validate(project, &candidate) {
+            return Ok(response(&candidate, vec![i + 1], project, &updated));
+        }
+        if op.get("cross_group").is_none() {
+            candidate[i]["cross_group"] = true.into();
+            if let Ok(updated) = validate(project, &candidate) {
+                return Ok(response(&candidate, vec![i + 1], project, &updated));
+            }
+        }
+    }
     let eligible: Vec<_> = list
         .iter()
         .enumerate()
@@ -49,6 +67,26 @@ pub(crate) fn suggest(project: &Value, ops: &Value) -> Result<Value, Error> {
     Ok(response(&candidate, adjusted, project, &updated))
 }
 
+fn hold_start(project: &Value, op: &Value) -> Option<f64> {
+    if op["op"] != "morph_tracks" || op.get("at").is_some() {
+        return None;
+    }
+    let end = op["end"].as_f64()?;
+    let track = project["tracks"]
+        .as_array()?
+        .iter()
+        .find(|t| t["id"] == op["track"])?;
+    let keys = track["keyframes"].as_array()?;
+    keys.windows(2).find_map(|pair| {
+        let [a, b] = pair else {
+            return None;
+        };
+        let start = a["at"].as_f64()?;
+        (start < end && end < b["at"].as_f64()? && a["svg"] == b["svg"] && a["pose"] == b["pose"])
+            .then_some(start)
+    })
+}
+
 fn validate(project: &Value, ops: &Value) -> Result<Value, Error> {
     let mut copy = project.clone();
     crate::project::edit(&mut copy, ops)?;
@@ -69,7 +107,7 @@ fn flag_for(op: &Value) -> Option<&'static str> {
         "edit_paths" | "add_key" => "repair",
         "set_key" if object.contains_key("svg") => "repair",
         "import_tracks" => "fit",
-        "morph_tracks" | "morph_sets" => "cross_group",
+        "morph_tracks" | "morph_sets" | "boolean_tracks" => "cross_group",
         _ => return None,
     };
     (!object.contains_key(flag)).then_some(flag)

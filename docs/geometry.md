@@ -83,6 +83,8 @@ Each object takes `op` and an optional `path`. Operations through `close` also a
 | `merge` | none | Join to the next path. For open paths, connect different ends with a straight line. Closed paths must have opposite straight final edges from a cut. Both edges are removed. |
 | `combine` | none | Put this path and the next into one compound path without connecting their contours. |
 | `separate` | none | Expand a compound path into adjacent paths, one per contour. |
+| `fit` | `points`, `tolerance` | Replace one contour with an open cubic fit through sampled coordinates. |
+| `simplify` | `tolerance` | Merge suitable neighboring segments on one contour while keeping its endpoints and closure. |
 | `transform` | `matrix`, optional `subpath` | Transform the entire path unless a subpath is given. The SVG matrix `[a,b,c,d,e,f]` maps (x,y) to (ax + cy + e, bx + dy + f). Paint and stroke width stay fixed. |
 
 `split` and `merge` work on single-contour paths. Use `separate` first for compound inputs. `merge` and `combine` require identical normalized styles. Check fills and opacity at cuts and around holes. A split can expose a stroked edge, and separating a hole can fill it in. The editor does not perform Boolean unions or check that a cut lies inside a concave shape.
@@ -106,3 +108,18 @@ Send this request through `glyphtween run -`, Rust’s `execute`, a batch item o
 For file workflows, `--ops` accepts a JSON array from a file, an inline argument or stdin with `-`. The CLI writes only after the full list succeeds. Existing outputs require `--force`. With `--json`, success reports the output path, edit count, resulting path count and warnings. An operation failure reports its one-based index as `command`, along with a code, hint and path when available. Run `glyphtween schema --command edit` to discover the accepted fields.
 
 One request accepts 1–256 operations. Each edited path supports up to 128 subpaths with 1,024 segments each. The icon limit is 1,024 paths and 16,384 normalized commands. Keep coordinates and matrix entries between −10¹² and 10¹².
+
+## Fit and simplify a contour
+
+Run the following operations with `edit --ops` on a stroke or inside `edit_paths` on a track. The first operation replaces the first subpath. The second can remove redundant segments.
+
+```json
+[
+  {"op":"fit","points":[[2,12],[5,7],[9,6],[14,9],[20,12]],"tolerance":0.2},
+  {"op":"simplify","path":1,"subpath":1,"tolerance":0.05}
+]
+```
+
+Use a positive finite tolerance up to 1,000,000 in local SVG units. Smaller values preserve more detail. `fit` accepts 2–4,096 samples with absolute coordinates up to 10⁹. It skips consecutive duplicates and needs two distinct points. It checks the fit at sample positions and preserves both endpoints. The result is open even when replacing a closed shape. Use `close` explicitly if needed.
+
+`simplify` checks proposed merges against the source curves. It may keep every segment. Neither operation guarantees unchanged stroke length, winding or filled area. Inspect the result with `points` and `preview`. For animated artwork, compare the other keys and use `repair` if the command counts diverge.

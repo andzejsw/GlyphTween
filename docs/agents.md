@@ -34,19 +34,19 @@ glyphtween preflight docs/trace.json --format avd
 glyphtween preflight docs/trace.json --format svg --fidelity
 ```
 
-`capabilities` lists the commands, timeline operations, export formats, properties, limits and MCP availability for the running binary. Select just the entries you need, for example `{"command":"capabilities","fields":["timeline_ops"]}`.
+`capabilities` lists the commands, geometry operations (`edit_ops`), timeline operations, export formats, properties, limits and MCP availability for the running binary. Select just the entries you need, for example `{"command":"capabilities","fields":["timeline_ops"]}`.
 
 The native project schema is separate so it adds no tokens to ordinary command schemas. The CLI writes raw Draft 2020-12 JSON Schema with `schema --project`. The library exposes `glyphtween::project_schema()`. Send `{"command":"project-schema"}` through the request API for the same document under `schema`. The engine still checks SVG content, increasing key times, track IDs, timing ranges, hierarchy and channel interactions.
 
-`describe` validates the project and returns timing and track metadata. Each track includes its key count, channel counts when present and any parent, mask, clip, reverse or hidden settings. A hidden parent suppresses its descendants. A version 1 project has no tracks. Migrate it before using the timeline editor.
+`describe` validates the project and returns timing and track metadata. Each track includes its key count, channel counts when present and any parent, mask, clip, reverse or hidden settings. A hidden parent suppresses its descendants. A version 1 project has no tracks. Migrate it before using the timeline editor. When present, `generated_fades:true` records automatic fades at creation.
 
 Add `"track":"mark"` to get that track's keyframe times, poses and easing without SVG text. Also set `"channel":"trim_end"` to return only that channel's count and authored `tracks[0].channel_keys` in the track summary. Use the one-based index in a [key edit](trim-key.json). Times are local to the track, before reversing playback. Use [layer operations](project-artwork.md) to work directly with the selected IDs.
 
-Request `"fidelity":true` for a successful preflight to list timing notices by track and property. `COSINE_SPLINES` and `BOUNCE_SMOOTHING` identify [preset approximations](timeline.md#bounce-overshoot-and-multi-segment-curves). `LINEARIZED_EASING` indicates a curve interval sampled as lines. `SVG_TRIM_GRID` identifies a combined SVG dash clock, exact for linear and fully synchronized intervals. For mixed easing, the error in dash length and phase stays within 1/4096 of path length. An empty list means no such timing notices. It cannot certify pixel equivalence across renderers.
+Request `"fidelity":true` for a successful preflight to list timing notices by track and property and any project-wide `GENERATED_FADE` notice. `COSINE_SPLINES` and `BOUNCE_SMOOTHING` identify [preset approximations](timeline.md#bounce-overshoot-and-multi-segment-curves). `LINEARIZED_EASING` indicates a curve interval sampled as lines. `SVG_TRIM_GRID` identifies a combined SVG dash clock, exact for linear and fully synchronized intervals. For mixed easing, the error in dash length and phase stays within 1/4096 of path length. An empty list means no such notices. It cannot certify pixel equivalence across renderers.
 
 Use `preflight` with the same project and options as `export`. It runs the encoder in memory and discards the asset. A target limitation returns `ok: true`, `compatible: false` and a `diagnostic` object with a code and hint. Bad projects or options still fail with `ok: false`. Only export when both `ok` and `compatible` are true. Use `validate` or `score` separately to check sampled artwork.
 
-Use `--strict-fidelity` or `"strict_fidelity":true` for `animate`, `morph`, `preflight` and `export`. When creating artwork, this rejects automatic crossfades for unmatched shapes. Apply it at creation time because saved projects cannot distinguish those fades from intentional opacity. For existing projects it checks visible motion and project opacity for easing approximations, and SVG output for sampled trim intervals. Exact synchronized trim can pass even when `--fidelity` lists the combined grid. Export and creation fail with `FIDELITY_LOSS` (exit 3) before writing. Preflight returns `compatible:false` and a diagnostic. Use `--strict` separately to enforce sampled quality.
+Use `--strict-fidelity` or `"strict_fidelity":true` for `animate`, `morph`, `preflight` and `export`. When creating artwork, this rejects automatic crossfades for unmatched shapes. From 0.14, generated v2 projects preserve that history through saves and edits. Strict preflight and export still reject a flagged project after editing. Authored opacity alone does not set this flag. Older files lack this history. To verify an older transition, regenerate it from its inputs under strict fidelity. For existing projects it checks visible motion and project opacity for easing approximations, and SVG output for sampled trim intervals. Native [Android timing](xml.md#android-output) avoids the forward bounce and cosine approximations in AVD exports. Exact synchronized trim can pass even when `--fidelity` lists the combined grid. Export and creation fail with `FIDELITY_LOSS` (exit 3) before writing. Preflight returns `compatible:false` and a diagnostic. Use `--strict` separately to enforce sampled quality.
 
 ## Request a repair proposal
 
@@ -67,7 +67,7 @@ glyphtween preflight edited.json --format avd --strict-fidelity
 
 In JSON or MCP, send the original `timeline` request with `"suggest":true`. For a minimal response, request `"fields":["ops","adjusted"]`. Replay with the returned operations and omit `suggest` and `dry_run`. A suggestion always runs without saving. A valid recipe comes back unchanged with an empty `adjusted` list.
 
-GlyphTween can add missing `repair` flags for geometry edits, `fit` for imports or `cross_group` for morphs. It respects explicit false values and checks the whole proposed recipe. If validation still fails, the original error is returned. For long recipes the bounded search can enable more than the minimum set of flags. Review the one-based indices before replaying.
+GlyphTween can add missing `repair` flags for geometry edits, `fit` for imports or `cross_group` for morphs and Boolean operations. For an animated morph with an explicit `end` inside a hold, it can also propose a missing `at` at the start of that hold. It respects explicit false values and checks the whole proposed recipe. If validation still fails, the original error is returned. For long recipes the bounded search can enable more than the minimum set of flags. Review the one-based indices before replaying.
 
 ## Preview an edit
 
@@ -145,9 +145,9 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 
 | Command | Main inputs | Result fields |
 |---|---|---|
-| `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `mcp`, `limits` |
+| `capabilities` | none | `package_version`, `project_versions`, `commands`, `formats`, `properties`, `timeline_ops`, `edit_ops`, `mcp`, `limits` |
 | `project-schema` | none | `schema` |
-| `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks`, optional `opacity` |
+| `describe` | `project`, optional `track` and `channel` | `project_version`, `duration_ms`, `delay_ms`, `loop`, `tracks`, optional `opacity` and `generated_fades` |
 | `preflight` | Export options plus optional `fidelity` and `strict_fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg` or v2 `project` with `track` and `index`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |

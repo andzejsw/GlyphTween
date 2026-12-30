@@ -1,6 +1,6 @@
 # Edit selected project tracks
 
-These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. For morphs, Boolean operations and layout, select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. For morphs between parents, opt into `"cross_group":true`. GlyphTween maps the target into the source's coordinate system. Non-shared ancestors must be visible, opaque, unclipped and stationary with representable transforms. For manual placement, use [reparent_track](layers.md#change-parents-and-keep-world-motion).
+These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. For morphs, Boolean operations and layout, select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. For morphs and Boolean operations between parents, opt into `"cross_group":true`. GlyphTween maps the target into the source's coordinate system. Non-shared ancestors must be visible, opaque, unclipped and stationary with representable transforms. For manual placement, use [reparent_track](layers.md#change-parents-and-keep-world-motion).
 
 ## Morph two tracks
 
@@ -31,7 +31,9 @@ GlyphTween matches compatible paths and interpolates paint, translation, scale, 
 
 ### Morph during a hold
 
-On an animated source, choose an interval where the SVG and pose are identical. The default `at` is the beginning of the final hold and the default `end` is 1. The target must be static, with no independent channels. Match its SVG paint, path order and contour structure to the source. GlyphTween fits differing curve counts, preserves the surrounding source motion and keeps the source channels. These channels continue to override the corresponding pose fields throughout the morph.
+On an animated source, the SVG and pose must stay identical during the chosen interval. If you omit `end` and `return_at`, GlyphTween prefers a final hold. Otherwise it chooses the longest internal hold, taking the earliest tie. Supply just `at` to use the remaining part of a particular hold. A final hold reaches the target at 1. An internal hold reaches it halfway through the available time, then returns before existing motion resumes.
+
+Use a static target without independent channels. Match the path order and contour structure. GlyphTween fits differing curve counts and keeps surrounding motion. For a single path per key, compatible changes to fill and stroke color, stroke width and opacity can animate through poses. Preserve fill rules, caps and joins. When an independent channel would override a paint change, edit that channel separately.
 
 For a two-key animated source and a hidden static sibling named `target`, this recipe moves the source's final key to 55% and holds that shape until 65%. The morph ends at 95%.
 
@@ -62,6 +64,8 @@ An internal interval needs `at < end < return_at <= hold end`. Omit `return_at` 
 
 Supply 1–64 IDs per side, with no repeats across the two lists. Equal lists morph in order, preserving separate paint and layer IDs for each source. Each pair follows the same hold, timing, `keep_target` and `cross_group` rules as `morph_tracks`. A failure rejects the whole recipe.
 
+A group ID expands to its drawing leaves in depth-first layer order. Select visible, unclipped containers created by `group_track` without their own artwork. The 64-layer limit applies after expansion too. Do not select a group and its child together. The containers stay in the project. Set `cross_group` for distinct compatible parents, for example `{"op":"morph_sets","tracks":["day"],"targets":["night"],"cross_group":true}`.
+
 Unequal lists combine each side into one compound path before morphing. Use `"combine":true` for the same behavior with equal lists, or `false` to require pairs. A combined selection needs static, untrimmed artwork with matching paint. The first member supplies the layer and paint order. Check overlapping contours for fill-rule changes and intervening layers for occlusion. Keeping multiple targets requires pairwise mode.
 
 ## Boolean operations
@@ -77,9 +81,21 @@ Use a recipe like this with `glyphtween timeline work.json --ops cut.json -o res
 
 List two or more tracks in operand order, each containing one filled path. Compound paths are allowed. The first track receives the result and supplies its paint and opacity. Local transforms are applied to the geometry in the shared parent's coordinates. The [Boolean rules](path-ops.md#cut-a-hole) for `union`, `subtract`, `intersect` and `exclude` also apply here. Outline strokes first.
 
-For `boolean_tracks`, the first track can animate `fill`, `fill_opacity` and `opacity` through poses or independent channels. Keep its geometry and transforms fixed and use static cutters. The result retains the source's paint animation.
+For `boolean_tracks`, the first track can animate `fill`, `fill_opacity` and `opacity` through poses or independent channels. Keep its geometry and transforms fixed and use static cutters. The result retains the source's paint animation. To cut across compatible groups, use `{"op":"boolean_tracks","tracks":["disc","hole"],"operation":"subtract","cross_group":true,"keep_target":true}`. The cutter remains in its original group.
 
 Fully static Boolean operations and morphs replace the source keys and fold static channels into the result. Use identical SVG text and identical poses across each static operand's keys, with constant channel values. Apply trimming after editing, since path alignment can move a contour's starting point. Both operations consume the other tracks by default. Set `keep_target` to `true` to retain them with their existing visibility. Hidden artwork is available as input.
+
+## Split a track by contour
+
+For a path with two disjoint contours, give the second contour its own track, then edit its timing or paint independently.
+
+```json
+[
+  {"op":"separate_track","track":"mark","new_ids":["right"]}
+]
+```
+
+The first piece keeps the source ID. Further pieces appear immediately after it in contour order. Supply one unused ID per extra contour. Every key must have one path with the same contour count. The pieces inherit timing, poses, channels and parent. Choose a drawing leaf without a mask, clip or trim and stay within 128 tracks. Preview holes and overlaps carefully. Painting contours independently can fill a hole or change the opacity of an overlap.
 
 ## Add artwork and outline strokes
 

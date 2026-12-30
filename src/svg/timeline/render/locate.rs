@@ -47,7 +47,7 @@ impl Timeline {
 }
 
 fn local(motion: &Motion, at: f64) -> Affine {
-    let samples = motion.samples(Some(at), "");
+    let samples = motion.samples(Some(at), "", false);
     let get = |name: &str, f: fn(&Pose) -> f64| {
         let c = samples.component(name, f);
         (c.get)(&c.source.keys[0].pose)

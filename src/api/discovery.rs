@@ -14,7 +14,7 @@ pub(super) fn capabilities() -> Value {
     json!({
         "package_version":env!("CARGO_PKG_VERSION"), "project_versions":[1,2],
         "commands":commands, "formats":shape("format")["enum"], "properties":channel::PROPERTIES,
-        "timeline_ops":ops,
+        "timeline_ops":ops,"edit_ops":crate::svg::edit_ops(),
         "mcp":cfg!(feature="mcp"),
         "limits":{"input_bytes":16777216,"batch_items":256,"workers":16,
             "tracks":128,"keys":256,"timeline_ops":256}
@@ -135,6 +135,9 @@ pub(super) fn describe(r: &Request) -> Result<Value, Error> {
     if let Some(keys) = data["opacity"].as_array() {
         out["opacity"] = json!(keys);
     }
+    if data["generated_fades"] == true {
+        out["generated_fades"] = true.into();
+    }
     Ok(out)
 }
 
@@ -144,7 +147,7 @@ pub(super) fn preflight(r: &Request, project: Animation) -> Result<Value, Error>
     let format = r.0.get("format").and_then(Value::as_str).unwrap_or("svg");
     let fidelity = r.flag("fidelity")?.then(|| match &project {
         Animation::Simple(..) => json!([]),
-        Animation::Multi(timeline) => timeline.fidelity(format == "svg", &r.0["project"]),
+        Animation::Multi(timeline) => timeline.fidelity(format, &r.0["project"]),
     });
     match r.export(project, true) {
         Ok(_) => {

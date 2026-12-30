@@ -1,5 +1,6 @@
 //! Shared timing curves for sampled frames and SVG keySplines.
 pub(crate) mod curve;
+pub(crate) mod native;
 mod segments;
 use crate::Error;
 pub(crate) use segments::{Approximations, reverse_name, segments, segments_for_poses};

@@ -45,6 +45,7 @@ pub struct Key {
 }
 
 pub(super) struct Channel {
+    pub(super) native: crate::timing::native::NativeTiming,
     pub(super) sampled_dash: bool,
     pub(super) approximations: crate::timing::Approximations,
     pub(super) times: Vec<f64>,
@@ -154,6 +155,7 @@ impl Channel {
         let mut poses = vec![anchors[0].2.clone()];
         let mut easings = Vec::new();
         let mut approximations = crate::timing::Approximations::default();
+        let mut native = crate::timing::native::NativeTiming::default();
         for pair in anchors.windows(2) {
             let (a, start, from) = &pair[0];
             let (b, end, to) = &pair[1];
@@ -169,6 +171,7 @@ impl Channel {
                     ),
                 ));
             }
+            native.interval(easing, reverse, times.len() - 1, &pieces);
             for piece in pieces {
                 approximations.include(piece.approximations);
                 let t = if piece.end == 1. {
@@ -185,6 +188,7 @@ impl Channel {
             }
         }
         Ok(Self {
+            native,
             sampled_dash: false,
             approximations,
             times,

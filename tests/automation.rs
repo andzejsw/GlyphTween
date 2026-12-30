@@ -976,6 +976,9 @@ fn score_accepts_legacy_native_projects_and_exported_svg_but_only_repairs_timeli
 fn mcp_operations_match_library() {
     let project: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
     let ops = [
+        json!({"command":"capabilities","fields":["edit_ops"]}),
+        json!({"command":"edit","svg":PLAY,"ops":[{"op":"fit","points":[[2,3],[6,9],[14,12]],"tolerance":0.1}]}),
+        json!({"command":"export","project":project,"format":"avd","strict_fidelity":true}),
         json!({"command": "describe", "project": project, "track": "mark", "channel": "trim_end"}),
         json!({"command": "measure", "svg": PLAY, "nearest": [1, 2]}),
         json!({"command":"points","project":project,"track":"mark","index":2,"fields":["anchors"]}),

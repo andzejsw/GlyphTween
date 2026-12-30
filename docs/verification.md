@@ -81,6 +81,28 @@ Run `cargo test --locked --all-features --test automation` to check CLI, Rust, b
 
 The Android tests check resource compilation and linking. For the 0.10 preview, the [morphing checkmark](trace.json) also played on an isolated Android API 37 emulator. PixelCopy recorded ten distinct visible pixel counts during playback in a 240 × 240 view. The initial mark measured 20 pixels high and the final checkmark measured 140 pixels high. This is a smoke test of that example. The SDK tests do not run the emulator.
 
+## Checks for 0.14
+
+For the [compatibility baseline](compatibility.md), run the tests below from the checkout. The robustness test mixes malformed input with valid operations and runs each request twice. Set `GLYPHTWEEN_STRESS=100000` in the environment for the longer run. The default is 500. The rendering tests decode the checked-in checkmark and sun-to-moon PNGs and compare seven frames each. Each frame must have a mean absolute difference below 0.25 per premultiplied channel on a 0–255 scale.
+
+```sh
+cargo test --locked --all-features --test compatibility --test automation --test render_fixtures
+cargo test --locked --release --test robustness
+cargo test --locked --test native_easing --test layer_sets --test curve_edits --test internal_holds
+```
+
+Local checks compared the 0.13 and 0.14 previews on all 287 SVGs from [Feather at 3dc050d](https://github.com/feathericons/feather/tree/3dc050d97405062eba78aa57115c0a15c63abdaa/icons). Normalization, import and two-frame previews at 48 px matched on every icon. Pairing consecutive filenames in sorted order and wrapping the last to the first gave 260 matching morphs and 27 matching `CLOSURE_MISMATCH` diagnostics. These pairs exercise the importer and transition logic. A successful morph still needs a visual check. The external files are optional and are absent from this repository.
+
+The example corpus also matched on 180 exported PNGs from 20 projects and all 121 ordered SVG repair pairs. The stress run covered 100,000 generated requests. A separate batch of 2,531 requests gave identical ordered results with one and four workers.
+
+For Android, the SDK test compiled and linked the resources. A separate playback check ran a 1,200 ms `accelerate-decelerate` transition in a headless Android API 37 x86_64 emulator. A test activity started the animated drawable and tracked its alpha-weighted horizontal center. It moved from 20.83% through the center to 79.17% of the viewport. This checks native playback of one transition. Test other devices and animations separately.
+
+### Dependency review
+
+The lockfile contains 69 third-party packages across target and build configurations, unchanged from 0.13. Compare `cargo metadata --locked --format-version 1` against the [RustSec advisory database snapshot](https://github.com/RustSec/advisory-db/tree/3231c6234257742c4c9db43aa07cf9eaad7f9279). The review found no affected locked versions among 15 advisories matching package names. Repeat the check before distribution because advisories change.
+
+The metadata review found MIT options for most dependencies. Retain the applicable BSD notices for `arrayref`, `tiny-skia` and `tiny-skia-path`, Unicode terms for `unicode-ident` and Zlib terms for `zlib-rs`. For two registry archives the review checked upstream license text at the recorded revisions of [iKeySort](https://github.com/iShape-Rust/iKeySort/blob/688424e09b7758d04e62e350160d164c7384f54b/LICENSE) and [iOverlay](https://github.com/iShape-Rust/iOverlay/blob/84c5fb14931eebbdcf52175daa81b206fadbdfce/LICENSE-MIT). Collect the applicable license texts and notices alongside any future distribution.
+
 ## Independent icon samples
 
 We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feather/tree/v4.29.2/icons) through the JSON API. Each request used `morph` to validate the exported SVG at 13 times. All seven passed in 1.2, up from five in 1.1. Nine-frame preview images from the project and exported SVG matched for each pair. No external icons are needed by the test suite.
@@ -106,6 +128,20 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
 
 From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+
+### v0.14 preview
+
+On Windows x64 with Rust 1.101.0, the default executable grew from 2,203,136 to 2,237,440 bytes. The MCP build grew from 2,213,376 to 2,247,168 bytes. Seven previews of `docs/trace.json` with 32 frames, eight columns and 256 px tiles had median peak working sets of 22.12 and 22.17 MiB respectively for the old and new default CLI, measured with GetProcessMemoryInfo.
+
+For this comparison use `python tools/benchmark.py OLD_BINARY NEW_BINARY 32 --allow-fade-history`. This checks that the only change in every automatic sequence is the additional `generated_fades:true` field. The other four outputs must match byte for byte. Omit the flag for two builds with the same project fields. These medians include startup and can vary with machine load.
+
+| Batch | 0.13.0 preview ms | 0.14.0 preview ms |
+|---|---:|---:|
+| 256 play-to-pause repairs | 17.2 | 17.9 |
+| 160 sun-to-moon round trips | 50.7 | 51.6 |
+| 24 validated morphs | 155.4 | 155.2 |
+| 128 exports of 32 SVG frames | 35.1 | 35.3 |
+| 10 nine-frame previews | 90.3 | 90.5 |
 
 ### v0.13 preview
 

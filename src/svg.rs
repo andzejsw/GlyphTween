@@ -16,7 +16,7 @@ pub(crate) mod retry;
 mod shapes;
 pub mod timeline;
 pub(crate) mod trim;
-pub(crate) use geometry::edit_schema;
+pub(crate) use geometry::{edit_ops, edit_schema, separate_layers};
 pub use normalize::Icon;
 #[cfg(test)]
 mod tests;

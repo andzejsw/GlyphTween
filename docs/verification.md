@@ -105,6 +105,24 @@ Use `cargo build --release --locked` in each checkout. Keep a copy of the binary
 
 From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
+### v0.12 preview
+
+On Windows x64 with Rust 1.101.0, the default executable grew from 2,114,048 to 2,161,152 bytes. The MCP build grew from 2,124,800 to 2,172,416 bytes. No dependency was added.
+
+All five batches returned identical output over 32 alternating rounds. The median differences were under 1% in this run.
+
+| Batch | 0.11.0 preview ms | 0.12.0 preview ms |
+|---|---:|---:|
+| 256 play-to-pause repairs | 14.4 | 14.5 |
+| 160 sun-to-moon round trips | 49.3 | 49.3 |
+| 24 validated morphs | 151.6 | 151.2 |
+| 128 exports of 32 SVG frames | 34.0 | 34.2 |
+| 10 nine-frame previews | 89.8 | 89.7 |
+
+Across eight documented projects and twelve imported examples, 180 PNG frames matched the 0.11 preview byte for byte. Repair results matched for all 121 ordered pairs of example SVGs. On 0.12, one and four workers returned identical ordered results for 1,656 requests, including malformed inputs.
+
+Run `cargo test --locked --all-features --test key_geometry --test track_tools --test edit_cli --test change_reports --test channels --test automation` to check key repair, imports, measurement, stroke outlines, animated morphs, dry runs, timing and MCP.
+
 ### v0.11 preview
 
 On Windows x64 with Rust 1.101.0, the CLI grew from 2,003,456 to 2,114,048 bytes. The build with MCP grew from 2,014,208 to 2,124,800 bytes. No new Rust dependency was needed.

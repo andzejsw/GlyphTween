@@ -423,3 +423,61 @@ pub(in crate::svg::geometry) fn fit_to_reference(reference: &Contour, other: &mu
     }
     other.curves = result;
 }
+
+// Equal-sized keys share split parameters. Subdivision then commutes with
+// interpolation and cannot change the path between two existing keys.
+pub(in crate::svg::geometry) fn fit_authored(states: &mut [&mut Contour]) {
+    let reference = states.iter().max_by_key(|c| c.curves.len()).unwrap();
+    let max = reference.curves.len();
+    let mut plans: Vec<Option<Vec<Vec<f64>>>> = vec![None; max + 1];
+
+    {
+        let ref_knots = knots(reference);
+        for state in &*states {
+            let count = state.curves.len();
+            if count >= max || plans[count].is_some() {
+                continue;
+            }
+            let other_knots = knots(state);
+            let mut matches = vec![(0, 0)];
+            span(
+                &ref_knots,
+                &other_knots,
+                (0, 0),
+                (max, count),
+                true,
+                &mut matches,
+            );
+            let mut plan = vec![Vec::new(); count];
+            for w in matches.windows(2) {
+                let p = &reference.curves[w[0].0..w[1].0];
+                let mut prog = progress(p);
+                prog.pop();
+                plan[w[0].1] = prog;
+            }
+            plans[count] = Some(plan);
+        }
+    }
+
+    for state in states {
+        let count = state.curves.len();
+        let Some(plan) = &plans[count] else { continue };
+        let mut curves = Vec::with_capacity(max);
+        for (curve, fracs) in state.curves.iter().zip(plan) {
+            split_curve_fractions(*curve, fracs, &mut curves);
+        }
+        state.curves = curves;
+    }
+}
+
+fn split_curve_fractions(mut tail: CubicBez, fracs: &[f64], out: &mut Vec<CubicBez>) {
+    let mut prev = 0.0;
+    for &f in fracs {
+        let t = (f - prev) / (1.0 - prev);
+        let (head, rest) = split_at(tail, t);
+        out.push(head);
+        tail = rest;
+        prev = f;
+    }
+    out.push(tail);
+}

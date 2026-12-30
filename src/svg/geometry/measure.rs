@@ -65,8 +65,24 @@ impl Icon {
         subpath: usize,
         distance: Option<f64>,
         nearest: Option<[f64; 2]>,
+        transform: Affine,
     ) -> Result<Value, Error> {
-        let (c, _) = self.selected_contour(path, subpath)?;
+        let (mut c, _) = self.selected_contour(path, subpath)?;
+        if transform != Affine::IDENTITY {
+            for curve in &mut c.curves {
+                *curve = transform * *curve;
+                if [curve.p0, curve.p1, curve.p2, curve.p3]
+                    .iter()
+                    .any(|p| !valid_number(p.x) || !valid_number(p.y))
+                {
+                    return Err(Error::invalid(
+                        "INVALID_COORDINATE",
+                        "Reduce track transforms to keep measurements within ±1e12.",
+                    )
+                    .at_path(path));
+                }
+            }
+        }
         let bounds = c.bounds();
         let curves = &c.curves;
         // A short segment and a very long one can share the same contour.

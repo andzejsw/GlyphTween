@@ -1,6 +1,6 @@
 # Edit SVG paths offline
 
-Use `points` to see the anchors and `measure` to locate a point on a curve. Send an ordered list of operations to `edit` for a static, normalized SVG ready for `check`, `morph` or another editing pass. The same operations work inside [timeline edits](timeline.md#edit-a-project) with `edit_paths` on all geometry keys of a track.
+Use `points` to see the anchors and `measure` to locate a point on a curve. Send an ordered list of operations to `edit` for a static, normalized SVG ready for `check`, `morph` or another editing pass. The same operations work inside [timeline edits](timeline.md#edit-a-project) with `edit_paths` on all geometry keys of a track or on one selected `index`.
 
 ## Cut a triangle into two paths
 
@@ -36,9 +36,12 @@ After the first insertion the lower sloping side becomes segment 3. The second i
 
 ```sh
 glyphtween measure examples/play-unsplit.svg --path 1 --subpath 1 --nearest 2,12 --distance 4
+glyphtween measure docs/trace.json --track mark --at 0.5 --nearest 10,10
 ```
 
 `measure` reads one normalized contour, including the closing edge. Its JSON gives `bounds` as `[min_x,min_y,max_x,max_y]` at the curve extrema, `length` in SVG units, `closed`, `segments` and `winding`. Measurements exclude stroke width. Winding follows signed area in SVG coordinates, where y increases downward. It can be `clockwise`, `counterclockwise`, `degenerate` for zero net area or `open`. A self-intersecting shape can have zero net area.
+
+For a native v2 project, supply `--track ID`. The optional `--at` is a playback fraction from 0 to 1, defaulting to 0. The calculation uses the same timing, easing and reverse playback as `frame`. It includes transforms on the track and its ancestors. You get the selected contour in project coordinates, including parts hidden by clipping, trim or visibility. Child geometry is excluded. Geometry edit coordinates remain local to the key. To measure a standalone SVG, omit both options.
 
 - `--distance` requests a `point` at a distance along the contour from its first anchor. Use a value from zero through the measured length.
 - `--nearest X,Y` projects a coordinate onto the contour. The returned `nearest` includes the straight-line `gap` to that coordinate.

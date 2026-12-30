@@ -46,6 +46,29 @@ impl Curve<'_> {
     }
 }
 
+// A constant component accepts any timing curve. Preserve a whole shared
+// easing, and fall back to bounded subdivision for mixed or partial curves.
+fn shared_interval(curves: [Curve<'_>; 3], a: f64, b: f64) -> Option<Easing> {
+    let linear = Easing::default();
+    let mut chosen: Option<Easing> = None;
+    for curve in curves {
+        let i = curve.interval(a);
+        if (curve.get)(&curve.values[i]) == (curve.get)(&curve.values[i + 1]) {
+            continue;
+        }
+        let easing = curve.easing[i];
+        if easing != linear && (curve.keys[i] != a || curve.keys[i + 1] != b) {
+            return None;
+        }
+        match chosen {
+            Some(prev) if prev != easing => return None,
+            Some(_) => {}
+            None => chosen = Some(easing),
+        }
+    }
+    Some(chosen.unwrap_or(linear))
+}
+
 struct Builder<'a> {
     curves: [Curve<'a>; 3],
     ordered_ends: bool,
@@ -155,9 +178,15 @@ pub(super) fn compile(
     };
     builder.append(keys[0])?;
     for range in keys.windows(2) {
-        builder.split(range[0], range[1], 0)?;
+        let (a, b) = (range[0], range[1]);
+        if let Some(easing) = shared_interval(curves, a, b) {
+            builder.append(b)?;
+            builder.output.easings.push(easing);
+        } else {
+            builder.split(a, b, 0)?;
+            let out = &mut builder.output;
+            out.easings.resize(out.times.len() - 1, Easing::default());
+        }
     }
-    let mut out = builder.output;
-    out.easings.resize(out.times.len() - 1, Easing::default());
-    Ok(Some(out))
+    Ok(Some(builder.output))
 }

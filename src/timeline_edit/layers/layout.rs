@@ -1,9 +1,6 @@
 //! Align tight curve bounds in the common parent's coordinate system.
-use super::{
-    Error, Icon, Value, array, group_poses, invalid,
-    transforms::{sin_cos, translate},
-};
-use kurbo::{Affine, Rect};
+use super::{Error, Icon, Value, array, group_poses, invalid, transforms::translate};
+use kurbo::Rect;
 
 fn bounds(layer: &Value) -> Result<(Rect, Rect), Error> {
     let keys = array(&layer["keyframes"])?;
@@ -21,13 +18,6 @@ fn bounds(layer: &Value) -> Result<(Rect, Rect), Error> {
             "Choose fixed geometry and transforms. Move shared motion to a parent first.",
         ));
     }
-    let [x, y] = p.pivot;
-    let [dx, dy] = p.translate;
-    let [sx, sy] = p.scale;
-    let (sin, cos) = sin_cos(p.rotation);
-    let transform = Affine::translate((x + dx, y + dy))
-        * Affine::new([cos * sx, sin * sx, -sin * sy, cos * sy, 0., 0.])
-        * Affine::translate((-x, -y));
     Icon::normalize(
         keys[0]["svg"]
             .as_str()
@@ -35,7 +25,7 @@ fn bounds(layer: &Value) -> Result<(Rect, Rect), Error> {
         None,
         false,
     )?
-    .layout_bounds(transform)
+    .layout_bounds(p.affine())
 }
 
 pub(super) fn edit(tracks: &mut [Value], indices: Vec<usize>, data: &Value) -> Result<(), Error> {

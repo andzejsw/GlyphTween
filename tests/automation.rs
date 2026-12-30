@@ -978,6 +978,11 @@ fn mcp_operations_match_library() {
     let ops = [
         json!({"command": "describe", "project": project, "track": "mark", "channel": "trim_end"}),
         json!({"command": "measure", "svg": PLAY, "nearest": [1, 2]}),
+        json!({"command":"measure","project":project,"track":"mark","at":0.65,"nearest":[12,12]}),
+        json!({"command":"timeline","project":project,"dry_run":true,
+            "ops":serde_json::from_str::<Value>(include_str!("../docs/edit-key.json")).unwrap()}),
+        json!({"command":"timeline","project":project,"fields":["changes"],
+            "ops":[{"op":"import_tracks","source":TRIANGLE,"prefix":"demo"}]}),
         json!({"command": "preflight", "project": project, "fidelity": true}),
         json!({"command": "validate", "project": project, "key_aware": true, "frames": 3}),
     ];

@@ -2,7 +2,10 @@
 use super::super::{array, invalid, parse, pose, span, time};
 use crate::{
     Error,
-    svg::{pose::Pose, timeline::channel},
+    svg::{
+        pose::{Pose, sin_cos},
+        timeline::channel,
+    },
     timing::Easing,
 };
 use serde_json::{Value, json};
@@ -271,14 +274,4 @@ fn add([x, y]: [f64; 2], [a, b]: [f64; 2]) -> [f64; 2] {
 
 fn sub([x, y]: [f64; 2], [a, b]: [f64; 2]) -> [f64; 2] {
     [x - a, y - b]
-}
-
-pub(super) fn sin_cos(degrees: f64) -> (f64, f64) {
-    match degrees.rem_euclid(360.) {
-        0. => (0., 1.),
-        90. => (1., 0.),
-        180. => (0., -1.),
-        270. => (-1., 0.),
-        angle => angle.to_radians().sin_cos(),
-    }
 }

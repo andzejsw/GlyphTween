@@ -1,6 +1,7 @@
 //! Layer edits operate on the private project shared by one timeline recipe.
 mod artwork;
 mod layout;
+mod outline;
 mod transforms;
 use super::{Budget, array, check_id, find, invalid};
 use crate::{Error, svg::Icon};
@@ -84,7 +85,8 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
         }
         "duplicate_group" => duplicate(tracks, i, &data["new_id"], budget),
         "reparent_track" => reparent(tracks, i, &data["parent"], total, budget),
-        "edit_paths" => edit_paths(&mut tracks[i], &data["ops"], budget).map_err(|mut e| {
+        "outline_track" => outline::apply(&mut tracks[i], budget),
+        "edit_paths" => edit_paths(&mut tracks[i], data, budget).map_err(|mut e| {
             e.hint = format!("Track {}. {}", data["track"], e.hint);
             e
         }),
@@ -118,14 +120,49 @@ pub(super) fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Re
     }
 }
 
-fn edit_paths(track: &mut Value, ops: &Value, budget: &mut Budget) -> Result<(), Error> {
+fn edit_paths(track: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Error> {
     let keys = track["keyframes"].as_array_mut().unwrap();
+    let selected = data
+        .get("index")
+        .map(|v| super::index(v, keys.len()))
+        .transpose()?;
+    // Apply identical de Casteljau splits to neighbors when we know exactly
+    // which edges the recipe subdivides. Other edits stay on the selected key.
+    let ops = &data["ops"];
+    let splits = if selected.is_some() && data["repair"] == true {
+        let edits = super::array(ops)?;
+        if edits.iter().all(|e| {
+            matches!(
+                e["op"].as_str(),
+                Some("insert" | "move" | "handle" | "corner" | "bend" | "smooth")
+            )
+        }) {
+            Value::Array(
+                edits
+                    .iter()
+                    .filter(|e| e["op"] == "insert")
+                    .cloned()
+                    .collect(),
+            )
+        } else {
+            Value::Null
+        }
+    } else {
+        Value::Null
+    };
     for (i, key) in keys.iter_mut().enumerate() {
+        let recipe = if selected.is_none_or(|j| i == j) {
+            ops
+        } else if splits.as_array().is_some_and(|v| !v.is_empty()) {
+            &splits
+        } else {
+            continue;
+        };
         let source = key["svg"]
             .as_str()
             .ok_or_else(|| invalid("Provide SVG text on each key."))?;
         let svg = Icon::normalize(source, None, true)
-            .and_then(|icon| icon.apply_edits(ops, true))
+            .and_then(|icon| icon.apply_edits(recipe, true))
             .map_err(|mut e| {
                 e.hint = format!("Key {}. {}", i + 1, e.hint);
                 e
@@ -134,7 +171,7 @@ fn edit_paths(track: &mut Value, ops: &Value, budget: &mut Budget) -> Result<(),
         budget.charge(&svg, 1)?;
         key["svg"] = svg;
     }
-    Ok(())
+    super::repair(keys, data, budget)
 }
 
 fn duplicate(

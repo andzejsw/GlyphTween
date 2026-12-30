@@ -1,4 +1,5 @@
 //! Combine leaf artwork without flattening its animated ancestors.
+mod hold;
 use super::{Budget, Error, Value, group_poses, invalid, transforms::is_transform};
 use crate::{
     svg::{
@@ -35,25 +36,39 @@ pub(super) fn edit(
     // A previous add_track may have supplied malformed channels or a different
     // viewBox. Check before consuming tracks and removing their old channels.
     operands.compile()?;
-    let mut groups = Vec::new();
-    for (&i, track) in indices.iter().zip(&mut operands.tracks) {
-        groups.push(operand(&tracks[i], track, morph).map_err(|mut e| {
-            e.hint = format!("Track {}. {}", tracks[i]["id"], e.hint);
-            e
-        })?);
-    }
-    let keys = if morph {
-        transition(operands, groups, data)?
+    let animated = morph && !fixed(&operands.tracks[0]);
+    let keys = if animated {
+        let mut keys = hold::insert(
+            &operands.tracks[0],
+            &operands.tracks[1],
+            &tracks[indices[0]],
+            data,
+        )?;
+        svg::reconcile(keys.as_array_mut().unwrap())?;
+        keys
     } else {
-        let operation = data["operation"]
-            .as_str()
-            .ok_or_else(|| invalid("Provide the Boolean operation name."))?;
-        combine(operands, operation, groups[0].opacity)?
+        let mut groups = Vec::new();
+        for (&i, track) in indices.iter().zip(&mut operands.tracks) {
+            groups.push(operand(&tracks[i], track, morph).map_err(|mut e| {
+                e.hint = format!("Track {}. {}", tracks[i]["id"], e.hint);
+                e
+            })?);
+        }
+        if morph {
+            transition(operands, groups, data)?
+        } else {
+            let operation = data["operation"]
+                .as_str()
+                .ok_or_else(|| invalid("Provide the Boolean operation name."))?;
+            combine(operands, operation, groups[0].opacity)?
+        }
     };
     budget.charge(&keys, 6)?;
     let source = &mut tracks[indices[0]];
     source["keyframes"] = keys;
-    source.as_object_mut().unwrap().remove("channels");
+    if !animated {
+        source.as_object_mut().unwrap().remove("channels");
+    }
     if !keep {
         // Operands can be in any order, including before the source.
         indices[1..].sort_unstable();
@@ -64,17 +79,21 @@ pub(super) fn edit(
     Ok(())
 }
 
+fn fixed(t: &Track) -> bool {
+    let first = &t.keyframes[0];
+    t.keyframes
+        .iter()
+        .all(|k| k.svg == first.svg && k.pose == first.pose)
+        && t.channels
+            .values()
+            .all(|c| c.windows(2).all(|p| p[0].value == p[1].value))
+}
+
 // Use the normal timeline sampler to resolve inherited styles, pose overrides
 // and constant channels. Group opacity must stay separate from path paint.
 fn operand(layer: &Value, t: &mut Track, morph: bool) -> Result<Pose, Error> {
     let first = &t.keyframes[0];
-    if t.keyframes
-        .iter()
-        .any(|k| k.svg != first.svg || k.pose != first.pose)
-        || t.channels
-            .values()
-            .any(|c| c.windows(2).any(|p| p[0].value != p[1].value))
-    {
+    if !fixed(t) {
         return Err(invalid(
             "Choose static artwork. Move shared animation onto a parent track first.",
         ));

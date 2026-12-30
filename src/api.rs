@@ -25,9 +25,13 @@ const COMMANDS: &[Command] = &[
     ),
     Command("inspect", "svg", ""),
     Command("points", "svg", "path subpath"),
-    Command("measure", "svg", "path subpath distance nearest"),
-    Command("edit", "svg ops", ""),
-    Command("timeline", "project ops", ""),
+    Command(
+        "measure",
+        "",
+        "svg project track at path subpath distance nearest",
+    ),
+    Command("edit", "svg ops", "dry_run"),
+    Command("timeline", "project ops", "dry_run"),
     Command("normalize", "svg", "viewBox cubic"),
     Command("boolean", "svg operation", ""),
     Command("outline", "svg", ""),
@@ -106,7 +110,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
         ],
         "edit" => &["svg", "edits", "paths", "warnings"],
-        "timeline" => &["project", "edits", "tracks"],
+        "timeline" => &["project", "edits", "tracks", "changes"],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
@@ -156,9 +160,8 @@ fn shape(name: &str) -> Value {
         "ops" => return svg::edit_schema(),
         "align" => r##"{"$ref":"#/$defs/align"}"##,
         "easing" => r#"{"type":"string","maxLength":65536}"#,
-        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" | "key_aware" | "fidelity" => {
-            r#"{"type":"boolean"}"#
-        }
+        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" | "key_aware" | "fidelity"
+        | "dry_run" => r#"{"type":"boolean"}"#,
         "track" => r#"{"type":"string","minLength":1}"#,
         "channel" => return json!({"enum":svg::timeline::channel::PROPERTIES}),
         "distance" => r#"{"type":"number","minimum":0}"#,
@@ -246,6 +249,14 @@ fn describe(command: Option<&str>) -> Value {
         }
         if name == "describe" {
             variant["dependentRequired"] = fragment(r#"{"channel":["track"]}"#);
+        }
+        if name == "measure" {
+            variant["oneOf"] = fragment(
+                r#"[
+                {"required":["svg"],"not":{"anyOf":[{"required":["track"]},{"required":["project"]},{"required":["at"]}]}},
+                {"required":["project","track"],"not":{"required":["svg"]},"properties":{"project":{"required":["version"],"properties":{"version":{"const":2}}}}}
+            ]"#,
+            );
         }
         if matches!(name, "validate" | "score") {
             variant["dependentSchemas"]["key_aware"] = fragment(
@@ -571,6 +582,7 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     if r.has("easing") && r.text("easing")?.len() > 64 * 1024 {
         return Err(issue("Simplify the easing text to 64 KiB or less."));
     }
+    let dry_run = r.flag("dry_run")?;
     let mut result = match name {
         "project-schema" => payload("schema", project_schema()),
         "capabilities" => discovery::capabilities(),
@@ -584,20 +596,45 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "outline" => payload("svg", svg::path_ops::outline(r.text("svg")?)?.into()),
         "points" => Icon::normalize(r.text("svg")?, None, true)?
             .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
-        "measure" => Icon::normalize(r.text("svg")?, None, true)?.measure(
-            r.opt("path")?.unwrap_or(1),
-            r.opt("subpath")?.unwrap_or(1),
-            r.opt("distance")?,
-            r.opt("nearest")?,
-        )?,
+        "measure" => {
+            let (icon, matrix) = match (r.has("svg"), r.has("project")) {
+                (true, false) if !r.has("at") && !r.has("track") => (
+                    Icon::normalize(r.text("svg")?, None, true)?,
+                    kurbo::Affine::IDENTITY,
+                ),
+                (false, true) => {
+                    let project::Animation::Multi(timeline) = r.project()? else {
+                        return Err(issue("Migrate version 1 before measuring a track."));
+                    };
+                    timeline.locate(&fields["project"], r.text("track")?, r.at()?)?
+                }
+                _ => {
+                    return Err(issue(
+                        "Provide svg alone or a version 2 project with track and optional at.",
+                    ));
+                }
+            };
+            icon.measure(
+                r.opt("path")?.unwrap_or(1),
+                r.opt("subpath")?.unwrap_or(1),
+                r.opt("distance")?,
+                r.opt("nearest")?,
+                matrix,
+            )?
+        }
         "edit" => Icon::normalize(r.text("svg")?, None, true)?
-            .apply_edits(&fields["ops"], include("svg"))?,
+            .apply_edits(&fields["ops"], !dry_run && include("svg"))?,
         "timeline" => {
             let mut project = edited.ok_or_else(|| issue("Missing project."))?;
+            let original =
+                ((dry_run || selection.is_some()) && include("changes")).then(|| project.clone());
             let report = project::edit(&mut project, &fields["ops"])?;
             let mut response =
                 json!({"edits":report,"tracks":project["tracks"].as_array().unwrap().len()});
-            if include("project") {
+            if let Some(before) = original {
+                response["changes"] = crate::timeline_edit::changes::summarize(&before, &project);
+            }
+            if !dry_run && include("project") {
                 response["project"] = project;
             }
             response
@@ -716,6 +753,9 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     }
     result["version"] = json!(1);
     result["ok"] = json!(true);
+    if dry_run {
+        result["dry_run"] = true.into();
+    }
     Ok(result)
 }
 

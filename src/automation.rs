@@ -227,7 +227,9 @@ pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
                 if req.get(key).is_none()
                     && matches!(
                         (cmd, key),
-                        ("describe", "track" | "channel") | ("preflight", "format")
+                        ("describe", "track" | "channel")
+                            | ("preflight", "format")
+                            | ("measure", "track")
                     ) =>
             {
                 let name = key.to_owned();
@@ -254,7 +256,7 @@ pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
                     && matches!(
                         (cmd, key),
                         ("preflight", "at" | "size" | "fps" | "frames" | "columns")
-                            | ("measure", "path" | "subpath" | "distance")
+                            | ("measure", "path" | "subpath" | "distance" | "at")
                     ) =>
             {
                 let name = key.to_owned();
@@ -266,7 +268,7 @@ pub(super) fn probe(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             _ => return Err(arg.unexpected().into()),
         }
     }
-    if cmd == "measure" {
+    if cmd == "measure" && req.get("track").is_none() {
         req["svg"] =
             crate::project::svg(&file.ok_or_else(|| crate::usage("Provide an SVG file."))?)?.into();
     } else if cmd != "capabilities" {

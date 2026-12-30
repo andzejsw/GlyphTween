@@ -2,7 +2,10 @@
 //! Adjacent pairs must never produce two versions of an intermediate key.
 use super::{
     Error, Geometry,
-    align::{Contour, MAX_CURVES, area, best_shift, contours, finish, fit_to_reference, pair},
+    align::{
+        Contour, MAX_CURVES, area, best_shift, contours, finish, fit_authored, fit_to_reference,
+        pair, read_contours,
+    },
 };
 use crate::svg::{
     Path,
@@ -92,6 +95,43 @@ fn independent(path: &Path) -> bool {
 }
 
 impl Geometry {
+    // Authored keys already specify correspondence. Keep the original order,
+    // direction, seam and implicit close, even if a seam coincides at one key.
+    pub(in crate::svg) fn align_authored(
+        paths: &mut [&mut Path],
+        budget: &mut usize,
+    ) -> Result<(), Error> {
+        let mut states = paths
+            .iter()
+            .map(|p| read_contours(&p.data, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        if states.iter().any(|s| s.len() != states[0].len()) {
+            return Err(Error::unsupported(
+                "SUBPATH_COUNT_MISMATCH",
+                "Keep the same subpaths in the same order on every key.",
+            ));
+        }
+        for j in 0..states[0].len() {
+            let closed = states[0][j].closed;
+            if states.iter().any(|s| s[j].closed != closed) {
+                return Err(Error::unsupported(
+                    "CLOSURE_MISMATCH",
+                    "Use matching open or closed subpaths on every key.",
+                ));
+            }
+            let n = states.iter().map(|s| s[j].curves.len()).max().unwrap();
+            *budget = budget
+                .checked_sub((n + 1 + usize::from(closed)) * (paths.len() - 1))
+                .ok_or_else(limit)?;
+            let mut group: Vec<_> = states.iter_mut().map(|s| &mut s[j]).collect();
+            fit_authored(&mut group);
+        }
+        for (path, state) in paths.iter_mut().zip(states) {
+            path.data = finish(&state)?;
+        }
+        Ok(())
+    }
+
     // Fit each target against an untouched copy of input 1. The pair solver
     // records how many output curves occupy each original source edge.
     // Refine each edge independently so later keys cannot dislodge a pin.

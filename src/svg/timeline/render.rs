@@ -1,4 +1,5 @@
 //! Use one traversal for both sampled frames and animated SVGs.
+mod locate;
 use super::{Motion, Pose, TRIM, Timeline, header, trim, write_path};
 use crate::timing::Easing;
 use std::collections::BTreeMap;

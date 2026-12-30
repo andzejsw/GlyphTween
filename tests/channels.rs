@@ -51,6 +51,24 @@ fn agree(project: &Value) {
     }
 }
 #[test]
+fn disjoint_trim_motion_keeps_exact_interval_easing() {
+    let mut p: Value = serde_json::from_str(include_str!("../docs/trace.json")).unwrap();
+    p["tracks"][0]["channels"] = json!({
+        "trim_start":[{"at":0,"value":0.02,"easing":"ease-in"},{"at":0.5,"value":0.15},{"at":1,"value":0.15}],
+        "trim_end":[{"at":0,"value":0.5},{"at":0.5,"value":0.5,"easing":"ease-out"},{"at":1,"value":0.9}]
+    });
+    let svg = export(&p, "svg");
+    let xml = roxmltree::Document::parse(&svg).unwrap();
+    let dash = xml
+        .descendants()
+        .find(|n| n.attribute("attributeName") == Some("stroke-dasharray"))
+        .unwrap();
+    assert_eq!(dash.attribute("keyTimes"), Some("0;0.5;1"));
+    assert_eq!(dash.attribute("calcMode"), Some("spline"));
+    agree(&p);
+}
+
+#[test]
 fn independent_easing_preserves_morph_keys_and_round_trips() {
     let input = base();
     let project = edit(&input, ops());

@@ -8,6 +8,8 @@ use crate::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+mod bring;
+pub(crate) mod changes;
 mod channel_keys;
 mod intervals;
 mod layers;
@@ -15,12 +17,14 @@ mod layers;
 // Required and optional fields drive both discovery and strict parsing.
 pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("add_track", "track", ""),
+    ("import_tracks", "source", "prefix parent"),
     ("remove_track", "track", ""),
     ("duplicate_track", "track new_id", ""),
     ("duplicate_group", "track new_id", ""),
     ("set_visibility", "track visible", ""),
     ("reparent_track", "track parent", ""),
-    ("edit_paths", "track ops", ""),
+    ("edit_paths", "track ops", "index repair"),
+    ("outline_track", "track", ""),
     ("morph_tracks", "track to", "at end easing keep_target"),
     ("boolean_tracks", "tracks operation", "keep_target"),
     ("align_tracks", "tracks edge", "reference"),
@@ -32,8 +36,8 @@ pub(crate) const OPS: &[(&str, &str, &str)] = &[
     ("set_timing", "track", "start_ms duration_ms reverse"),
     ("scale_time", "factor", ""),
     ("stagger_tracks", "tracks start_ms step_ms", ""),
-    ("add_key", "track key", ""),
-    ("set_key", "track index", "at svg pose easing"),
+    ("add_key", "track key", "repair"),
+    ("set_key", "track index", "at svg pose easing repair"),
     ("remove_key", "track index", ""),
     ("copy_keys", "track first last to at", ""),
     ("move_keys", "track first last at", "property"),
@@ -71,6 +75,9 @@ pub(crate) fn schema() -> Value {
             "properties":{
                 "op":{"type":"string"},"track":{},
                 "mask":{"type":"boolean"},
+                "source":{"type":"string","minLength":1},
+                "prefix":{"type":"string","minLength":1},
+                "repair":{"type":"boolean"},
                 "visible":{"type":"boolean"},
                 "keep_target":{"type":"boolean"},
                 "operation":{"enum":["union","subtract","intersect","exclude"]},
@@ -115,6 +122,9 @@ pub(crate) fn schema() -> Value {
     {
         if required.starts_with("tracks ") {
             rule["properties"]["tracks"]["minItems"] = layers::minimum(op).into();
+        }
+        if op == "set_key" {
+            rule["dependentRequired"] = json!({"repair":["svg"]});
         }
     }
     schema
@@ -273,6 +283,9 @@ fn update(
     budget: &mut Budget,
 ) -> Result<(), Error> {
     for name in fields.split_ascii_whitespace() {
+        if name == "repair" {
+            continue;
+        }
         if let Some(value) = data.get(name) {
             let valid = match name {
                 "pose" => {
@@ -300,6 +313,9 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
     if op == "scale_time" {
         return scale(project, &data["factor"], total);
     }
+    if op == "import_tracks" {
+        return bring::edit(project, data, budget);
+    }
     if matches!(
         op,
         "convert_track"
@@ -311,6 +327,7 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
             | "boolean_tracks"
             | "align_tracks"
             | "distribute_tracks"
+            | "outline_track"
             | "edit_paths"
     ) {
         return layers::edit(project, data, budget);
@@ -456,6 +473,22 @@ fn edit(project: &mut Value, data: &Value, budget: &mut Budget) -> Result<(), Er
                 }
             }
             order(keys)?;
+            if op == "set_key" && data.get("repair").is_some() && data.get("svg").is_none() {
+                return Err(invalid("Provide svg with repair for set_key."));
+            }
+            repair(keys, data, budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn repair(keys: &mut [Value], data: &Value, budget: &mut Budget) -> Result<(), Error> {
+    if let Some(value) = data.get("repair")
+        && parse::<bool>(value)?
+        && crate::svg::reconcile(keys)?
+    {
+        for key in keys {
+            budget.charge(&key["svg"], 1)?;
         }
     }
     Ok(())

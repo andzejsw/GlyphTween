@@ -84,7 +84,28 @@ fn hex([r, g, b]: [u8; 3]) -> String {
     format!("#{r:02x}{g:02x}{b:02x}")
 }
 
+pub(crate) fn sin_cos(degrees: f64) -> (f64, f64) {
+    match degrees.rem_euclid(360.) {
+        0. => (0., 1.),
+        90. => (1., 0.),
+        180. => (0., -1.),
+        270. => (-1., 0.),
+        angle => angle.to_radians().sin_cos(),
+    }
+}
+
 impl Pose {
+    pub(crate) fn affine(&self) -> kurbo::Affine {
+        use kurbo::Affine;
+        let [x, y] = self.pivot;
+        let [dx, dy] = self.translate;
+        let [sx, sy] = self.scale;
+        let (sin, cos) = sin_cos(self.rotation);
+        Affine::translate((x + dx, y + dy))
+            * Affine::new([cos * sx, sin * sx, -sin * sy, cos * sy, 0., 0.])
+            * Affine::translate((-x, -y))
+    }
+
     pub(super) fn is_default(&self) -> bool {
         self == &Self::default()
     }

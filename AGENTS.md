@@ -3,7 +3,7 @@
 Use the installed `glyphtween` executable or run `cargo run --locked --` followed by the same arguments in a checkout. All artwork processing is local. No browser, network service or Python runtime is needed for animation.
 
 1. Run `glyphtween capabilities` once per executable version and feature set. Use `glyphtween schema --command NAME` for one request shape and `glyphtween schema --project` for project data.
-2. Start a transition with `glyphtween animate a.svg b.svg --auto --project work.json`. To inspect or change a native project, use `glyphtween describe work.json` and apply small edits with `glyphtween timeline work.json --ops changes.json -o edited.json --json`. Migrate version 1 projects before timeline edits.
+2. Start a transition with `glyphtween animate a.svg b.svg --auto --project work.json`. To inspect or change a native project, use `glyphtween describe work.json` and preview the recipe with `glyphtween timeline work.json --ops changes.json --dry-run`. Replace `--dry-run` with `--changes -o edited.json` to save it. Use `measure work.json --track ID --at 0.5` for geometry in project coordinates. Migrate version 1 projects before timeline edits.
 3. Validate version 2 artwork with `glyphtween validate edited.json --strict --frames 17 --key-aware --json`. Check a PNG contact sheet or `score` for difficult transitions. A clean sample report cannot prove artistic intent.
 4. Check the target with `glyphtween preflight edited.json --format avd`. Read `compatible` and any `diagnostic` before using `glyphtween export icon.xml --format avd --project edited.json`. Use matching export options in both calls. For SVG, use `--format svg`.
 5. Prefer a new output file. Use `--force` only when replacing a known output intentionally.

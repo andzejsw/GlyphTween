@@ -5,7 +5,7 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.11.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**Release status** — GlyphTween 0.12.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -139,6 +139,19 @@ glyphtween morph split.svg examples/pause.svg --strict -o split-pause.svg --json
 ```
 
 Use `glyphtween measure examples/play.svg --nearest 12,12` to locate the closest point on the first contour. The [geometry guide](docs/geometry.md) covers length, bounds, winding, bending a segment, Bézier handles, subdivision and contour edits. The JSON API, batch runner and MCP tool accept the same edit arrays. A failed operation identifies its index and leaves the destination untouched.
+
+### Edit a single animation key
+
+The [recipe](docs/edit-key.json) inserts a point halfway along the checkmark’s second segment and moves it on key 2. The first key gets the same subdivision to keep the morph compatible. Preview the changes, save a new project and measure the result halfway through playback.
+
+```sh
+glyphtween timeline docs/trace.json --ops docs/edit-key.json --dry-run
+glyphtween timeline docs/trace.json --ops docs/edit-key.json --changes -o mark.json
+glyphtween measure mark.json --track mark --at 0.5 --nearest 10,10
+glyphtween validate mark.json --key-aware --frames 17 --json
+```
+
+[Previewing edits](docs/agents.md#preview-an-edit) works in the CLI, Rust, batch JSON and MCP. You can also [import layers, outline a stroke or morph during a hold](docs/project-artwork.md) in an existing project.
 
 ## Repair mismatched paths
 

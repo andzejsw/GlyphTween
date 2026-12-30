@@ -1,0 +1,12 @@
+[
+  {
+    "op": "edit_paths",
+    "track": "mark",
+    "index": 2,
+    "repair": true,
+    "ops": [
+      {"op": "insert", "segment": 2, "at": 0.5},
+      {"op": "move", "point": 3, "to": [15, 10]}
+    ]
+  }
+]

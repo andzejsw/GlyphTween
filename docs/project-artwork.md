@@ -1,6 +1,6 @@
 # Edit selected project tracks
 
-These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. Select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. Use [reparent_track](layers.md#change-parents-and-keep-world-motion) first when moving between groups.
+These [timeline operations](timeline.md#edit-a-project) work on native v2 projects. For morphs, Boolean operations and layout, select distinct drawing tracks with a common parent, or select root tracks. Each operand must be a leaf without a mask or `clip_svg`. A shared parent can move, fade or clip the whole selection. Use [reparent_track](layers.md#change-parents-and-keep-world-motion) first when moving between groups.
 
 ## Morph two tracks
 
@@ -29,6 +29,21 @@ Save this request as `transition.json` and run `glyphtween run transition.json`.
 
 GlyphTween matches compatible paths and interpolates paint, translation, scale, rotation, pivot and opacity. Geometry and paint must fit one output track. Morph independently painted paths separately when their motion requires multiple tracks.
 
+### Morph during a hold
+
+On an animated source, reserve a trailing hold where the SVG and pose are identical. The default `at` is the beginning of that hold and the default `end` is 1. The target must be static, with no independent channels. Match its SVG paint, path order and contour structure to the source. GlyphTween fits differing curve counts, preserves the earlier source motion and keeps the source channels. These channels continue to override the corresponding pose fields throughout the morph.
+
+For a two-key animated source and a hidden static sibling named `target`, this recipe moves the source's final key to 55% and holds that shape until 65%. The morph ends at 95%.
+
+```json
+[
+  {"op":"add_hold","track":"mark","index":2,"at":0.55},
+  {"op":"morph_tracks","track":"mark","to":"target","at":0.65,"end":0.95}
+]
+```
+
+An interval that overlaps earlier motion fails. Use `keep_target` to retain the target layer.
+
 ## Boolean operations
 
 Use a recipe like this with `glyphtween timeline work.json --ops cut.json -o result.json --json`.
@@ -42,7 +57,22 @@ Use a recipe like this with `glyphtween timeline work.json --ops cut.json -o res
 
 List two or more tracks in operand order, each containing one filled path. Compound paths are allowed. The first track receives the result and supplies its paint and opacity. Local transforms are applied to the geometry in the shared parent's coordinates. The [Boolean rules](path-ops.md#cut-a-hole) for `union`, `subtract`, `intersect` and `exclude` also apply here. Outline strokes first.
 
-Both operations above replace the source's old keys and fold static channels into the result. They consume the other tracks by default. Set `keep_target` to `true` to leave all other tracks in place, including their existing visibility. Hidden artwork is available as input. Use identical SVG text and identical poses across each operand's keys, with constant channel values. Apply trimming after editing, since path alignment can move a contour's starting point.
+Boolean operations and morphs between static tracks replace the source keys and fold static channels into the result. Use identical SVG text and identical poses across each static operand's keys, with constant channel values. Apply trimming after editing, since path alignment can move a contour's starting point. Both operations consume the other tracks by default. Set `keep_target` to `true` to retain them with their existing visibility. Hidden artwork is available as input.
+
+## Add artwork and outline strokes
+
+Use `import_tracks` to append a static SVG or Android VectorDrawable to a v2 project with the same viewBox. Supply the XML text in `source`. Existing tracks and project timing stay intact. Imported tracks span the project. Set `parent` to an existing track to attach the imported roots to it. Omit it for root-level placement. If conversion requires a warning, run standalone `import` to inspect it first.
+
+```json
+[
+  {"op":"import_tracks","prefix":"badge","source":"<svg viewBox='0 0 24 24'><path id='rim' d='M4 4L20 4L20 20' fill='none' stroke='#175' stroke-width='2'/></svg>"},
+  {"op":"outline_track","track":"badge/rim"}
+]
+```
+
+An optional prefix adds `prefix/` to each imported ID. Collisions receive `-2`, `-3` and so on. Parent links follow the new names. Preview the import alone and inspect `changes.added` before referring to a generated ID.
+
+`outline_track` applies the [stroke outline rules](path-ops.md) once to fixed SVG artwork and replaces the geometry on every key. Transform and opacity animation stay intact. Masks, changing geometry, trim and paint overrides are unsupported.
 
 ## Align and distribute
 

@@ -37,6 +37,8 @@ Shared ancestors cancel out. For each remaining step out of a group or into anot
 
 ## Edit paths across every key
 
+To edit one key, add its one-based `index` to `edit_paths`. See [single-key edits and repair](agents.md#preview-an-edit). Omit the index to apply the whole recipe to every key.
+
 Use `edit_paths` with a nested [geometry recipe](geometry.md#operation-reference). This complete request combines two adjacent paths into one compound path, then shifts only its second contour one unit to the right. Run it with `glyphtween run -`.
 
 ```json

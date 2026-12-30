@@ -147,6 +147,8 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let mut align = None;
     let mut ops = None;
     let mut machine = false;
+    let mut dry_run = false;
+    let mut changes = false;
     let indexed = matches!(cmd, "points" | "shift" | "reverse");
     let recipe = matches!(cmd, "edit" | "timeline");
     while let Some(arg) = args.next()? {
@@ -154,6 +156,8 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             Value(f) => files.push(f.into()),
             Long("force") if cmd != "points" && !force => force = true,
             Long("json") if (cmd == "points" || recipe) && !machine => machine = true,
+            Long("dry-run") if recipe && !dry_run => dry_run = true,
+            Long("changes") if cmd == "timeline" && !changes => changes = true,
             Long("ops") if recipe && ops.is_none() => ops = Some(PathBuf::from(args.value()?)),
             Long("align") if cmd == "fix" && align.is_none() => {
                 align = Some(PathBuf::from(args.value()?))
@@ -211,12 +215,19 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             println!("{result}");
             return Ok(());
         }
-        let destination = output.ok_or_else(|| usage("Missing --output."))?;
         if recipe {
+            if output.is_none() && !dry_run {
+                return Err(usage("Provide --output or --dry-run."));
+            }
             let ops = ops.ok_or_else(|| usage("Missing --ops."))?;
             let mut request = json!({"command":cmd});
             request["ops"] = array(&ops)?;
             let timeline = cmd == "timeline";
+            if dry_run {
+                request["dry_run"] = true.into();
+            } else if changes {
+                request["fields"] = json!(["project", "edits", "tracks", "changes"]);
+            }
             let key = if timeline { "project" } else { "svg" };
             request[key] = if timeline {
                 crate::automation::read(file)?
@@ -224,13 +235,18 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
                 project::svg(file)?.into()
             };
             let mut result = crate::execute(request)?;
+            if dry_run {
+                println!("{result}");
+                return Ok(());
+            }
+            let destination = output.ok_or_else(|| usage("Missing --output."))?;
             let output = result[key].take();
             if timeline {
                 project::write(&destination, &project::encode(&output)?, force)?;
             } else {
                 project::write(&destination, output.as_str().unwrap(), force)?;
             }
-            if machine {
+            if machine || changes {
                 result.as_object_mut().unwrap().remove(key);
                 result["output"] = json!(destination.to_string_lossy());
                 println!("{result}");
@@ -242,6 +258,7 @@ pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {
             }
             return Ok(());
         }
+        let destination = output.ok_or_else(|| usage("Missing --output."))?;
         let path = path.ok_or_else(|| usage("Missing --path."))?;
         let points = if cmd == "shift" {
             shift.ok_or_else(|| usage("Missing --points."))?

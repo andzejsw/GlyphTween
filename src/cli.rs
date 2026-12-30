@@ -20,10 +20,11 @@ Usage:
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween measure INPUT.svg [--path N] [--subpath N] [--distance LENGTH] [--nearest X,Y] [--json]
-  glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
+  glyphtween measure PROJECT.json --track ID [--at FRACTION] [--path N] [--subpath N] [--distance LENGTH] [--nearest X,Y]
+  glyphtween edit INPUT.svg --ops FILE.json|- (-o OUT.svg | --dry-run) [--json]
   glyphtween boolean INPUT.svg --operation union|subtract|intersect|exclude -o OUT.svg [--json]
   glyphtween outline INPUT.svg -o OUT.svg [--json]
-  glyphtween timeline PROJECT.json --ops FILE.json|- -o OUT.json [--json]
+  glyphtween timeline PROJECT.json --ops FILE.json|- (-o OUT.json | --dry-run) [--changes] [--json]
   glyphtween score PROJECT.json|ICON.svg [--reference IMAGE.png [--at FRACTION]]
                    [--frames N] [--size PX] [--allow-empty-ends] [--summary] [--key-aware]
                    [--retries 1..4 [-o BETTER.json [--force]]] [--json]
@@ -61,6 +62,8 @@ Options:
   --force             Allow replacing an existing output
   --json              Machine-readable result for supported commands
   --ops FILE          Ordered JSON edits from a file, stdin (-), or an inline array
+  --dry-run           Validate edit or timeline operations without writing, return JSON
+  --changes           Include compact timeline changes in JSON
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
   Embedded CSS        import and normalize support local SVG styles and class selectors
@@ -407,7 +410,11 @@ pub fn run_cli() -> ExitCode {
             || cmd == "validate"
             || cmd == "import"
             || cmd == "morph")
-            && args.take_while(|s| s != "--").any(|s| s == "--json"));
+            && args.take_while(|s| s != "--").any(|s| {
+                s == "--json"
+                    || ((cmd == "edit" || cmd == "timeline") && s == "--dry-run")
+                    || (cmd == "timeline" && s == "--changes")
+            }));
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

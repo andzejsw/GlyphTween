@@ -5,8 +5,8 @@ use kurbo::{
     CubicBez, Line, ParamCurve, ParamCurveArea, ParamCurveExtrema, ParamCurveNearest, Point, Rect,
 };
 mod sequence;
-pub(super) use sequence::fit_to_reference;
 use sequence::{best_fit, invalid_pin};
+pub(super) use sequence::{fit_authored, fit_to_reference};
 
 // Bound the quadratic sequence matching and cubic subpath assignment.
 pub(super) const MAX_CURVES: usize = 1024;
@@ -18,6 +18,10 @@ pub(super) struct Contour {
 }
 
 pub(super) fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
+    read_contours(path, true)
+}
+
+pub(super) fn read_contours(path: &Geometry, split_close: bool) -> Result<Vec<Contour>, Error> {
     if path.subpaths() > MAX_SUBPATHS {
         return Err(Error::unsupported(
             "ALIGNMENT_LIMIT",
@@ -61,7 +65,7 @@ pub(super) fn contours(path: &Geometry) -> Result<Vec<Contour>, Error> {
             ));
         }
         // Make the straight edge implied by Z available for splitting and shifting.
-        if closed && current != start {
+        if split_close && closed && current != start {
             curves.push(CubicBez::new(
                 current,
                 current.lerp(start, 1. / 3.),

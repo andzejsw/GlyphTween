@@ -42,9 +42,26 @@ The native project schema is separate so it adds no tokens to ordinary command s
 
 Add `"track":"mark"` to get that track's keyframe times, poses and easing without SVG text. Also set `"channel":"trim_end"` to return only that channel's count and authored `tracks[0].channel_keys` in the track summary. Use the one-based index in a [key edit](trim-key.json). Times are local to the track, before reversing playback. Use [layer operations](project-artwork.md) to work directly with the selected IDs.
 
-Request `"fidelity":true` for a successful preflight to list timing notices by track and property. `COSINE_SPLINES` and `BOUNCE_SMOOTHING` identify [preset approximations](timeline.md#bounce-overshoot-and-multi-segment-curves). `LINEARIZED_EASING` indicates a curve interval sampled as lines. `SVG_TRIM_GRID` identifies a combined SVG dash clock, exact for linear intervals and bounded to 1/4096 of path length for curved ones. An empty list means no such timing notices. It cannot certify pixel equivalence across renderers.
+Request `"fidelity":true` for a successful preflight to list timing notices by track and property. `COSINE_SPLINES` and `BOUNCE_SMOOTHING` identify [preset approximations](timeline.md#bounce-overshoot-and-multi-segment-curves). `LINEARIZED_EASING` indicates a curve interval sampled as lines. `SVG_TRIM_GRID` identifies a combined SVG dash clock, exact for linear and fully synchronized intervals. For mixed easing, the error in dash length and phase stays within 1/4096 of path length. An empty list means no such timing notices. It cannot certify pixel equivalence across renderers.
 
 Use `preflight` with the same project and options as `export`. It runs the encoder in memory and discards the asset. A target limitation returns `ok: true`, `compatible: false` and a `diagnostic` object with a code and hint. Bad projects or options still fail with `ok: false`. Only export when both `ok` and `compatible` are true. Use `validate` or `score` separately to check sampled artwork.
+
+## Preview an edit
+
+Preview the [geometry recipe](edit-key.json) on the [checkmark](trace.json) with `glyphtween timeline docs/trace.json --ops docs/edit-key.json --dry-run`. The two reported keys reflect subdivision on both keys and a change of position only on the second.
+
+```json
+{"changes":{"updated":[{"keys":[1,2],"track":"mark"}]},"dry_run":true,"edits":1,"ok":true,"tracks":1,"version":1}
+```
+
+Both `edit` and `timeline` accept `--dry-run` without `-o`. No destination is written, even with `--force`. Use `"dry_run":true` in JSON. Validation still runs and failures keep their diagnostics. A preview omits the output SVG or project. To save and report changes together, replace `--dry-run` with `--changes -o mark.json`, or request `"fields":["project","changes"]` without `dry_run`.
+
+A timeline preview includes `changes` by default. On a normal request, select it explicitly. It compares the input and final project by track ID. Empty categories are omitted and changes that cancel out return `{}`.
+
+- `added` and `removed` list IDs. `reordered` is true if surviving tracks changed relative order. `timing` lists changed project timing fields.
+- `updated` lists each changed track with its changed `fields`, geometry `keys` and independent `channels`. Key indices are one-based positions. An insertion can also change the positions that follow it. A normalized SVG can differ in text while keeping the same outline.
+
+Use `edit_paths` with `index` to change one key. A point edit produces cubic geometry. For lines, different commands or added anchors, enable `"repair":true` to reconcile the whole track. The same flag works on `add_key` and on `set_key` when replacing `svg`. Repair keeps the authored order, direction, timing and poses. It can subdivide matching curves, but incompatible viewBoxes, paint, path counts, contour counts or closures require a separate edit. Check the motion around an edited key with `validate --key-aware`.
 
 ## Keep replies small
 
@@ -111,9 +128,9 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | `preflight` | Export options plus optional `fidelity` | `format`, `compatible`, optional `diagnostic` or `fidelity` |
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
-| [`measure`](geometry.md) | `svg`, optional `path`, `subpath`, `distance`, `nearest` | `path`, `subpath`, `closed`, `segments`, `length`, `bounds`, `winding`, optional `point` and `nearest` |
-| [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
-| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes | `project`, `edits`, `tracks` |
+| [`measure`](geometry.md) | `svg` or v2 `project` with `track` and optional `at`. Optional `path`, `subpath`, `distance`, `nearest` | `path`, `subpath`, `closed`, `segments`, `length`, `bounds`, `winding`, optional `point` and `nearest` |
+| [`edit`](geometry.md) | `svg`, `ops` array, optional `dry_run` | `svg`, `edits`, `paths`, `warnings`, optional `dry_run` |
+| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array for [channels](timeline.md#independent-property-timing), [layers](layers.md) and keyframes, optional `dry_run` | `project`, `edits`, `tracks`, optional `changes` and `dry_run` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
 | [`boolean`](path-ops.md) | `svg`, `operation` as `union`, `subtract`, `intersect` or `exclude` | `svg` |
 | [`outline`](path-ops.md) | `svg` with at least one visible stroke | `svg` |

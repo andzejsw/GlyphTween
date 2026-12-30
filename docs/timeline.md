@@ -90,19 +90,21 @@ glyphtween export retimed.svg --project retimed.json
 
 The input is a version 2 project. For version 1 first run `glyphtween migrate old.json -o project.json`. Saved project files use compact UTF-8 JSON with a trailing newline. Existing indented JSON remains valid.
 
-Pass a file, an inline JSON array or `-` for stdin to `--ops`. The [request API](agents.md) takes `command` set to `timeline`, a `project` object and the same `ops` array. Use `fields` to select `project`, `edits` or `tracks`. The CLI’s `--json` report contains the output path and counts.
+Pass a file, an inline JSON array or `-` for stdin to `--ops`. The [request API](agents.md) takes `command` set to `timeline`, a `project` object and the same `ops` array. Use `fields` to select `project`, `edits`, `tracks` or `changes`. The CLI’s `--json` report contains the output path and counts. Use [dry runs and change reports](agents.md#preview-an-edit) to check a recipe before saving.
 
 Each operation is an object with an `op` and the fields below. A track reference is its string id. Indices start at 1 and refer to the current order after previous edits. Fractions use the track’s own 0–1 time range.
 
 | Operation | Fields and behavior |
 |---|---|
 | `add_track` | Append a complete track object in `track`. Use a unique id. |
+| [`import_tracks`](project-artwork.md#add-artwork-and-outline-strokes) | Merge inline SVG or VectorDrawable XML in `source`. Optional `prefix` and `parent` control naming and placement. |
 | `remove_track` | Remove `track` after removing or reparenting its children. |
 | `duplicate_track` | Append a copy of `track` with `new_id`. Children stay with their existing parent. |
 | `duplicate_group` | Copy the subtree rooted at `track` with `new_id`. Child IDs use the new root ID followed by a slash and their old ID. |
 | `set_visibility` | Set `visible` on `track` to true or false. Hidden layers are still validated. |
 | `reparent_track` | Change `parent` on `track` while keeping its world transform. The new hierarchy controls clipping and opacity. |
-| `edit_paths` | Apply the same geometry `ops` to every key on `track`. See [layer examples](layers.md). |
+| `edit_paths` | Apply geometry `ops` to every key on `track`, or supply a one-based `index` for one key. Optional `repair` keeps neighboring commands compatible. [Example](edit-key.json) |
+| [`outline_track`](project-artwork.md#add-artwork-and-outline-strokes) | Convert fixed stroke geometry on `track` into filled paths. |
 | [`morph_tracks`](project-artwork.md#morph-two-tracks) | Morph `track` into `to` over an optional local interval from `at` to `end`. Set `keep_target` to retain the target. |
 | [`boolean_tracks`](project-artwork.md#boolean-operations) | Apply `operation` to `tracks` in order. Other operands are consumed unless `keep_target` is true. |
 | [`align_tracks`, `distribute_tracks`](project-artwork.md#align-and-distribute) | Align geometric bounds by `edge` or distribute along an `axis`. |
@@ -112,8 +114,8 @@ Each operation is an object with an `op` and the fields below. A track reference
 | `reorder_track` | Move `track` to `index` in the global list. Siblings paint in list order. |
 | `set_timing` | Set any of `start_ms`, `duration_ms` or `reverse` for `track`. A null duration ends at the project boundary. |
 | `scale_time` | Multiply the duration and each track boundary by a positive `factor`, rounding to the nearest millisecond. Initial delay stays fixed. |
-| `add_key` | Insert a complete `key` object in `track`. |
-| `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. |
+| `add_key` | Insert a complete `key` object in `track`. Optional `repair` reconciles geometry. |
+| `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. Optional `repair` requires `svg`. |
 | `remove_key` | Delete the key at `index` in `track`. Preserve the two endpoints. |
 | `copy_keys` | Copy keys `first` through `last` inclusive from `track` to track id `to`, starting at `at`. Relative spacing is preserved. Avoid time collisions. |
 | `copy_channel` | Copy the independent `property` from `track` to `to`, replacing that destination channel. |
@@ -166,7 +168,7 @@ Use 2–256 keys with strictly increasing `at` fractions from 0 to 1 inclusive. 
 
 Use a visible, single-contour stroke with positive length at each geometry key. In [trace.json](trace.json) the line grows and bends at the same time. Animated SVG uses `pathLength="1"` on changing geometry. Static frames measure the current path in viewBox units. Android uses its native trim properties.
 
-A constant start or synchronized clocks allow SVG to use the original easing directly. When a changing start and a changing end or offset have different timing, GlyphTween combines their key times and bounds the approximation of dash length and phase to 1/4096 of the path length. Linear intervals remain exact. SVG supports up to 256 combined dash keys per track in this workflow. Simplify the curves or match their timing if the combined grid exceeds that limit. The project and Android retain the original independent timing. A start that overtakes the end fails validation, including crossings between keys.
+A constant start or synchronized clocks allow SVG to use the original easing directly. When a changing start and a changing end or offset have different timing, GlyphTween combines their key times and bounds the approximation of dash length and phase to 1/4096 of the path length. Linear intervals and complete intervals where all moving components use the same easing remain exact. A component holding a fixed value can share any easing. SVG supports up to 256 combined dash keys per track in this workflow. Simplify the curves or match their timing if the combined grid exceeds that limit. The project and Android retain the original independent timing. A start that overtakes the end fails validation, including crossings between keys.
 
 ### Recipe validation
 

@@ -300,12 +300,22 @@ fn expand_span(
         }
         let mut tail = curve;
         let mut t = 0.;
-        let len = if other[j] < end { length(&curve) } else { 0. };
+        // Symmetric arcs can differ by a few ulps between math libraries.
+        // Compare both merge directions with the same tolerance. It stays
+        // below half the smallest interval reserved by progress(), so two
+        // original knots on one side can never merge with one on the other.
+        const EPS: f64 = 1e-13;
+        let earlier = |next: f64| next - end < -EPS;
+        let len = if earlier(other[j]) {
+            length(&curve)
+        } else {
+            0.
+        };
         // Elevated lines are already parameterized at constant speed.
         let linear = len == 0.
             || (curve.p1.distance(curve.p0.lerp(curve.p3, 1. / 3.)) <= 1e-12 * len
                 && curve.p2.distance(curve.p3.lerp(curve.p0, 1. / 3.)) <= 1e-12 * len);
-        while other[j] < end {
+        while earlier(other[j]) {
             let frac = (other[j] - start) / (end - start);
             let u = if linear {
                 frac
@@ -325,7 +335,7 @@ fn expand_span(
             t = t.max(u);
             j += 1;
         }
-        if other[j] == end {
+        if (other[j] - end).abs() <= EPS {
             j += 1;
         }
         out.push(tail);

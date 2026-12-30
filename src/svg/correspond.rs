@@ -528,6 +528,26 @@ mod tests {
     }
 
     #[test]
+    fn symmetric_arc_lengths_do_not_add_near_zero_curves() {
+        for r in [2.7, 2.9, 3.5, 4., 4.2, 6., 6.25, 7., 8.] {
+            let a = icon(&format!("<circle cx='10' cy='10' r='{r}'/>"));
+            let b = icon(&format!(
+                "<rect x='{0}' y='{0}' width='{1}' height='{1}'/>",
+                10. - r,
+                2. * r
+            ));
+            for (from, to) in [(&a, &b), (&b, &a)] {
+                let out = prepare(from, to, None).unwrap();
+                let [(Some(a), Some(b))] = out.pairs.as_slice() else {
+                    panic!()
+                };
+                a.data.check(&b.data).unwrap();
+                assert_eq!(a.data.sample(&b.data, 0.5).matches('C').count(), 4, "r={r}");
+            }
+        }
+    }
+
+    #[test]
     fn gaps_between_strokes_keep_both_paint_orders() {
         let a = strokes("<path d='M1 1H5'/><path d='M1 15H5'/>");
         let b = strokes("<path d='M1 1H5'/><path d='M1 8H5'/><path d='M1 15H5'/>");

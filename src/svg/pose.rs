@@ -176,7 +176,7 @@ impl Pose {
         Ok(pose)
     }
 
-    pub(super) fn interpolate(&self, other: &Self, t: f64) -> Self {
+    pub(crate) fn interpolate(&self, other: &Self, t: f64) -> Self {
         // Interpolate from the nearer endpoint to preserve both endpoints exactly.
         let lerp = |a: f64, b: f64| {
             if t <= 0.5 {

@@ -37,24 +37,21 @@ impl Source {
 
 // Both sampled SMIL and compiled projects can create deep group trees.
 // One layer can add several groups for transforms, opacity and clipping.
-fn check_render_depth(svg: &str) -> Result<(), Error> {
+fn render_document(svg: &str) -> Result<roxmltree::Document<'_>, Error> {
     const MAX_GROUPS: usize = 64;
-    // Each group needs an opening tag. Skip a second parse for small icons.
-    if svg.matches('<').nth(MAX_GROUPS).is_none() {
-        return Ok(());
-    }
-    // Use our iterative roxmltree 0.21 parser here. usvg's bundled 0.20
-    // descends recursively while parsing, before any render limits apply.
+    // Share one XML tree between the recursion guard and the renderer.
     let doc = roxmltree::Document::parse(svg)
         .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
-    if doc.descendants().any(|node| {
-        node.has_tag_name("g")
-            && node
-                .ancestors()
-                .filter(|p| p.has_tag_name("g"))
-                .nth(MAX_GROUPS)
-                .is_some()
-    }) {
+    if doc.descendants().len() > MAX_GROUPS
+        && doc.descendants().any(|node| {
+            node.has_tag_name("g")
+                && node
+                    .ancestors()
+                    .filter(|p| p.has_tag_name("g"))
+                    .nth(MAX_GROUPS)
+                    .is_some()
+        })
+    {
         return Err(Error::unsupported(
             "RENDER_DEPTH",
             format!(
@@ -62,11 +59,11 @@ fn check_render_depth(svg: &str) -> Result<(), Error> {
             ),
         ));
     }
-    Ok(())
+    Ok(doc)
 }
 
 pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
-    check_render_depth(svg)?;
+    let doc = render_document(svg)?;
     let options = usvg::Options {
         image_href_resolver: usvg::ImageHrefResolver {
             resolve_data: Box::new(|_, _, _| None),
@@ -74,8 +71,9 @@ pub fn raster(svg: &str, size: u32) -> Result<(usvg::Tree, Pixmap), Error> {
         },
         ..Default::default()
     };
-    let tree = usvg::Tree::from_str(svg, &options)
+    let tree = usvg::Tree::from_xmltree(&doc, &options)
         .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
+    drop(doc);
     let (w, h) = (tree.size().width(), tree.size().height());
     let px = size as f32;
     let scale = (px / w).min(px / h);

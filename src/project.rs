@@ -90,7 +90,8 @@ pub fn snapshot(pair: &Pair, duration_ms: NonZeroU32) -> Result<String, Error> {
 }
 
 pub fn encode(project: &impl Serialize) -> Result<String, Error> {
-    let mut text = serde_json::to_string_pretty(project)
+    // Whitespace counts against the same 16 MiB limit as the artwork.
+    let mut text = serde_json::to_string(project)
         .map_err(|e| Error::invalid("INVALID_PROJECT", e.to_string()))?;
     text.push('\n');
     if text.len() as u64 > PROJECT_LIMIT {
@@ -152,6 +153,22 @@ impl Animation {
 pub fn load(path: &Path) -> Result<Animation, Error> {
     let data = read(path, PROJECT_LIMIT)?;
     decode(&data)
+}
+
+// Always validate both ends of a recipe, even for a summary-only request.
+pub fn edit(project: &mut serde_json::Value, ops: &serde_json::Value) -> Result<usize, Error> {
+    let validate = |v: &serde_json::Value| -> Result<(), Error> {
+        // Check the persisted byte limit even on summary-only requests and
+        // reuse the same decoder as the file, frame and export commands.
+        let spec: Spec = serde_json::from_str(&encode(v)?)
+            .map_err(|e| Error::invalid("INVALID_PROJECT", e.to_string()))?;
+        spec.compile()?;
+        Ok(())
+    };
+    validate(project)?;
+    let count = crate::timeline_edit::apply(project, ops)?;
+    validate(project).map_err(|e| e.at_command(count))?;
+    Ok(count)
 }
 
 pub fn decode(data: &str) -> Result<Animation, Error> {

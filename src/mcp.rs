@@ -42,7 +42,7 @@ fn run(mut input: impl BufRead, mut output: impl Write, limit: u64) -> io::Resul
                 &format!("Request exceeds {limit} bytes."),
             ))
         } else {
-            match serde_json::from_slice(payload.strip_prefix(b"\xef\xbb\xbf").unwrap_or(payload)) {
+            match crate::automation::parse(payload) {
                 Ok(request) => session.dispatch(request),
                 Err(_) => Some(fault(&Value::Null, -32700, "Invalid JSON.")),
             }
@@ -118,11 +118,14 @@ impl Session {
                     "Send initialize and notifications/initialized first.",
                 ));
             }
-            "tools/list" => json!({"tools": [{
-                "name": TOOL,
-                "description": "Inspect, normalize, repair and animate inline SVG icons offline.",
-                "inputSchema": crate::schema()
-            }]}),
+            "tools/list" => {
+                let mut result = json!({"tools": [{
+                    "name": TOOL,
+                    "description": "Inspect, repair and animate SVG icons or edit timelines offline."
+                }]});
+                result["tools"][0]["inputSchema"] = crate::schema();
+                result
+            }
             "tools/call" => {
                 if params["name"] != TOOL {
                     return Some(fault(id, -32602, "Choose the glyphtween tool."));
@@ -138,7 +141,9 @@ impl Session {
                     Ok(value) => (value.to_string(), false),
                     Err(error) => (crate::error_report(&error).to_string(), true),
                 };
-                json!({"content":[{"type":"text", "text":text}], "isError":failed})
+                let mut result = json!({"content":[{"type":"text"}], "isError":failed});
+                result["content"][0]["text"] = text.into();
+                result
             }
             _ => return Some(fault(id, -32601, "Method not found.")),
         };

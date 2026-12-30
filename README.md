@@ -39,7 +39,7 @@ glyphtween check examples/play.svg examples/pause.svg --json
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
 ```
 
-You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) builds binaries for Windows, Linux and macOS. Each successful job uploads the executable, examples and a SHA-256 checksum. CI checks the **uncompressed executable is under 2,000,000 bytes** on each platform.
+You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) builds binaries for Windows, Linux and macOS. Each successful job reports the uncompressed CLI and MCP executable sizes in bytes and uploads the CLI, examples and a SHA-256 checksum.
 
 | Transition | Source | Target | 300 ms export |
 |---|---|---|---|
@@ -127,6 +127,14 @@ glyphtween export chevrons.svg --project docs/two-tracks.json
 Provide 2 to 256 icons for an evenly spaced sequence. Add `--auto` to align the entire sequence and fade missing paths. Each intermediate icon has one set of points shared by both neighboring intervals. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](docs/timeline.md).
 
 ### Animate layers
+
+Use a [timeline recipe](docs/timeline.md#edit-a-project) to edit tracks, retime a keyframe or add independent property keys. This example lengthens the chevron animation and changes when the lower chevron starts.
+
+```sh
+glyphtween timeline docs/two-tracks.json --ops docs/retime.json -o retimed.json --json
+glyphtween validate retimed.json --frames 11 --strict --json
+glyphtween export retimed.svg --project retimed.json
+```
 
 | [Spinner](docs/spinner.json) | [Draw a checkmark](docs/checkmark.json) | [Layered sunrise](docs/layers.json) |
 |:---:|:---:|:---:|

@@ -25,7 +25,7 @@ Try this request with [the input file](inspect.json).
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `inspect`, `points`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import` and `validate`. The response always includes `version` and `ok`. `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The 1.5 focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate` and 353 for `morph`. The full schema takes 2,367 tokens. Its three alignment options share a single definition. Cache the full schema when you need several commands. GlyphTween runs without a tokenizer.
+The 1.6 focused schemas take 94 tokens for `import`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,295 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -85,6 +85,7 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | `inspect` | `svg` | `paths`, `commands`, `subpaths`, `viewBox` |
 | [`points`](geometry.md) | `svg`, optional `path` and `subpath` | `path`, `subpath`, `paths`, `subpaths`, `viewBox`, `closed`, `segments`, `anchors` |
 | [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
+| [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array | `project`, `edits`, `tracks` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |

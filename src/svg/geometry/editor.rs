@@ -215,10 +215,10 @@ impl Icon {
                 "out":b.map(|j|xy(c.curves[j].p1))})
             })
             .collect();
-        Ok(
-            json!({"path":path,"subpath":subpath,"paths":self.paths.len(),"subpaths":list.len(),
-              "closed":c.closed,"segments":c.curves.len(),"anchors":anchors,"viewBox":self.viewport}),
-        )
+        let mut result = json!({"path":path,"subpath":subpath,"paths":self.paths.len(),"subpaths":list.len(),
+              "closed":c.closed,"segments":c.curves.len(),"viewBox":self.viewport});
+        result["anchors"] = Value::Array(anchors);
+        Ok(result)
     }
 }
 
@@ -241,40 +241,29 @@ const ACTIONS: &[(&str, &str, &str)] = &[
     ("transform", "matrix", "subpath"),
 ];
 
+const RECIPE: crate::edits::Recipe = crate::edits::Recipe {
+    actions: ACTIONS,
+    geometry: true,
+};
+
 pub(crate) fn edit_schema() -> Value {
-    // Share field constraints across operations so tools/list stays small.
-    let mut props = json!({"op":{"type":"string"}});
-    let mut variants = Vec::new();
-    for &(op, required, optional) in ACTIONS {
-        let names: Vec<_> = ["op", "path"]
-            .into_iter()
-            .chain(required.split_whitespace())
-            .chain(optional.split_whitespace())
-            .collect();
-        for &key in &names[1..] {
-            if props.get(key).is_some() {
-                continue;
-            }
-            props[key] = match key {
-                "to" | "matrix" => {
-                    let n = if key == "to" { 2 } else { 6 };
-                    json!({"type":"array","minItems":n,"maxItems":n,
-                        "items":{"type":"number","minimum":-1e12,"maximum":1e12}})
-                }
-                "at" => json!({"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}),
-                "side" => json!({"enum":["in","out"]}),
-                _ => json!({"type":"integer","minimum":1}),
-            };
-        }
-        let needed: Vec<_> = required.split_whitespace().collect();
-        let mut rule = json!({"properties":{"op":{"const":op}},"propertyNames":{"enum":names}});
-        if !needed.is_empty() {
-            rule["required"] = json!(needed);
-        }
-        variants.push(rule);
+    let mut schema:Value=serde_json::from_str(r#"{
+        "type":"array","minItems":1,
+        "items":{"type":"object","required":["op"],"additionalProperties":false,
+          "properties":{
+            "op":{"type":"string"},
+            "to":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
+            "matrix":{"type":"array","minItems":6,"maxItems":6,"items":{"type":"number","minimum":-1e12,"maximum":1e12}},
+            "at":{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1},
+            "side":{"enum":["in","out"]}
+          }}
+    }"#).expect("valid geometry edit schema");
+    for name in ["path", "subpath", "point", "segment", "other"] {
+        schema["items"]["properties"][name] = json!({"type":"integer","minimum":1});
     }
-    json!({"type":"array","minItems":1,"maxItems":MAX_EDITS,
-        "items":{"type":"object","properties":props,"required":["op"],"oneOf":variants,"additionalProperties":false}})
+    schema["maxItems"] = MAX_EDITS.into();
+    schema["items"]["oneOf"] = RECIPE.variants();
+    schema
 }
 
 struct Edit<'a> {
@@ -284,30 +273,7 @@ struct Edit<'a> {
 
 impl<'a> Edit<'a> {
     fn parse(data: &'a Value) -> Result<Self, Error> {
-        let fields = data
-            .as_object()
-            .ok_or_else(|| invalid("Each edit must be an object with an op."))?;
-        let Some(&(op, required, optional)) = ACTIONS.iter().find(|a| data["op"] == a.0) else {
-            return Err(invalid(
-                "Choose an op from glyphtween schema --command edit.",
-            ));
-        };
-        for key in required.split_whitespace() {
-            if !fields.contains_key(key) {
-                return Err(invalid(format!("Missing {key} for {op}.")));
-            }
-        }
-        for key in fields.keys() {
-            if key != "op"
-                && key != "path"
-                && !required
-                    .split_whitespace()
-                    .chain(optional.split_whitespace())
-                    .any(|k| k == key)
-            {
-                return Err(invalid(format!("Unknown field {key} for {op}.")));
-            }
-        }
+        let (op, _) = RECIPE.operation(data)?;
         Ok(Self { op, data })
     }
 

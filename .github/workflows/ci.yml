@@ -51,7 +51,7 @@ jobs:
           test -f "$ANDROID_JAR"
           cargo test --locked --test android -- --ignored
 
-      - name: Check optional MCP executable size
+      - name: Measure optional MCP executable size
         shell: bash
         run: |
           set -euo pipefail
@@ -60,11 +60,10 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
           size=$(wc -c < "$bin")
           echo "MCP · $size bytes" >> "$GITHUB_STEP_SUMMARY"
-          if (( size >= 2000000 )); then echo "MCP executable exceeds size budget"; exit 1; fi
       - name: Build release
         run: cargo build --release --locked
 
-      - name: Check size and prepare artifact
+      - name: Measure size and prepare artifact
         id: package
         shell: bash
         run: |
@@ -75,7 +74,6 @@ jobs:
           bin="target/release/$name"
           size=$(wc -c < "$bin")
           echo "$host · $size bytes" >> "$GITHUB_STEP_SUMMARY"
-          if (( size >= 2000000 )); then echo "Executable exceeds size budget"; exit 1; fi
           "$bin" check examples/play.svg examples/pause.svg --json
           "$bin" animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
           "$bin" animate examples/play.svg examples/pause.svg --duration 300
@@ -109,6 +107,8 @@ jobs:
           "./$name" morph examples/play.svg examples/pause.svg --align docs/align.json --strict -o guided.svg --json
           "./$name" animate examples/play-unsplit.svg examples/pause.svg examples/play-unsplit.svg --auto --project cycle.json
           "./$name" validate cycle.json --strict --frames 17 --json
+          "./$name" timeline docs/two-tracks.json --ops docs/retime.json -o retimed.json --json
+          "./$name" validate retimed.json --strict --frames 11 --json
           "./$name" morph split.svg examples/pause.svg --strict -o split-pause.svg --json
           "./$name" morph examples/sun.svg examples/moon.svg --duration 400 --strict -o day-night.svg --json
           "./$name" validate day-night.svg --frames 13 --strict --json

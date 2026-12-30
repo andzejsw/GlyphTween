@@ -1,0 +1,5 @@
+[
+  { "op": "scale_time", "factor": 1.5 },
+  { "op": "set_timing", "track": "lower", "start_ms": 150, "duration_ms": 1200 },
+  { "op": "set_key", "track": "upper", "index": 2, "at": 0.4 }
+]

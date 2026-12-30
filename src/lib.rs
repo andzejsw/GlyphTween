@@ -22,6 +22,7 @@ mod quality;
 mod sampling;
 mod sprites;
 mod svg;
+mod timeline_edit;
 mod timing;
 
 mod api;

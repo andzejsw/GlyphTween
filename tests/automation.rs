@@ -249,6 +249,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let request = json!({"command":"animate","from":PLAY,"to":PAUSE,"fields":["svg"]});
     let guided = guided_request();
     let sequence = sequence_request();
+    let timeline = timeline_request();
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -270,6 +271,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{
             "name":"glyphtween","arguments":sequence
         }}),
+        json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":timeline
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -277,7 +281,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 7);
+    assert_eq!(replies.len(), 8);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -302,7 +306,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, import, 0)
     );
-    for (reply, request) in replies[5..].iter().zip([guided, sequence]) {
+    for (reply, request) in replies[5..].iter().zip([guided, sequence, timeline]) {
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),
@@ -515,4 +519,64 @@ fn invalid_rules_are_never_ignored_and_preserve_destinations() {
             "INVALID_ALIGNMENT"
         );
     }
+}
+
+const TRACKS: &str = include_str!("../docs/two-tracks.json");
+const RETIME: &str = include_str!("../docs/retime.json");
+fn timeline_request() -> Value {
+    let project: Value = serde_json::from_str(TRACKS).unwrap();
+    let ops: Value = serde_json::from_str(RETIME).unwrap();
+    json!({"command":"timeline","project":project,"ops":ops,"fields":["tracks","edits"]})
+}
+
+#[test]
+fn timeline_recipes_are_atomic_compact_and_available_in_parallel_batches() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("input.json");
+    let output = dir.path().join("out.json");
+    fs::write(&source, TRACKS).unwrap();
+    let args = [
+        "timeline",
+        "input.json",
+        "--ops",
+        "-",
+        "-o",
+        "out.json",
+        "--json",
+        "--force",
+    ];
+    let result: Value = serde_json::from_str(&cli(&dir, &args, RETIME, 0)).unwrap();
+    assert_eq!(
+        result,
+        json!({"version":1,"ok":true,"output":"out.json","tracks":2,"edits":3})
+    );
+    let data = fs::read_to_string(&output).unwrap();
+    assert_eq!(data.lines().count(), 1);
+    let parsed: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(parsed["duration_ms"], 1500);
+    assert_eq!(parsed["tracks"][1]["start_ms"], 150);
+    assert_eq!(parsed["tracks"][0]["keyframes"][1]["at"], 0.4);
+    let summary = timeline_request();
+    let mut full = summary.clone();
+    full.as_object_mut().unwrap().remove("fields");
+    let mut invalid = summary.clone();
+    invalid["ops"][1]["start_ms"] = json!(2000);
+    let batch = json!([summary, invalid, full]);
+    let response: Value = serde_json::from_str(&cli(
+        &dir,
+        &["batch", "-", "--jobs", "3"],
+        &batch.to_string(),
+        3,
+    ))
+    .unwrap();
+    let items = &response["results"];
+    assert_eq!(
+        items[0],
+        json!({"version":1,"ok":true,"tracks":2,"edits":3})
+    );
+    assert_eq!(items[1]["command"], 2);
+    assert_eq!(items[2]["project"], parsed);
+    cli(&dir, &args, &invalid["ops"].to_string(), 2);
+    assert_eq!(fs::read_to_string(&output).unwrap(), data);
+    assert_eq!(fs::read_to_string(source).unwrap(), TRACKS);
 }

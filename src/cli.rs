@@ -17,6 +17,7 @@ Usage:
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
+  glyphtween timeline PROJECT.json --ops FILE.json|- -o OUT.json [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
   glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
@@ -159,7 +160,10 @@ fn run() -> Result<(), Error> {
     if matches!(command, "inspect" | "normalize") {
         return prepare(command, args);
     }
-    if matches!(command, "fix" | "reverse" | "shift" | "points" | "edit") {
+    if matches!(
+        command,
+        "fix" | "reverse" | "shift" | "points" | "edit" | "timeline"
+    ) {
         return edits::run(command, args);
     }
     if !matches!(command, "check" | "animate" | "frame" | "migrate") {

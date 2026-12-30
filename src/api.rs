@@ -15,6 +15,7 @@ const COMMANDS: &[Command] = &[
     Command("inspect", "svg", ""),
     Command("points", "svg", "path subpath"),
     Command("edit", "svg ops", ""),
+    Command("timeline", "project ops", ""),
     Command("normalize", "svg", "viewBox cubic"),
     Command("check", "from to", ""),
     Command("fix", "from to", "map align"),
@@ -60,6 +61,7 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "viewBox", "paths", "path", "subpaths", "subpath", "closed", "segments", "anchors",
         ],
         "edit" => &["svg", "edits", "paths", "warnings"],
+        "timeline" => &["project", "edits", "tracks"],
         "fix" => &["from", "to", "warnings"],
         "animate" => &["project", "svg", "warnings"],
         "morph" => &["project", "svg", "warnings", "repairs", "valid"],
@@ -76,31 +78,42 @@ fn selectable(name: &str) -> &'static [&'static str] {
     }
 }
 
+// Keep constant schema fragments as data. This avoids generating separate
+// allocator and map-building code for every single property.
+fn fragment(data: &str) -> Value {
+    serde_json::from_str(data).expect("valid built-in schema")
+}
+
 fn shape(name: &str) -> Value {
-    match name {
-        "project" => json!({"type":"object"}),
-        "source" => json!({"type":["object","string"]}),
-        "ops" => svg::edit_schema(),
-        "align" => json!({"$ref":"#/$defs/align"}),
-        "easing" => json!({"type":"string","maxLength":65536}),
-        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => json!({"type":"boolean"}),
-        "viewBox" => json!({"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}),
-        "map" => json!({"type":"array","minItems":1,"uniqueItems":true,
-            "items":{"type":"integer","minimum":1}}),
-        "keyframes" => {
-            json!({"type":"array","items":{"type":"string"},"minItems":2,"maxItems":256})
+    fragment(match name {
+        "project" => r#"{"type":"object"}"#,
+        "source" => r#"{"type":["object","string"]}"#,
+        "ops" => return svg::edit_schema(),
+        "align" => r##"{"$ref":"#/$defs/align"}"##,
+        "easing" => r#"{"type":"string","maxLength":65536}"#,
+        "cubic" | "auto" | "loop" | "reverse" | "allow_empty_ends" => r#"{"type":"boolean"}"#,
+        "viewBox" => r#"{"type":"array","items":{"type":"number"},"minItems":4,"maxItems":4}"#,
+        "map" => {
+            r#"{"type":"array","minItems":1,"uniqueItems":true,"items":{"type":"integer","minimum":1}}"#
         }
-        "at" => json!({"type":"number","minimum":0,"maximum":1}),
-        "duration_ms" => json!({"type":"integer","minimum":1,"maximum":u32::MAX}),
-        "delay_ms" => json!({"type":"integer","minimum":0,"maximum":u32::MAX}),
-        "path" | "subpath" => json!({"type":"integer","minimum":1}),
-        "points" => json!({"type":"integer","minimum":0}),
-        "frames" => json!({"type":"integer","minimum":2,"maximum":120}),
-        "size" => json!({"type":"integer","minimum":16,"maximum":1024}),
-        "columns" => json!({"type":"integer","minimum":1,"maximum":120}),
-        "format" => json!({"enum":["svg","png-frames","svg-frames","sheet","vector","avd"]}),
-        _ => json!({"type":"string"}),
-    }
+        "keyframes" => r#"{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":256}"#,
+        "at" => r#"{"type":"number","minimum":0,"maximum":1}"#,
+        "duration_ms" => r#"{"type":"integer","minimum":1,"maximum":4294967295}"#,
+        "delay_ms" => r#"{"type":"integer","minimum":0,"maximum":4294967295}"#,
+        "path" | "subpath" => r#"{"type":"integer","minimum":1}"#,
+        "points" => r#"{"type":"integer","minimum":0}"#,
+        "frames" => r#"{"type":"integer","minimum":2,"maximum":120}"#,
+        "size" => r#"{"type":"integer","minimum":16,"maximum":1024}"#,
+        "columns" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
+        "format" => r#"{"enum":["svg","png-frames","svg-frames","sheet","vector","avd"]}"#,
+        _ => r#"{"type":"string"}"#,
+    })
+}
+
+fn payload(key: &str, data: Value) -> Value {
+    let mut response = Value::Null;
+    response[key] = data;
+    response
 }
 
 /// JSON Schema for one in-memory operation. All SVG inputs contain XML, not paths.
@@ -134,21 +147,29 @@ fn describe(command: Option<&str>) -> Value {
             .split_whitespace()
             .chain(optional.split_whitespace())
         {
-            properties[key] = shape(key);
+            properties[key] = if name == "timeline" && key == "ops" {
+                crate::timeline_edit::schema()
+            } else {
+                shape(key)
+            };
         }
         let fields: Vec<_> = std::iter::once("command")
             .chain(required.split_whitespace())
             .collect();
-        let mut variant =
-            json!({"properties":properties,"required":fields,"additionalProperties":false});
+        let mut variant = json!({"required":fields,"additionalProperties":false});
+        variant["properties"] = properties;
         if matches!(name, "validate" | "preview" | "frame") {
-            variant["oneOf"] = json!([{"required":["project"]},{"required":["svg"]}]);
+            variant["oneOf"] = fragment(r#"[{"required":["project"]},{"required":["svg"]}]"#);
         }
         if name == "animate" {
-            variant["oneOf"] = json!([{"required":["from","to"],"not":{"required":["keyframes"]}},
-                {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]);
-            variant["if"] = json!({"anyOf":[{"required":["map"]},{"required":["align"]}]});
-            variant["then"] = json!({"required":["auto"],"properties":{"auto":{"const":true},"keyframes":{"maxItems":2}}});
+            variant["oneOf"] = fragment(
+                r#"[{"required":["from","to"],"not":{"required":["keyframes"]}},
+                {"required":["keyframes"],"not":{"anyOf":[{"required":["from"]},{"required":["to"]}]}}]"#,
+            );
+            variant["if"] = fragment(r#"{"anyOf":[{"required":["map"]},{"required":["align"]}]}"#);
+            variant["then"] = fragment(
+                r#"{"required":["auto"],"properties":{"auto":{"const":true},"keyframes":{"maxItems":2}}}"#,
+            );
         }
         if name == "export" {
             for &(option, formats) in EXPORT_OPTIONS {
@@ -160,7 +181,8 @@ fn describe(command: Option<&str>) -> Value {
         variants.push(variant);
     }
     let mut schema = json!({"$schema":"https://json-schema.org/draft/2020-12/schema","type":"object",
-        "title":"GlyphTween request","oneOf":variants});
+        "title":"GlyphTween request"});
+    schema["oneOf"] = Value::Array(variants);
     if matches!(command, None | Some("animate" | "fix" | "morph")) {
         schema["$defs"]["align"] = svg::Guidance::schema();
     }
@@ -197,7 +219,8 @@ impl Request {
         Ok(t)
     }
     fn project(&self) -> Result<project::Animation, Error> {
-        project::decode(&self.0["project"].to_string())
+        let text = serde_json::to_string(&self.0["project"]).map_err(|e| issue(e.to_string()))?;
+        project::decode(&text)
     }
     fn source(&self) -> Result<Source, Error> {
         match (self.has("project"), self.has("svg")) {
@@ -320,9 +343,9 @@ impl Request {
             return Err(issue("An export option does not apply to this format."));
         }
         match format {
-            "svg" => Ok(json!({"svg":project.animate()})),
-            "avd" => Ok(json!({"xml":project.android(None)?})),
-            "vector" => Ok(json!({"xml":project.android(Some(self.at()?))?})),
+            "svg" => Ok(payload("svg", project.animate().into())),
+            "avd" => Ok(payload("xml", project.android(None)?.into())),
+            "vector" => Ok(payload("xml", project.android(Some(self.at()?))?.into())),
             "svg-frames" | "png-frames" | "sheet" => {
                 let mut data = Vec::new();
                 let mut bytes = 0;
@@ -342,9 +365,11 @@ impl Request {
                     data.push(value);
                 }
                 if format == "sheet" {
-                    Ok(json!({"svg":sprites::sheet(&data,columns)?}))
+                    Ok(payload("svg", sprites::sheet(&data, columns)?.into()))
                 } else {
-                    Ok(json!({"frames":data,"format":format}))
+                    let mut result = json!({"format":format});
+                    result["frames"] = Value::from(data);
+                    Ok(result)
                 }
             }
             _ => Err(issue("Unknown export format.")),
@@ -353,7 +378,14 @@ impl Request {
 }
 
 /// Perform a single operation without filesystem access. See [schema] for valid requests.
-pub fn execute(request: Value) -> Result<Value, Error> {
+pub fn execute(mut request: Value) -> Result<Value, Error> {
+    // Move the editable input out before borrowing the field selection.
+    // Keep the key so the usual required/unknown-field checks still apply.
+    let edited = if request.get("command").and_then(Value::as_str) == Some("timeline") {
+        request.get_mut("project").map(Value::take)
+    } else {
+        None
+    };
     let r = Request(request);
     let name = r.text("command")?;
     let fields =
@@ -414,12 +446,27 @@ pub fn execute(request: Value) -> Result<Value, Error> {
             .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
         "edit" => Icon::normalize(r.text("svg")?, None, true)?
             .apply_edits(&fields["ops"], include("svg"))?,
+        "timeline" => {
+            let mut project = edited.ok_or_else(|| issue("Missing project."))?;
+            let report = project::edit(&mut project, &fields["ops"])?;
+            let mut response =
+                json!({"edits":report,"tracks":project["tracks"].as_array().unwrap().len()});
+            if include("project") {
+                response["project"] = project;
+            }
+            response
+        }
         "normalize" => {
             let target = r
                 .opt::<[f64; 4]>("viewBox")?
                 .map(|v| svg::view_box(&format!("{} {} {} {}", v[0], v[1], v[2], v[3])))
                 .transpose()?;
-            json!({"svg":Icon::normalize(r.text("svg")?,target,r.flag("cubic")?)?.render()})
+            payload(
+                "svg",
+                Icon::normalize(r.text("svg")?, target, r.flag("cubic")?)?
+                    .render()
+                    .into(),
+            )
         }
         "check" => json!({"paths":Pair::parse(r.text("from")?,r.text("to")?)?.path_count()}),
         "fix" => {
@@ -446,11 +493,11 @@ pub fn execute(request: Value) -> Result<Value, Error> {
                 name == "reverse",
                 r.opt("points")?.unwrap_or(0),
             )?;
-            json!({"svg":icon.render()})
+            payload("svg", icon.render().into())
         }
         "animate" => r.animate(include)?,
         "morph" => r.morph(include)?,
-        "frame" => json!({"svg":r.source()?.frame(r.at()?)?}),
+        "frame" => payload("svg", r.source()?.frame(r.at()?)?.into()),
         "export" => r.export()?,
         "validate" => {
             let (frames, size, _) = r.resolution()?;
@@ -464,7 +511,12 @@ pub fn execute(request: Value) -> Result<Value, Error> {
         }
         "preview" => {
             let (frames, size, columns) = r.resolution()?;
-            json!({"png_base64":STANDARD.encode(quality::preview(&r.source()?,frames,size,columns)?)})
+            payload(
+                "png_base64",
+                STANDARD
+                    .encode(quality::preview(&r.source()?, frames, size, columns)?)
+                    .into(),
+            )
         }
         "import" => {
             let (project, warnings) = crate::import::convert(&r.0["source"])?;
@@ -474,9 +526,10 @@ pub fn execute(request: Value) -> Result<Value, Error> {
             }
             result
         }
-        "migrate" => {
-            json!({"project":serde_json::from_str::<Value>(&r.project()?.migrate()?).map_err(|e|issue(e.to_string()))?})
-        }
+        "migrate" => payload(
+            "project",
+            serde_json::from_str(&r.project()?.migrate()?).map_err(|e| issue(e.to_string()))?,
+        ),
         _ => return Err(issue("Unsupported request.")),
     };
     if selection.is_some()

@@ -69,3 +69,46 @@ Set `parent` to another track's id for nested motion. The renderer draws each pa
 For an animated clip, set `"mask": true` on a separate track. Its keyframed paths clip its descendants. Place visible artwork on child tracks, and keep at least one drawing track in the project.
 
 Trimming uses dash lengths. A zero-length dash with rounded caps can appear as a dot in an SVG viewer. Start the layer at zero opacity to hide it, as in the [checkmark](checkmark.json).
+
+## Edit a project
+
+Use [retime.json](retime.json) to scale [two-tracks.json](two-tracks.json) to 1,500 ms, change the lower track’s start and duration, and move the upper track’s second key to 40% of its local duration.
+
+```sh
+glyphtween timeline docs/two-tracks.json --ops docs/retime.json -o retimed.json --json
+glyphtween export retimed.svg --project retimed.json
+```
+
+The input is a version 2 project. For version 1 first run `glyphtween migrate old.json -o project.json`. Saved project files use compact UTF-8 JSON with a trailing newline. Existing indented JSON remains valid.
+
+Pass a file, an inline JSON array or `-` for stdin to `--ops`. The [request API](agents.md) takes `command` set to `timeline`, a `project` object and the same `ops` array. Use `fields` to select `project`, `edits` or `tracks`. The CLI’s `--json` report contains the output path and counts.
+
+Each operation is an object with an `op` and the fields below. A track reference is its string id. Indices start at 1 and refer to the current order after previous edits. Fractions use the track’s own 0–1 time range.
+
+| Operation | Fields and behavior |
+|---|---|
+| `add_track` | Append a complete track object in `track`. Use a unique id. |
+| `remove_track` | Remove `track` after removing or reparenting its children. |
+| `duplicate_track` | Append a copy of `track` with `new_id`. Children stay with their existing parent. |
+| `group_track` | Set the existing `parent` of `track`, or use `null` to make it a root. Local poses remain unchanged. |
+| `reorder_track` | Move `track` to `index` in the global list. Siblings paint in list order. |
+| `set_timing` | Set any of `start_ms`, `duration_ms` or `reverse` for `track`. A null duration ends at the project boundary. |
+| `scale_time` | Multiply the duration and each track boundary by a positive `factor`, rounding to the nearest millisecond. Initial delay stays fixed. |
+| `add_key` | Insert a complete `key` object in `track`. |
+| `set_key` | For `track` and `index`, replace any of `at`, `svg`, `pose` or `easing`. Supply the entire pose. Use null to clear easing. |
+| `remove_key` | Delete the key at `index` in `track`. Preserve the two endpoints. |
+| `copy_keys` | Copy keys `first` through `last` inclusive from `track` to track id `to`, starting at `at`. Relative spacing is preserved. Avoid time collisions. |
+| `property` | Set a numeric pose `property` on `track` using a `keys` array of `at` and `value` pairs. Include both endpoints. |
+
+For a linear track named `icon`, this keeps the shape visible and dips its opacity at 30% of the way through.
+
+```json
+[
+  {"op":"property","track":"icon","property":"opacity",
+   "keys":[{"at":0,"value":1},{"at":0.3,"value":0.4},{"at":1,"value":1}]}
+]
+```
+
+Numeric properties include transforms, opacity, fill and stroke opacity, stroke width and trim. Give translation, scale and pivot two numbers. Property edits merge key times and sample the other pose channels. They require linear intervals. A new key inside a changing SVG or color interval is rejected to preserve interpolation. Use existing key times in those intervals.
+
+A recipe accepts 1–256 operations. Each track keeps 2–256 distinct, increasing keys. Both projects must pass timeline validation. The editor limits copied payloads to 16 MiB per recipe. An operation failure identifies its one-based `command` index. Final validation failures refer to the completed recipe. No file is written on failure.

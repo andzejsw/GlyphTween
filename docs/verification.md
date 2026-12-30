@@ -1,4 +1,4 @@
-# GlyphTween 1.5 verification
+# GlyphTween 1.6 verification
 
 ## Install or check a build
 
@@ -12,7 +12,7 @@ The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci
 | macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
 | Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe run docs/inspect.json` |
 
-Expect one path and `"ok":true`. Each platform job checks the executable is smaller than 2,000,000 bytes, extracts the archive into an empty directory, verifies its checksum and uses the packaged binary to import, validate and preview [Orbit](orbit.shapeshifter). The checksum detects corruption. Use a trusted build when installing.
+Expect one path and `"ok":true`. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the CLI checksum and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.shapeshifter). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
 
 ## Reproduce the agent workflow
 
@@ -57,7 +57,7 @@ cargo test --locked --all-features --test automation
 
 Run `cargo test --locked --test svg_import --test vector_import --test android` to check the [XML workflows](xml.md). The optional AAPT2 test also exercises animated clipping, native trims, fractional timing, bounce and imported drawables. The [SDK instructions](../README.md#export-for-an-app-or-game) explain how to run it.
 
-For 1.5 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2.
+For 1.6 we tested the five [ShapeShifter demos at c6382eb](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0/public/demos). All five imported, exported to both VectorDrawable and AnimatedVectorDrawable, and compiled and linked with AAPT2.
 
 For each project we sampled nine evenly spaced times including both endpoints. At each time we exported a static VectorDrawable, re-imported it and rendered both versions to 128 px PNGs with GlyphTween. All 45 image pairs matched byte for byte. This checks the conversion within GlyphTween. Neither AAPT2 nor these samples verify playback on Android hardware.
 
@@ -80,3 +80,21 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 - Import covers a [subset of ShapeShifter formats 1–3](import.md). Two of five upstream samples raised review findings.
 - The Android SDK check compiles and links XML resources with AAPT2. Playback on a device requires separate testing.
 - See the [SVG input and export restrictions](../README.md) for path, style and target requirements.
+
+## Compare size and performance
+
+Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
+
+From the v1.6 source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+
+On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,627,648 to 1,609,216 bytes and the MCP build from 1,637,888 to 1,619,968 bytes. The five workloads below produced identical responses.
+
+| Batch | v1.5 ms | v1.6 ms |
+|---|---:|---:|
+| 256 play-to-pause repairs | 17.1 | 17.0 |
+| 160 sun-to-moon round trips | 58.2 | 58.1 |
+| 24 validated morphs | 153.3 | 151.0 |
+| 128 exports of 32 SVG frames | 35.6 | 35.0 |
+| 10 nine-frame previews | 89.8 | 90.0 |
+
+Compact saved projects keep all keys and values. The [play cycle](alignment.md#align-a-sequence) went from 1,869 to 1,670 bytes with default timing. Importing [Orbit](orbit.shapeshifter) produced 2,518 bytes, down from 3,701. Existing projects still load with or without indentation.

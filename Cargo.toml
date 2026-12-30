@@ -1,6 +1,6 @@
 [package]
 name = "glyphtween"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 license = "MIT"
 description = "Prepare, animate and validate SVG icons offline with a Rust CLI and JSON API"
@@ -14,14 +14,14 @@ mcp = []
 
 [dependencies]
 base64 = "0.22"
-kurbo = "0.11"
+kurbo = "0.13"
 lexopt = "0.3"
 roxmltree = "0.21"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
-svgtypes = "0.15"
+svgtypes = "0.16"
 tempfile = { version = "3", default-features = false }
-resvg = { version = "0.45", default-features = false }
+resvg = { version = "0.46", default-features = false }
 
 [profile.release]
 opt-level = "z"

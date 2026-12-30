@@ -25,9 +25,16 @@ fn request(mut reader: impl Read, path: &Path) -> Result<Json, Error> {
             "Limit JSON input to 16 MiB.",
         ));
     }
-    // PowerShell can prepend a UTF-8 byte order mark.
-    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes);
-    serde_json::from_slice(bytes)
+    parse(&bytes)
+}
+
+// Use the same UTF-8 decoder for the CLI and MCP transports. PowerShell
+// can prepend a byte order mark.
+pub(crate) fn parse(bytes: &[u8]) -> Result<Json, Error> {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
+    let data = std::str::from_utf8(bytes)
+        .map_err(|_| Error::invalid("INVALID_JSON", "Use UTF-8 for JSON input."))?;
+    serde_json::from_str(data)
         .map_err(|e| Error::invalid("INVALID_JSON", format!("Check the JSON input. {e}")))
 }
 

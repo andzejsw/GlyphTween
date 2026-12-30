@@ -1,6 +1,6 @@
 # Integration contract
 
-GlyphTween 0.14 is a preview. This is the compatibility baseline for 1.0. Pin a commit for reproducible output and cache schemas by executable version and feature set. See [verification](verification.md) for platform checks and installation from source.
+GlyphTween 1.0 is the first stable release. The JSON response version stays at 1 and native project versions 1 and 2 remain supported. Earlier 1.x labels in Git history were development builds. Use a commit hash to identify them. Pin a commit for reproducible output and cache schemas by executable version and feature set. See [verification](verification.md) for platform checks and installation from source.
 
 ## What an agent can depend on
 
@@ -12,7 +12,7 @@ GlyphTween 0.14 is a preview. This is the compatibility baseline for 1.0. Pin a 
 | Rust | `execute(Value) -> Result<Value, Error>` uses `serde_json::Value`. `error_report(&Error)` creates the machine diagnostic. `schema()`, `command_schema(&str)` and `project_schema()` provide discovery. `run_cli()` reads process arguments and returns an exit code. |
 | MCP | Enable the `mcp` Cargo feature. Use the single `glyphtween` tool over stdio with the 2025-11-25 or 2025-06-18 handshake. Tool arguments follow the same request schema. Distinguish protocol errors from an operation returning `ok:false`. |
 
-For new commands, properties, formats and operation names, query `capabilities`. Consumers should tolerate additions and changes in order. Human hints, whitespace, exact SVG serialization, numeric rounding and heuristic repair choices can change. Preview releases can correct behavior that would generate invalid output. Check likely failure modes using [sampled validation](../README.md#check-motion-and-generate-previews).
+For new commands, properties, formats and operation names, query `capabilities`. Consumers should tolerate additions and changes in order. Human hints, whitespace, exact SVG serialization, numeric rounding and heuristic repair choices can change. The 1.x series preserves the documented interfaces while allowing corrections to invalid output. Check likely failure modes using [sampled validation](../README.md#check-motion-and-generate-previews).
 
 The optional v2 field `generated_fades` records creation history. It survives timeline edits even if an edit later removes the faded layer. Older readers may reject this field. Older projects have no record of generated fades. Use [strict fidelity](agents.md#plan-a-small-edit) when rebuilding from source artwork.
 

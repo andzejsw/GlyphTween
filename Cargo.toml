@@ -1,6 +1,6 @@
 [package]
 name = "glyphtween"
-version = "0.14.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 description = "Prepare, animate and validate SVG icons offline with a Rust CLI and JSON API"

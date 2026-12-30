@@ -6,7 +6,9 @@ From a source checkout, `cargo install --path . --locked` builds the default CLI
 
 The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) automatically tests and builds the default CLI for Windows x64 and Linux x64 on pushes to `main` and on pull requests. To check macOS arm64, open **Actions → Build and test → Run workflow**, select the branch and choose `macos`. The manual choices also include `linux-windows` and `all`. A Mac-only run uses the same checks and artifact steps as the other platforms, with Linux-specific checks reserved for Linux.
 
-Choose the artifact matching your system from a successful run. Unpack the download and its `.tar.gz` archive. From the directory containing `SHA256SUMS`, check the executable before use.
+[Download a GitHub Release](https://github.com/andzejsw/GlyphTween/releases/tag/v1.0.0) for Windows x64 (ZIP) or Linux x64 (tar.gz). Both include MCP. For a development build, download a successful job's artifact and unpack the outer GitHub Actions ZIP first.
+
+To check the whole release archive, download `SHA256SUMS` from the same release. Compare the matching entry with `Get-FileHash .\glyphtween-v1.0.0-windows-x86_64.zip` in PowerShell or `sha256sum glyphtween-v1.0.0-linux-x86_64.tar.gz` on Linux. Then extract the archive and open its versioned folder. The `SHA256SUMS` file inside that folder covers the executable.
 
 | Platform | Checksum command | Test command |
 |---|---|---|
@@ -14,7 +16,7 @@ Choose the artifact matching your system from a successful run. Unpack the downl
 | macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
 | Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe run docs/inspect.json` |
 
-Expect one path and `"ok":true`. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the CLI checksum and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.json). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
+Expect one path and `"ok":true`. Run `glyphtween capabilities` and check for `"mcp":true` before connecting an agent. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the executable checksum, compares a real MCP morph with the CLI result and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.json). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
 
 ## Reproduce the agent workflow
 
@@ -101,7 +103,7 @@ For Android, the SDK test compiled and linked the resources. A separate playback
 
 The lockfile contains 69 third-party packages across target and build configurations, unchanged from 0.13. Compare `cargo metadata --locked --format-version 1` against the [RustSec advisory database snapshot](https://github.com/RustSec/advisory-db/tree/3231c6234257742c4c9db43aa07cf9eaad7f9279). The review found no affected locked versions among 15 advisories matching package names. Repeat the check before distribution because advisories change.
 
-The metadata review found MIT options for most dependencies. Retain the applicable BSD notices for `arrayref`, `tiny-skia` and `tiny-skia-path`, Unicode terms for `unicode-ident` and Zlib terms for `zlib-rs`. For two registry archives the review checked upstream license text at the recorded revisions of [iKeySort](https://github.com/iShape-Rust/iKeySort/blob/688424e09b7758d04e62e350160d164c7384f54b/LICENSE) and [iOverlay](https://github.com/iShape-Rust/iOverlay/blob/84c5fb14931eebbdcf52175daa81b206fadbdfce/LICENSE-MIT). Collect the applicable license texts and notices alongside any future distribution.
+The metadata review found MIT options for most dependencies. Retain the applicable BSD notices for `arrayref`, `tiny-skia` and `tiny-skia-path`, Unicode terms for `unicode-ident` and Zlib terms for `zlib-rs`. For two registry archives the review checked upstream license text at the recorded revisions of [iKeySort](https://github.com/iShape-Rust/iKeySort/blob/688424e09b7758d04e62e350160d164c7384f54b/LICENSE) and [iOverlay](https://github.com/iShape-Rust/iOverlay/blob/84c5fb14931eebbdcf52175daa81b206fadbdfce/LICENSE-MIT). The packaging step gathers dependency notices in `THIRD_PARTY_LICENSES.txt` and copies the Rust standard library notices into the binary archives.
 
 ## Independent icon samples
 
@@ -127,7 +129,7 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 
 Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
 
-From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+From the source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is used for benchmarking and CI packaging. The executable runs without it. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
 ### v0.14 preview
 

@@ -193,7 +193,7 @@ fn main() {
 
 ## Optional MCP server
 
-From the checkout, install with `cargo install --path . --locked --features mcp`. Configure a stdio client to launch the installed executable with the single argument `mcp`. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
+Both [GitHub release downloads](https://github.com/andzejsw/GlyphTween/releases/tag/v1.0.0) include MCP. From the checkout, install with `cargo install --path . --locked --features mcp`. Configure a stdio client to launch the installed executable with the single argument `mcp`. Use a client supporting the 2025-11-25 or 2025-06-18 initialization handshake.
 
 ```json
 {

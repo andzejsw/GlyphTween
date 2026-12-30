@@ -67,17 +67,17 @@ jobs:
           test -f "$ANDROID_JAR"
           cargo test --locked --test android -- --ignored
 
-      - name: Measure optional MCP executable size
+      - name: Measure CLI-only executable size
         shell: bash
         run: |
           set -euo pipefail
-          cargo build --locked --release --features mcp
+          cargo build --locked --release
           bin=target/release/glyphtween
           if [[ "$RUNNER_OS" == Windows ]]; then bin+=.exe; fi
           size=$(wc -c < "$bin")
-          echo "MCP · $size bytes" >> "$GITHUB_STEP_SUMMARY"
-      - name: Build release
-        run: cargo build --release --locked
+          echo "CLI only · $size bytes" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build release with MCP
+        run: cargo build --release --locked --features mcp
 
       - name: Measure size and prepare artifact
         id: package
@@ -89,27 +89,17 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then name=glyphtween.exe; fi
           bin="target/release/$name"
           size=$(wc -c < "$bin")
-          echo "$host · $size bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "$host with MCP · $size bytes" >> "$GITHUB_STEP_SUMMARY"
           "$bin" check examples/play.svg examples/pause.svg --json
           "$bin" animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
           "$bin" animate examples/play.svg examples/pause.svg --duration 300
           "$bin" frame --at 0.5 -o halfway.svg
           "$bin" export exported.svg
           cmp animation.svg exported.svg
-          mkdir dist
-          cp "$bin" LICENSE README.md AGENTS.md dist/
-          cp -r examples docs dist/
-          cd dist
-          if [[ "$RUNNER_OS" == macOS ]]; then
-            shasum -a 256 "$name" > SHA256SUMS
-          else
-            sha256sum "$name" > SHA256SUMS
-          fi
-          tar -czf "../glyphtween-$host.tar.gz" .
-          cd ..
-          mkdir unpacked
-          tar -xzf "glyphtween-$host.tar.gz" -C unpacked
-          cd unpacked
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" .github/scripts/package.py "$host" target/distribution
+          cd target/distribution/unpacked/glyphtween-*/
           if [[ "$RUNNER_OS" == macOS ]]; then
             shasum -a 256 -c SHA256SUMS
           else
@@ -159,8 +149,6 @@ jobs:
           "./$name" animate examples/play.svg examples/pause.svg --easing accelerate-decelerate --duration 350 --project eased.json
           "./$name" export web.zip --format web --project eased.json --json
           "./$name" export frames.zip --format zip --project eased.json --fps 24 --json
-          python=python3
-          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
           "$python" - <<'PY'
           import json
           from zipfile import ZipFile
@@ -180,5 +168,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: glyphtween-${{ steps.package.outputs.host }}
-          path: glyphtween-*.tar.gz
+          path: |
+            target/distribution/glyphtween-*.tar.gz
+            target/distribution/glyphtween-*.zip
           if-no-files-found: error

@@ -5,9 +5,9 @@
 
 Animate SVG icons from a terminal, a coding agent or a build script. GlyphTween is a Rust CLI and library that runs offline without a browser. It can repair mismatched paths, build layered timelines, check motion and export assets.
 
-**Release status** — GlyphTween 0.14.0 is a preview. The first stable release will be 1.0. Earlier 1.x labels in Git history identify development builds. Use a commit hash to identify those builds. The numbering change preserves native projects and the JSON API.
+**[Download GlyphTween v1.0.0](https://github.com/andzejsw/GlyphTween/releases/tag/v1.0.0)** for Windows x64 or Linux x64. Both builds include the CLI and the [MCP server](docs/agents.md#optional-mcp-server). No Rust installation is needed to run them.
 
-In 0.14 an agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
+An agent can [morph groups, find a hold and split a drawing into tracks](docs/project-artwork.md), [fit or simplify a curve](docs/geometry.md#fit-and-simplify-a-contour) and [check fidelity after reopening a project](docs/agents.md#plan-a-small-edit). See the [integration contract and troubleshooting guide](docs/compatibility.md) before upgrading an automation.
 
 ![A looping preview alongside five samples of play to pause, menu to close, and plus to minus](docs/gallery.svg)
 
@@ -79,17 +79,21 @@ For [layer operations](docs/project-artwork.md), select existing track IDs to mo
 
 ## Try it locally
 
+Download the ZIP for Windows or the tarball for Linux. Extract the archive and open a terminal in the extracted folder. Run `./glyphtween --version` on Linux or `.\glyphtween.exe --version` in PowerShell. Use that same local path in the examples below, or put the executable on your PATH. See [verification](docs/verification.md) for checksums and a smoke test.
+
+### Build from source
+
 With [stable Rust](https://rustup.rs/) and Git installed, run the following commands.
 
 ```sh
-git clone https://github.com/andzejsw/GlyphTween.git
+git clone --branch v1.0.0 https://github.com/andzejsw/GlyphTween.git
 cd GlyphTween
-cargo install --path . --locked
+cargo install --path . --locked --features mcp
 glyphtween check examples/play.svg examples/pause.svg --json
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
 ```
 
-You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) tests and builds Windows and Linux binaries on pushes to `main` and on pull requests. For an Apple Silicon binary, choose **Run workflow** and select `macos`. Each successful job reports the uncompressed CLI and MCP executable sizes in bytes and uploads the CLI, examples and a SHA-256 checksum.
+Omit `--features mcp` to build the CLI alone. From a checkout, use `cargo run --locked --features mcp --` in place of `glyphtween`. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) tests the downloadable builds on Windows and Linux. macOS is available as an on-demand CI check.
 
 | Transition | Source | Target | 300 ms export |
 |---|---|---|---|

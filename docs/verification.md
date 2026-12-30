@@ -4,7 +4,9 @@
 
 From a source checkout, `cargo install --path . --locked` builds the default CLI. Add `--features mcp` if you need the stdio server. Neither build needs a browser. The tool works offline once installed.
 
-The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) packages the default CLI for Windows x64, Linux x64 and macOS arm64. Choose the artifact matching your system from a successful run. Unpack the download and its `.tar.gz` archive. From the directory containing `SHA256SUMS`, check the executable before use.
+The [build workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) automatically tests and builds the default CLI for Windows x64 and Linux x64 on pushes to `main` and on pull requests. To check macOS arm64, open **Actions → Build and test → Run workflow**, select the branch and choose `macos`. The manual choices also include `linux-windows` and `all`. A Mac-only run uses the same checks and artifact steps as the other platforms, with Linux-specific checks reserved for Linux.
+
+Choose the artifact matching your system from a successful run. Unpack the download and its `.tar.gz` archive. From the directory containing `SHA256SUMS`, check the executable before use.
 
 | Platform | Checksum command | Test command |
 |---|---|---|

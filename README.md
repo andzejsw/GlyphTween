@@ -80,7 +80,7 @@ glyphtween check examples/play.svg examples/pause.svg --json
 glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
 ```
 
-You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) builds binaries for Windows, Linux and macOS. Each successful job reports the uncompressed CLI and MCP executable sizes in bytes and uploads the CLI, examples and a SHA-256 checksum.
+You can also run `cargo run --locked --` in place of `glyphtween` from the checkout. The [CI workflow](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml) tests and builds Windows and Linux binaries on pushes to `main` and on pull requests. For an Apple Silicon binary, choose **Run workflow** and select `macos`. Each successful job reports the uncompressed CLI and MCP executable sizes in bytes and uploads the CLI, examples and a SHA-256 checksum.
 
 | Transition | Source | Target | 300 ms export |
 |---|---|---|---|

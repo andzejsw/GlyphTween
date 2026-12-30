@@ -149,7 +149,7 @@ pub(super) fn preflight(r: &Request, project: Animation) -> Result<Value, Error>
         Animation::Simple(..) => json!([]),
         Animation::Multi(timeline) => timeline.fidelity(format, &r.0["project"]),
     });
-    match r.export(project, true) {
+    match r.export(&project, true) {
         Ok(_) => {
             let mut result = json!({"format":format,"compatible":true});
             if let Some(notes) = fidelity {

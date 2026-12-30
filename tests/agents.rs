@@ -218,3 +218,97 @@ fn selected_operations_preserve_their_constraints() {
         1
     );
 }
+
+#[test]
+fn create_and_export_share_targets_without_ambiguous_payload_keys() {
+    let a = include_str!("../examples/play.svg");
+    let b = include_str!("../examples/pause.svg");
+    for command in ["animate", "morph"] {
+        let mut req = json!({"command":command,"from":a,"to":b,"format":"avd","duration_ms":225});
+        let single = run(req.clone());
+        assert!(
+            single["xml"]
+                .as_str()
+                .unwrap()
+                .contains("android:duration=\"225\"")
+        );
+        assert!(!single.as_object().unwrap().contains_key("project"));
+        assert!(single.get("svg").is_none());
+        let formats = json!([
+            "svg",
+            "avd",
+            "vector",
+            "sheet",
+            "svg-frames",
+            "png-frames",
+            "zip",
+            "web"
+        ]);
+        req.as_object_mut().unwrap().remove("format");
+        req["formats"] = formats.clone();
+        req["fields"] = json!(["outputs", "project"]);
+        let multi = run(req);
+        assert_eq!(multi["outputs"]["avd"], single["xml"]);
+        let project = &multi["project"];
+        assert!(project.is_object());
+        let mut q = json!({"command":"export","project":project,"formats":formats});
+        assert_eq!(run(q.clone())["outputs"], multi["outputs"]);
+        for (format, key) in [
+            ("svg", "svg"),
+            ("avd", "xml"),
+            ("vector", "xml"),
+            ("sheet", "svg"),
+            ("svg-frames", "frames"),
+            ("png-frames", "frames"),
+            ("zip", "zip_base64"),
+            ("web", "zip_base64"),
+        ] {
+            let direct = run(json!({"command":"export","project":project,"format":format}));
+            assert!(!direct[key].is_null());
+            assert_eq!(multi["outputs"][format], direct[key], "{command} {format}");
+        }
+        q["summary"] = true.into();
+        assert_eq!(run(q), json!({"ok":true,"version":1,"formats":formats}));
+    }
+}
+
+#[test]
+fn invalid_formats_and_strict_fidelity_cannot_be_hidden_by_summary() {
+    for mut args in [
+        json!({"formats":[]}),
+        json!({"formats":[null]}),
+        json!({"format":false}),
+        json!({"formats":["avd","avd"]}),
+        json!({"formats":["unknown"]}),
+        json!({"formats":["svg"],"format":"avd"}),
+        json!({"formats":["sheet"],"frames":2}),
+    ] {
+        args["command"] = "export".into();
+        args["project"] = project();
+        args["summary"] = true.into();
+        assert_eq!(execute(args).unwrap_err().code, "INVALID_REQUEST");
+    }
+    let mut q = json!({"command":"morph","from":include_str!("../examples/play.svg"),
+        "to":include_str!("../examples/pause.svg"),"strict_fidelity":true,"summary":true,
+        "easing":"bounce","formats":["avd"]});
+    let ok = run(q.clone());
+    assert_eq!(ok["valid"], true);
+    assert!(ok.get("outputs").is_none());
+    q["formats"] = json!(["avd", "svg"]);
+    assert_eq!(execute(q).unwrap_err().code, "FIDELITY_LOSS");
+}
+
+#[test]
+fn short_references_cover_export_targets() {
+    for name in run(json!({"command":"capabilities"}))["formats"]
+        .as_array()
+        .unwrap()
+    {
+        let text = spec(name.as_str().unwrap()).unwrap();
+        assert!(text.contains("glyphtween morph"));
+        assert!(text.len() < 230);
+        assert_eq!(run(json!({"command":"spec","topic":name}))["text"], text);
+    }
+    assert!(spec("avd").unwrap().contains("-o icon.xml"));
+    assert!(spec("formats assets").unwrap().contains("store_asset"));
+}

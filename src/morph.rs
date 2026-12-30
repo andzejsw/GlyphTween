@@ -1,5 +1,5 @@
 //! One-shot morphing with optional validation of the actual SVG before writing.
-use crate::{Error, HELP, edits, project, quality, svg, usage};
+use crate::{Error, HELP, edits, exports, project, quality, svg, usage};
 use lexopt::prelude::*;
 use serde_json::json;
 use std::num::NonZeroU32;
@@ -24,6 +24,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let mut inputs = Vec::<PathBuf>::new();
     let (mut output, mut duration, mut easing, mut map) = (None, None, None, None);
     let mut align = None;
+    let mut format = None;
     let mut strict_fidelity = false;
     let (mut frames, mut size) = (None, None);
     let (mut auto, mut validate, mut strict, mut force, mut machine) =
@@ -36,6 +37,9 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             }
             Long("duration") if duration.is_none() => {
                 duration = Some(args.value()?.parse::<NonZeroU32>()?.get())
+            }
+            Long("format") if format.is_none() => {
+                format = Some(exports::Format::parse(&args.value()?.string()?)?)
             }
             Long("easing") if easing.is_none() => easing = Some(args.value()?.string()?),
             Long("map") if map.is_none() => map = Some(edits::mapping(args.value()?.string()?)?),
@@ -58,7 +62,7 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let [a, b] = inputs.as_slice() else {
         return Err(usage("Provide two SVG files."));
     };
-    let output = output.ok_or_else(|| usage("Specify the output SVG with -o."))?;
+    let output = output.ok_or_else(|| usage("Specify the output with -o."))?;
     if !(validate || strict) && (frames.is_some() || size.is_some()) {
         return Err(usage("Use --validate or --strict with --frames or --size."));
     }
@@ -80,12 +84,12 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     .require_fidelity(strict_fidelity)?;
     let spec = motion.sequence(duration.unwrap_or(300), 0, false, false, easing);
     let timeline = spec.compile()?;
-    timeline.require_fidelity(strict_fidelity, "svg")?;
-    let mut svg = timeline.animate();
+    let animation = project::Animation::Multi(timeline);
+    let mut prepared_svg = None;
     let mut result = json!({"ok":true,"version":1,"repairs":repairs});
     if validate || strict {
-        let valid;
-        (svg, valid) = assess(svg, frames, size, &mut warnings)?;
+        let (source, valid) = assess(animation.animate(), frames, size, &mut warnings)?;
+        prepared_svg = Some(source);
         result["valid"] = json!(valid);
         if strict && !valid {
             return Err(Error::unsupported(
@@ -97,7 +101,14 @@ pub(crate) fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             ));
         }
     }
-    project::write(&output, &svg, force)?;
+    exports::direct(
+        &output,
+        &animation,
+        format,
+        force,
+        strict_fidelity,
+        prepared_svg,
+    )?;
     if machine {
         result["warnings"] = json!(warnings);
         result["output"] = json!(output.to_string_lossy());

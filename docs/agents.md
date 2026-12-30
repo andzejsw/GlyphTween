@@ -90,7 +90,7 @@ Use `edit_paths` with `index` to change one key. A point edit produces cubic geo
 
 ## Keep replies small
 
-The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `capabilities`, `describe`, `inspect`, `points`, `measure`, `edit`, `timeline`, `fix`, `animate`, `morph`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
+The optional `fields` array works in `run`, individual batch items, Rust and MCP calls. Choose one or more distinct names from the command's result fields in the table below. This applies to `capabilities`, `describe`, `inspect`, `points`, `measure`, `edit`, `timeline`, `fix`, `animate`, `morph`, `export`, `import`, `score` and `validate`. The response always includes `version` and `ok`. `score`, `validate` and `morph` also keep `valid`. Failures keep the complete diagnostic. Omit `fields` for each command’s default result.
 
 - Use `"fields":["project","warnings"]` when you plan to adjust the timing.
 - Use `"fields":["svg","warnings"]` for the finished animation, as in [compact.json](compact.json).
@@ -122,6 +122,27 @@ When a local file is the goal, the CLI avoids sending SVG data back to the model
 | File CLI with `--validate -o target/day-night.svg --json` | 55 |
 | In-memory `"fields":["repairs","warnings"]` | 48 |
 | In-memory `"fields":["valid"]` | 13 |
+
+## Direct and multiple exports
+
+Version 1.1.1 adds direct export to `animate` and `morph`. With `-o`, the CLI infers `avd` from `.xml` and `zip` from `.zip`, ignoring case. Any other suffix selects SVG. Use `--format` to override inference. Without `-o`, `animate` still writes a project. The separate `export` command still defaults to SVG. Run `glyphtween spec avd` or substitute any of the eight format names for a short example.
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg -o icon.xml
+glyphtween morph examples/plus.svg examples/minus.svg --format png-frames -o frames
+```
+
+Direct exports use the encoder defaults. For a static `vector` this means the first frame. Use a project with `export` to customize frame count, resolution, layout or frame time. For `morph`, `--frames` and `--size` still control validation. Validation samples the SVG motion before writing. Android export also checks that the target can represent the animation. `--strict-fidelity` checks the selected target, including support for native Android easing.
+
+In JSON and MCP, set `format` to request one artifact from `animate`, `morph` or `export`. Read `xml` for `avd` and `vector`, `svg` for `sheet` and `svg`, `zip_base64` for `web` and `zip`, and `frames` for sequences. With an explicit target, `animate` omits the inline project unless `fields` requests it. Without a target, existing response defaults are unchanged.
+
+Use `formats` for multiple artifacts from one compiled timeline. Read `outputs` by format name, including `outputs.avd` and `outputs.svg` in this example. The example uses compatible paths and the default 300 ms linear easing.
+
+```json
+{"command":"animate","from":"<svg viewBox='0 0 24 24'><path d='M4 4L20 4L12 20Z'/></svg>","to":"<svg viewBox='0 0 24 24'><path d='M4 20L20 20L12 4Z'/></svg>","formats":["svg","avd"]}
+```
+
+Supply one to eight distinct format names. The combined artifact data is limited to 32 MiB before JSON escaping. If any target fails, the request returns an error without partial results. Use one `format` for custom export options. `summary:true` omits artwork and still checks the requested targets. To receive a project alongside multiple artifacts, request `fields:["project","outputs","warnings"]` on creation.
 
 ## Generate, repair and verify
 
@@ -163,13 +184,13 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | [`outline`](path-ops.md) | `svg` with at least one visible stroke | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |
-| `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences and `strict_fidelity` | `svg`, `project`, `warnings` |
+| `animate` | `from` and `to`, or a `keyframes` array of SVG strings, optional `states` for automatic sequences and `strict_fidelity` | `svg`, `project`, `warnings` by default, or requested artifacts |
 | `morph` | `from`, `to`, optional `strict_fidelity` | `svg`, `repairs`, `warnings`, `valid`, optional `project` |
 | `frame` | `project` or `svg`, `at` | Static `svg` |
 | [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at`, `key_aware` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, optional `sampling` and `project` |
 | [`validate`](key-quality.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `key_aware` | `valid`, counts and `warnings`. With `key_aware` on v2 projects, `sampling`, `findings` and `total_findings` |
 | `preview` | `project` or `svg` | `png_base64` |
-| `export` | `project`, optional `format` and `strict_fidelity` | `svg`, `xml`, `zip_base64` or `frames` (PNG frames use base64) |
+| `export` | `project`, optional `format` or `formats` and `strict_fidelity` | `svg`, `xml`, `zip_base64`, `frames` or `outputs` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
 | `import` | `source` as a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
 
@@ -236,6 +257,7 @@ Choose `summary:true` for a status report. You can also choose exact result fiel
 | capabilities | Commands, formats, MCP support |
 | animate, import | Warnings |
 | morph | Validity, warnings, repairs |
+| export | Format name or list |
 | timeline | Counts, changes and any suggested operations |
 | validate | Validity, frames, warnings and total findings when available |
 | score | Score, validity, total findings and repair status |
@@ -259,12 +281,30 @@ When `ok`, `valid` and `compatible` are true, read `svg`, `xml`, `frames` or `zi
 
 Launch the MCP-enabled executable with arguments `["mcp","--compact"]`. The same `glyphtween` tool advertises argument names and basic types. The server still checks the full request. Use plain `mcp` for full discovery and the stateless JSON contract. The following extensions require compact mode.
 
-1. Pass a real project object to `describe` with `remember:true`. Read `project_id` and `revision`. You can also remember output from `animate`, `morph`, `import`, `migrate`, `timeline` or `pipeline`. A remembered morph or animation omits inline artwork by default. Request it through `fields` when needed.
+1. Pass a real project object to `describe` with `remember:true`. Read `project_id` and `revision`. You can also remember output from `animate`, `morph`, `import`, `migrate`, `timeline` or `pipeline`. A remembered morph or animation omits artwork by default. Explicit `format` or `formats` requests return the requested artifacts with the handle, unless `summary` or `fields` omits them.
 2. Replace the inline project with both returned values on later calls. For example, if they are `p1` and `1`, send `{"command":"timeline","project_id":"p1","revision":1,"ops":[{"op":"scale_time","factor":1.5}]}`. Successful timeline edits and pipelines with edits advance the revision. Read the new revision. Dry runs, suggestions and failed checks leave it unchanged.
 3. For an image-aware client, send `{"command":"preview","project_id":"p1","revision":2,"image":true,"frames":5}`. Parse the JSON receipt in `content[0].text` and display the PNG from `content[1]`. Omit `image` for the regular base64 JSON reply.
 4. Send `get_project` with both values to retrieve the latest project before closing the session. Use `drop_project` with the same values to delete the entry. Neither operation accepts other arguments.
 
 References belong to one server process. Discard client references after reconnecting. The server retains up to 16 projects and 16 MiB of serialized project data. It removes entries idle for 15 minutes on the next compact request. Handle `STALE_REVISION` by checking the most recent response before retrying. For `UNKNOWN_PROJECT`, reload your saved project. For `PROJECT_LIMIT`, drop an unused entry or use stateless calls. No command reads files from a request.
+
+## Reuse artwork in compact MCP
+
+With `glyphtween mcp --compact` in 1.1.1, store static artwork once. Send these as separate tool calls. Use the actual `asset_id` values from the first two replies in place of `a1` and `a2`.
+
+```json
+{"command":"store_asset","svg":"<svg viewBox='0 0 24 24'><path d='M4 4L20 4L12 20Z'/></svg>"}
+```
+```json
+{"command":"store_asset","svg":"<svg viewBox='0 0 24 24'><path d='M4 20L20 20L12 4Z'/></svg>"}
+```
+```json
+{"command":"morph","from_id":"a1","to_id":"a2","formats":["svg","avd"],"remember":true}
+```
+
+Use `asset_id` in place of a single `svg` argument, or mix one endpoint ID with inline artwork at the other endpoint. For Android VectorDrawable XML, use `source` in place of `svg` when storing. The server imports a static frame and checks that it can be normalized. Use `import` with `remember:true` when editable groups, clips or timing are needed. Reusable assets support the normalizer's SVG subset.
+
+Assets are immutable. Repeated morphs can reuse normalized cubic geometry. A different target viewport requires fitting the second icon again. References are private to the server process, expire after 15 idle minutes, and are limited to 32 assets and 8 MiB of source plus normalized SVG. Send `{"command":"drop_asset","asset_id":"a1"}` to free one. On `UNKNOWN_ASSET`, store the original artwork again. On `ASSET_LIMIT`, drop unused assets. Project handles are independent.
 
 ## Measure text use
 

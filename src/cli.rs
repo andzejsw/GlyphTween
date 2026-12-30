@@ -32,8 +32,8 @@ Usage:
                    [--retries 1..4 [-o BETTER.json [--force]]] [--json]
   glyphtween normalize INPUT.svg -o OUT.svg [--view-box 'X Y W H'] [--cubic]
   glyphtween check FROM.svg TO.svg [--json]
-  glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT.svg | --project FILE]
-  glyphtween morph FROM.svg TO.svg -o OUT.svg [--auto] [--duration MS] [--validate | --strict] [--json]
+  glyphtween animate FROM.svg TO.svg [MORE.svg ...] [--auto] [--duration MS] [-o OUT [--format FORMAT] | --project FILE]
+  glyphtween morph FROM.svg TO.svg -o OUT [--format FORMAT] [--auto] [--duration MS] [--validate | --strict] [--json]
   glyphtween migrate INPUT.json -o PROJECT.json
   glyphtween import ICON.xml|ICON.svg -o PROJECT.json [--json]
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1] [--align FILE]
@@ -76,11 +76,12 @@ Options:
                       for two inputs with fix, morph or animate --auto
   --states FILE       Maps and pins per input for animate --auto with 3+ icons
   --map ORDER         Target path order (1-based, with fix, morph or animate --auto)
-  --validate          Check the SVG before writing it with morph (13 samples)
+  --validate          Check the motion before writing it with morph (13 samples)
   --strict            Fail on validation findings, preserving existing morph output
   -h, --help          Show this help
   -V, --version       Show the version
 
+For morph and animate -o, .xml selects avd, .zip selects zip, otherwise svg. --format overrides.
 Without -o, animate saves a self-contained project for export and frame.";
 
 pub(crate) fn usage(message: &str) -> Error {
@@ -254,10 +255,14 @@ fn run() -> Result<(), Error> {
     let mut map = None;
     let mut align = None;
     let mut states = None;
+    let mut format = None;
 
     while let Some(arg) = args.next()? {
         match arg {
             Value(file) => files.push(file.into()),
+            Long("format") if command == "animate" && format.is_none() => {
+                format = Some(exports::Format::parse(&args.value()?.string()?)?)
+            }
             Long("loop") if command == "animate" && !repeat => repeat = true,
             Long("reverse") if command == "animate" && !reverse => reverse = true,
             Long("delay") if command == "animate" && delay.is_none() => {
@@ -310,6 +315,9 @@ fn run() -> Result<(), Error> {
         }
     }
 
+    if format.is_some() && out.is_none() {
+        return Err(usage("Use --format with --output."));
+    }
     if command == "animate" && project.is_some() && out.is_some() {
         return Err(usage("Choose either --project or --output."));
     }
@@ -367,15 +375,22 @@ fn run() -> Result<(), Error> {
                 }
                 _ => None,
             };
+            let write_direct = |file: PathBuf, animation| {
+                exports::direct(&file, &animation, format, force, strict_fidelity, None)?;
+                eprintln!("Wrote {}", file.display());
+                Ok(())
+            };
             if !repeat
                 && !reverse
                 && easing.is_none()
                 && delay.is_none()
-                && let Some(Motion::Pair(pair)) = &motion
+                && let Some(Motion::Pair(pair)) = motion
             {
                 match out {
-                    Some(file) => (file, pair.animate(duration.get())),
-                    None => (project, project::snapshot(pair, duration)?),
+                    Some(file) => {
+                        return write_direct(file, project::Animation::Simple(pair, duration));
+                    }
+                    None => (project, project::snapshot(&pair, duration)?),
                 }
             } else {
                 let spec = match motion {
@@ -392,11 +407,11 @@ fn run() -> Result<(), Error> {
                     ),
                 };
                 let motion = spec.compile()?;
-                motion.require_fidelity(strict_fidelity, "svg")?;
-                match out {
-                    Some(file) => (file, motion.animate()),
-                    None => (project, project::encode(&spec)?),
+                if let Some(file) = out {
+                    return write_direct(file, project::Animation::Multi(motion));
                 }
+                motion.require_fidelity(strict_fidelity, "svg")?;
+                (project, project::encode(&spec)?)
             }
         }
         ("migrate", [file]) => (

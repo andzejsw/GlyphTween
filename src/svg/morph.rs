@@ -86,13 +86,31 @@ impl Prepared {
 }
 pub(crate) use states::many;
 
+/// Cubic geometry for the exact SVG inputs resolved by the current session.
+#[derive(Default, Clone, Copy)]
+pub(crate) struct Cached<'a> {
+    pub from: Option<&'a super::Icon>,
+    pub to: Option<&'a super::Icon>,
+    pub svg: Option<&'a super::Icon>,
+}
+
 pub(crate) fn prepare(
     from: &str,
     to: &str,
     map: Option<&[usize]>,
     guide: &super::Guidance,
 ) -> Result<Prepared, Error> {
-    match Pair::repair(from, to, map, guide) {
+    prepare_cached(from, to, map, guide, Cached::default())
+}
+
+pub(crate) fn prepare_cached(
+    from: &str,
+    to: &str,
+    map: Option<&[usize]>,
+    guide: &super::Guidance,
+    cached: Cached<'_>,
+) -> Result<Prepared, Error> {
+    match Pair::repair_cached(from, to, map, guide, cached) {
         Ok((pair, warnings)) => {
             // A successful classic repair operates on the whole icon pair.
             let repairs = usize::from(!warnings.is_empty() || Pair::parse(from, to).is_err());

@@ -1,5 +1,6 @@
 //! Offline MCP over newline-delimited JSON-RPC on stdin and stdout.
 
+mod assets;
 mod projects;
 use crate::Error;
 use projects::Projects;
@@ -76,12 +77,14 @@ enum Phase {
 struct Session {
     phase: Phase,
     projects: Option<Projects>,
+    assets: assets::Assets,
 }
 impl Session {
     fn new(compact: bool) -> Self {
         Self {
             phase: Phase::New,
             projects: compact.then(Projects::default),
+            assets: assets::Assets::default(),
         }
     }
 
@@ -98,7 +101,12 @@ impl Session {
                 image = flag == true;
             }
             crate::api::expand_summary(&mut args)?;
-            store.execute(args)?
+            if matches!(args["command"].as_str(), Some("store_asset" | "drop_asset")) {
+                self.assets.manage(&args)?
+            } else {
+                let cached = self.assets.resolve(&mut args)?;
+                store.execute_cached(args, cached)?
+            }
         } else {
             crate::execute(args)?
         };
@@ -176,7 +184,7 @@ impl Session {
                 }]});
                 let tool = &mut result["tools"][0];
                 if self.projects.is_some() {
-                    tool["description"]= "SVG animation. Start with command spec and optional topic. For project_id, revision, remember and image use topic session. Pass SVG strings and project objects inline.".into();
+                    tool["description"]= "SVG animation. Start with command spec and optional topic. Use topic session for project_id, revision, remember and image, or assets for store_asset, from_id and to_id. Pass SVG strings and project objects inline.".into();
                     tool["inputSchema"] = crate::api::compact_schema();
                 } else {
                     tool["inputSchema"] = crate::schema();

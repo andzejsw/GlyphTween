@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 const MAX_ENTRIES: usize = 16;
 const MAX_BYTES: usize = 16 * 1024 * 1024;
-const IDLE: Duration = Duration::from_secs(15 * 60);
+pub(super) const IDLE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Default)]
 pub(super) struct Projects {
@@ -119,7 +119,16 @@ impl Projects {
         Ok(expected + 1)
     }
 
-    pub(super) fn execute(&mut self, mut req: Value) -> Result<Value, Error> {
+    #[cfg(test)]
+    fn execute(&mut self, req: Value) -> Result<Value, Error> {
+        self.execute_cached(req, crate::api::Cached::default())
+    }
+
+    pub(super) fn execute_cached(
+        &mut self,
+        mut req: Value,
+        cached: crate::api::Cached<'_>,
+    ) -> Result<Value, Error> {
         self.expire(Instant::now());
         let args = req
             .as_object_mut()
@@ -171,7 +180,7 @@ impl Projects {
             _ => false,
         };
         if !remember && (reference.is_none() || !edit) {
-            let result = crate::execute(req)?;
+            let result = crate::api::execute_cached(req, cached)?;
             if let Some((id, _)) = reference {
                 self.touch(&id);
             }
@@ -179,7 +188,20 @@ impl Projects {
         }
         let defaults: &[&str] = match cmd {
             "describe" | "migrate" => &[],
+            "animate" if args.contains_key("format") || args.contains_key("formats") => {
+                &["warnings", "svg", "xml", "frames", "zip_base64", "outputs"]
+            }
             "animate" | "import" => &["warnings"],
+            "morph" if args.contains_key("format") || args.contains_key("formats") => &[
+                "valid",
+                "warnings",
+                "repairs",
+                "svg",
+                "xml",
+                "frames",
+                "zip_base64",
+                "outputs",
+            ],
             "morph" => &["valid", "warnings", "repairs"],
             "pipeline" => &[
                 "svg",
@@ -214,7 +236,7 @@ impl Projects {
         } else {
             None
         };
-        let mut result = crate::execute(req)?;
+        let mut result = crate::api::execute_cached(req, cached)?;
         if result["valid"] == false || result["compatible"] == false {
             if let Some((id, rev)) = reference {
                 self.touch(&id);
@@ -249,7 +271,7 @@ impl Projects {
     }
 }
 
-fn invalid(hint: &str) -> Error {
+pub(super) fn invalid(hint: &str) -> Error {
     Error::invalid("INVALID_REQUEST", hint)
 }
 fn encode(v: &Value) -> Result<Vec<u8>, Error> {

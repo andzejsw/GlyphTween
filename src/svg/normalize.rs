@@ -10,6 +10,7 @@ mod artwork;
 mod instances;
 mod styles;
 
+#[derive(Clone)]
 pub struct Icon {
     pub(super) viewport: [f64; 4],
     pub(super) paths: Vec<Path>,

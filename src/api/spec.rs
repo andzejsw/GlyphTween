@@ -4,7 +4,48 @@ use super::{COMMANDS, issue};
 use std::fmt::Write as _;
 
 const CORE: &str = include_str!("core.txt");
-const SESSION: &str = r#"Start glyphtween mcp --compact. Add "remember":true to describe, animate, morph, migrate, import, timeline or pipeline. Pass project_id and revision instead of project. A saved edit advances revision. Use get_project or drop_project with both fields. Add "image":true to preview. Handles expire after 15 idle minutes."#;
+const SESSION: &str = r#"Start glyphtween mcp --compact. Add "remember":true to describe, animate, morph, migrate, import, timeline or pipeline. Pass project_id and revision instead of project. A saved edit advances revision. Use get_project or drop_project with both fields. Add "image":true to preview. Handles expire after 15 idle minutes. See topics assets and formats."#;
+
+const TOPICS: &[(&str, &str)] = &[
+    ("session", SESSION),
+    (
+        "avd",
+        "glyphtween morph a.svg b.svg -o icon.xml\n300 ms linear. Override with --duration MS --easing NAME. MCP morph with \"format\":\"avd\" returns xml.",
+    ),
+    (
+        "svg",
+        "glyphtween morph a.svg b.svg -o icon.svg\n300 ms linear. Add --strict --json to check before writing.",
+    ),
+    (
+        "vector",
+        "glyphtween morph a.svg b.svg -o icon.xml --format vector\nStatic start frame. For another time use export --format vector --at T.",
+    ),
+    (
+        "sheet",
+        "glyphtween morph a.svg b.svg -o sheet.svg --format sheet",
+    ),
+    ("zip", "glyphtween morph a.svg b.svg -o icons.zip"),
+    (
+        "web",
+        "glyphtween morph a.svg b.svg -o web.zip --format web",
+    ),
+    (
+        "svg-frames",
+        "glyphtween morph a.svg b.svg -o frames --format svg-frames",
+    ),
+    (
+        "png-frames",
+        "glyphtween morph a.svg b.svg -o frames --format png-frames",
+    ),
+    (
+        "assets",
+        r#"In compact MCP, store_asset with svg or source (VectorDrawable) returns asset_id. Use from_id / to_id instead of from / to or asset_id instead of svg. drop_asset takes asset_id. IDs expire after 15 idle minutes."#,
+    ),
+    (
+        "formats",
+        r#"For animate, morph or export set format for one target or formats for several. Use {"formats":["svg","avd"]} for outputs.svg and outputs.avd. Use summary:true to omit payloads."#,
+    ),
+];
 
 type Fields = (&'static str, &'static str, &'static str);
 
@@ -45,7 +86,8 @@ pub fn spec(topic: &str) -> Result<String, crate::Error> {
     }
     let all = names.as_slice() == ["all"];
     if all {
-        names = vec!["core", "session"];
+        names = vec!["core"];
+        names.extend(TOPICS.iter().map(|t| t.0));
         names.extend(COMMANDS.iter().map(|cmd| cmd.0));
     }
     let groups = [("timeline", timeline_ops()), ("edit", edit_ops())];
@@ -54,7 +96,8 @@ pub fn spec(topic: &str) -> Result<String, crate::Error> {
     let mut scope = "";
     for name in names {
         let known = COMMANDS.iter().any(|cmd| cmd.0 == name);
-        let key = if matches!(name, "core" | "session")
+        let key = if name == "core"
+            || TOPICS.iter().any(|t| t.0 == name)
             || (known && !(scope == "edit" && name == "reverse"))
         {
             name
@@ -86,8 +129,8 @@ pub fn spec(topic: &str) -> Result<String, crate::Error> {
             out.push_str(CORE);
             continue;
         }
-        if key == "session" {
-            let _ = writeln!(out, "{SESSION}");
+        if let Some((_, text)) = TOPICS.iter().find(|t| t.0 == key) {
+            let _ = writeln!(out, "{text}");
             continue;
         }
         let cmd = COMMANDS.iter().find(|c| c.0 == key).expect("known command");

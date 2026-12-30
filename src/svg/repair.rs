@@ -239,8 +239,25 @@ impl Pair {
         map: Option<&[usize]>,
         guide: &super::Guidance,
     ) -> Result<(Self, Vec<String>), Error> {
-        let mut a = Icon::normalize(from, None, true).map_err(|e| e.side("from"))?;
-        let mut b = Icon::normalize(to, Some(a.viewport), true).map_err(|e| e.side("to"))?;
+        Self::repair_cached(from, to, map, guide, super::morph::Cached::default())
+    }
+
+    pub(crate) fn repair_cached(
+        from: &str,
+        to: &str,
+        map: Option<&[usize]>,
+        guide: &super::Guidance,
+        cached: super::morph::Cached<'_>,
+    ) -> Result<(Self, Vec<String>), Error> {
+        let mut a = match cached.from {
+            Some(icon) => icon.clone(),
+            None => Icon::normalize(from, None, true).map_err(|e| e.side("from"))?,
+        };
+        // A different target viewport requires a fresh fit, including stroke scaling.
+        let mut b = match cached.to {
+            Some(icon) if icon.viewport == a.viewport => icon.clone(),
+            _ => Icon::normalize(to, Some(a.viewport), true).map_err(|e| e.side("to"))?,
+        };
         let mut warnings = Vec::new();
         guide.check(a.paths.len())?;
         if guide.is_empty() && map.is_none() && a.paths.len() != b.paths.len() {

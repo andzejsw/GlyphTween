@@ -343,7 +343,7 @@ fn animator(
 
 // Imported containers use a transparent move as their timeline geometry.
 // Leave it out so round trips do not accumulate extra Android paths.
-fn placeholder(node: Node<'_, '_>) -> bool {
+pub(crate) fn placeholder(node: Node<'_, '_>) -> bool {
     node.has_tag_name("path")
         && node.attributes().len() == 2
         && node.attribute("d") == Some("M0 0")

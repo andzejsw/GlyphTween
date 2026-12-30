@@ -13,8 +13,10 @@ use std::num::NonZeroU32;
 mod discovery;
 mod pipeline;
 mod spec;
+mod targets;
 pub use discovery::project_schema;
 pub use spec::spec;
+pub(crate) use svg::morph::Cached;
 
 // List accepted argument names without duplicating per-command constraints.
 // execute still validates the full command before doing any work.
@@ -26,7 +28,10 @@ pub(crate) fn compact_schema() -> Value {
        "revision":{"type":"integer"},"remember":{"type":"boolean"},"image":{"type":"boolean"},"summary":{"type":"boolean"}}}"#,
     );
     let properties = &mut schema["properties"];
-    let mut names = vec!["get_project", "drop_project"];
+    let mut names = vec!["get_project", "drop_project", "store_asset", "drop_asset"];
+    for key in ["asset_id", "from_id", "to_id"] {
+        properties[key] = json!({"type":"string"});
+    }
     for &Command(name, required, optional) in COMMANDS {
         names.push(name);
         for key in required
@@ -63,6 +68,7 @@ fn summary(name: &str) -> Option<&'static [&'static str]> {
         "capabilities" => &["commands", "formats", "mcp"],
         "morph" => &["valid", "warnings", "repairs"],
         "animate" | "import" => &["warnings"],
+        "export" => &["format", "formats"],
         "validate" => &["valid", "frames", "warnings", "total_findings"],
         "timeline" => &["edits", "tracks", "changes", "ops", "adjusted"],
         "pipeline" => &["validation", "preflight", "changes"],
@@ -125,14 +131,14 @@ const COMMANDS: &[Command] = &[
     Command(
         "morph",
         "from to",
-        "duration_ms easing map align frames size strict_fidelity",
+        "duration_ms easing map align frames size strict_fidelity format formats",
     ),
     Command("reverse", "svg path", "subpath"),
     Command("shift", "svg path points", "subpath"),
     Command(
         "animate",
         "",
-        "from to keyframes duration_ms delay_ms loop reverse easing auto map align states strict_fidelity",
+        "from to keyframes duration_ms delay_ms loop reverse easing auto map align states strict_fidelity format formats",
     ),
     Command("frame", "at", "project svg"),
     Command(
@@ -149,14 +155,23 @@ const COMMANDS: &[Command] = &[
     Command(
         "export",
         "project",
-        "format at frames fps size columns strict_fidelity",
+        "format formats at frames fps size columns strict_fidelity",
     ),
     Command("migrate", "project", ""),
     Command("import", "source", ""),
 ];
 
-// None of these options applies to the default SVG export. An option
-// therefore requires an explicit format, in both discovery and execution.
+const FORMATS: &[&str] = &[
+    "svg",
+    "png-frames",
+    "svg-frames",
+    "sheet",
+    "vector",
+    "avd",
+    "web",
+    "zip",
+];
+// These options need an explicit single format, in discovery and execution.
 const EXPORT_OPTIONS: &[(&str, &[&str])] = &[
     ("at", &["vector"]),
     ("size", &["png-frames"]),
@@ -216,8 +231,35 @@ fn selectable(name: &str) -> &'static [&'static str] {
             "compatible",
         ],
         "fix" => &["from", "to", "warnings"],
-        "animate" => &["project", "svg", "warnings"],
-        "morph" => &["project", "svg", "warnings", "repairs", "valid"],
+        "animate" => &[
+            "project",
+            "svg",
+            "xml",
+            "frames",
+            "zip_base64",
+            "outputs",
+            "warnings",
+        ],
+        "morph" => &[
+            "project",
+            "svg",
+            "xml",
+            "frames",
+            "zip_base64",
+            "outputs",
+            "warnings",
+            "repairs",
+            "valid",
+        ],
+        "export" => &[
+            "format",
+            "formats",
+            "svg",
+            "xml",
+            "frames",
+            "zip_base64",
+            "outputs",
+        ],
         "import" => &["project", "warnings"],
         "score" => &[
             "sampling",
@@ -293,8 +335,9 @@ fn shape(name: &str) -> Value {
         "columns" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
         "fps" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
         "operation" => r#"{"enum":["union","subtract","intersect","exclude"]}"#,
-        "format" => {
-            r#"{"enum":["svg","png-frames","svg-frames","sheet","vector","avd","web","zip"]}"#
+        "format" => return json!({"enum":FORMATS}),
+        "formats" => {
+            return json!({"type":"array","minItems":1,"maxItems":FORMATS.len(),"uniqueItems":true,"items":shape("format")});
         }
         _ => r#"{"type":"string"}"#,
     })
@@ -461,8 +504,18 @@ fn describe(command: Option<&str>) -> Value {
                 r#"{"required":["auto"],"properties":{"auto":{"const":true},"keyframes":{"maxItems":2}}}"#,
             );
         }
+        if matches!(name, "animate" | "morph" | "export") {
+            variant["allOf"] = fragment(r#"[{"not":{"required":["format","formats"]}}]"#);
+        }
         if matches!(name, "export" | "preflight") {
-            variant["not"] = fragment(r#"{"required":["frames","fps"]}"#);
+            if name == "export" {
+                variant["allOf"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(fragment(r#"{"not":{"required":["frames","fps"]}}"#));
+            } else {
+                variant["not"] = fragment(r#"{"required":["frames","fps"]}"#);
+            }
             for &(option, formats) in EXPORT_OPTIONS {
                 variant["dependentSchemas"][option] = json!({
                     "required":["format"],"properties":{"format":{"enum":formats}}
@@ -541,7 +594,7 @@ impl Request {
         Ok((count, size, columns))
     }
 
-    fn animate(&self, include: impl Fn(&str) -> bool) -> Result<Value, Error> {
+    fn animate(&self, include: impl Fn(&str) -> bool, cached: Cached<'_>) -> Result<Value, Error> {
         let duration = self
             .opt::<NonZeroU32>("duration_ms")?
             .unwrap_or(NonZeroU32::new(300).unwrap());
@@ -572,11 +625,12 @@ impl Request {
         let spec = if auto {
             let prepared = if frames.len() == 2 {
                 let map = self.opt::<Vec<usize>>("map")?;
-                svg::morph::prepare(
+                svg::morph::prepare_cached(
                     &frames[0],
                     &frames[1],
                     map.as_deref(),
                     &svg::Guidance::parse(self.0.get("align"))?,
+                    cached,
                 )?
             } else {
                 let states = svg::States::parse(self.0.get("states"), frames.len())?;
@@ -592,18 +646,21 @@ impl Request {
         };
         // Even a warnings-only request must check the complete timeline.
         let timeline = spec.compile()?;
-        timeline.require_fidelity(strict, "svg")?;
         let mut result = json!({"warnings":warnings});
-        if include("svg") {
-            result["svg"] = Value::String(timeline.animate());
-        }
-        if include("project") {
+        let explicit = self.has("format") || self.has("formats");
+        if (!explicit || self.has("fields")) && include("project") {
             result["project"] = json!(spec);
         }
+        self.created(
+            &project::Animation::Multi(timeline),
+            None,
+            include,
+            &mut result,
+        )?;
         Ok(result)
     }
 
-    fn morph(&self, include: impl Fn(&str) -> bool) -> Result<Value, Error> {
+    fn morph(&self, include: impl Fn(&str) -> bool, cached: Cached<'_>) -> Result<Value, Error> {
         let duration = self
             .opt::<NonZeroU32>("duration_ms")?
             .map_or(300, NonZeroU32::get);
@@ -616,28 +673,31 @@ impl Request {
             mut warnings,
             repairs,
             ..
-        } = svg::morph::prepare(
+        } = svg::morph::prepare_cached(
             self.text("from")?,
             self.text("to")?,
             map.as_deref(),
             &svg::Guidance::parse(self.0.get("align"))?,
+            cached,
         )?
         .require_fidelity(strict)?;
         let spec = motion.sequence(duration, 0, false, false, self.opt("easing")?);
         let timeline = spec.compile()?;
-        timeline.require_fidelity(strict, "svg")?;
         let (svg, valid) = crate::morph::assess(timeline.animate(), frames, size, &mut warnings)?;
         let mut result = json!({"warnings":warnings,"repairs":repairs,"valid":valid});
-        if include("svg") {
-            result["svg"] = Value::String(svg);
-        }
+        self.created(
+            &project::Animation::Multi(timeline),
+            Some(svg),
+            &include,
+            &mut result,
+        )?;
         if self.has("fields") && include("project") {
             result["project"] = json!(spec);
         }
         Ok(result)
     }
 
-    fn export(&self, project: project::Animation, probe: bool) -> Result<Value, Error> {
+    fn export(&self, project: &project::Animation, probe: bool) -> Result<Value, Error> {
         let (mut count, size, mut columns) = self.resolution()?;
         let format = self
             .0
@@ -657,16 +717,16 @@ impl Request {
             if self.has("frames") {
                 return Err(issue("Choose either frames or fps."));
             }
-            count = crate::web::frame_count(&project, rate)?;
+            count = crate::web::frame_count(project, rate)?;
             if !self.has("columns") {
                 columns = count.min(4);
             }
         }
-        let frame = |i| crate::exports::frame(&project, fps, i, count);
+        let frame = |i| crate::exports::frame(project, fps, i, count);
         match format {
             "svg" => Ok(payload("svg", project.animate().into())),
             "web" | "zip" => {
-                let bytes = crate::web::bundle(&project, format, fps)?;
+                let bytes = crate::web::bundle(project, format, fps)?;
                 if probe {
                     return Ok(Value::Null);
                 }
@@ -710,7 +770,11 @@ impl Request {
 }
 
 /// Perform a single operation without filesystem access. See [schema] for valid requests.
-pub fn execute(mut request: Value) -> Result<Value, Error> {
+pub fn execute(request: Value) -> Result<Value, Error> {
+    execute_cached(request, Cached::default())
+}
+
+pub(crate) fn execute_cached(mut request: Value, cached: Cached<'_>) -> Result<Value, Error> {
     expand_summary(&mut request)?;
     // Keep the presence of fields visible, but own its value separately so
     // a pipeline can consume its project without cloning the request.
@@ -771,6 +835,19 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
             return Err(issue(format!("Unknown field {k} for {name}.")));
         }
     }
+    if r.has("formats") {
+        let formats = r.0["formats"]
+            .as_array()
+            .filter(|f| !f.is_empty() && f.len() <= FORMATS.len() && !r.has("format"))
+            .ok_or_else(|| issue("Choose format or a nonempty list of formats."))?;
+        for (i, format) in formats.iter().enumerate() {
+            if !format.as_str().is_some_and(|name| FORMATS.contains(&name))
+                || formats[..i].contains(format)
+            {
+                return Err(issue("Use distinct supported export formats."));
+            }
+        }
+    }
     // A single request can apply the same curve to 255 intervals or 128
     // layers. Bound its copies by the project size budget before cloning it.
     if r.has("easing") && r.text("easing")?.len() > 64 * 1024 {
@@ -809,7 +886,10 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "measure" => {
             let (icon, matrix) = match (r.has("svg"), r.has("project")) {
                 (true, false) if !r.has("at") && !r.has("track") => (
-                    Icon::normalize(r.text("svg")?, None, true)?,
+                    match cached.svg {
+                        Some(icon) => icon.clone(),
+                        None => Icon::normalize(r.text("svg")?, None, true)?,
+                    },
                     kurbo::Affine::IDENTITY,
                 ),
                 (false, true) => {
@@ -832,8 +912,11 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
                 matrix,
             )?
         }
-        "edit" => Icon::normalize(r.text("svg")?, None, true)?
-            .apply_edits(&fields["ops"], !dry_run && include("svg"))?,
+        "edit" => match cached.svg {
+            Some(icon) => icon.clone(),
+            None => Icon::normalize(r.text("svg")?, None, true)?,
+        }
+        .apply_edits(&fields["ops"], !dry_run && include("svg"))?,
         "timeline" if suggest => crate::timeline_edit::suggest::suggest(
             edited.as_ref().ok_or_else(|| issue("Missing project."))?,
             &fields["ops"],
@@ -868,11 +951,12 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
         "check" => json!({"paths":Pair::parse(r.text("from")?,r.text("to")?)?.path_count()}),
         "fix" => {
             let map = r.opt::<Vec<usize>>("map")?;
-            let (pair, notes) = Pair::repair(
+            let (pair, notes) = Pair::repair_cached(
                 r.text("from")?,
                 r.text("to")?,
                 map.as_deref(),
                 &svg::Guidance::parse(fields.get("align"))?,
+                cached,
             )?;
             let mut result = json!({"warnings":notes});
             for (key, at) in [("from", 0.), ("to", 1.)] {
@@ -892,10 +976,10 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
             )?;
             payload("svg", icon.render().into())
         }
-        "animate" => r.animate(include)?,
-        "morph" => r.morph(include)?,
+        "animate" => r.animate(include, cached)?,
+        "morph" => r.morph(include, cached)?,
         "frame" => payload("svg", r.source()?.frame(r.at()?)?.into()),
-        "export" => r.export(r.project()?, false)?,
+        "export" => r.export_selected(&r.project()?, include)?,
         "score" => {
             let (n, size, _) = r.resolution()?;
             if r.has("at") && !r.has("reference_png") {

@@ -1,5 +1,7 @@
 # Using GlyphTween from an agent
 
+In 1.1.1, run `glyphtween spec avd` for direct Android export. Use `glyphtween morph a.svg b.svg -o icon.xml --strict --json` or `animate` for compatible inputs. For multiple outputs use `formats` in JSON. Compact MCP supports `store_asset`, `from_id`, `to_id` and `drop_asset`. See `spec assets formats`.
+
 In 1.1 use `glyphtween spec` for the short guide and `glyphtween spec timeline scale_time` for one operation. Use [compact MCP](docs/agents.md#compact-mcp-in-11) for repeated edits or image previews. Check the returned revision before the next write. Run `python tools/tokens.py --bytes PATH_TO_MCP_BINARY` after changing discovery or response shapes.
 
 Use the installed `glyphtween` executable or run `cargo run --locked --` followed by the same arguments in a checkout. All artwork processing is local. No browser, network service or Python runtime is needed for animation.

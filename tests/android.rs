@@ -228,6 +228,14 @@ fn android_resources_compile_and_link() {
         );
     }
     for (from, to) in [("play", "pause"), ("menu", "close"), ("plus", "minus")] {
+        success(
+            Command::new(env!("CARGO_BIN_EXE_glyphtween"))
+                .arg("morph")
+                .arg(format!("examples/{from}.svg"))
+                .arg(format!("examples/{to}.svg"))
+                .arg("-o")
+                .arg(dest.join(format!("{from}_direct.xml"))),
+        );
         let project = dir.path().join("icon.json");
         success(
             Command::new(env!("CARGO_BIN_EXE_glyphtween"))

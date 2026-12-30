@@ -75,14 +75,9 @@ pub(super) fn run(mut req: Value, include: impl Fn(&str) -> bool) -> Result<Valu
             args.insert(to.into(), value);
         }
     }
-    let key = match format {
-        "avd" | "vector" => "xml",
-        "web" | "zip" => "zip_base64",
-        "svg-frames" | "png-frames" => "frames",
-        _ => "svg",
-    };
+    let key = super::targets::key(format);
     let mut preflight = json!({"ok":true,"version":1,"format":format});
-    match r.export(project, !include(key)) {
+    match r.export(&project, !include(key)) {
         Ok(mut artifact) => {
             if include(key) {
                 output[key] = artifact[key].take();

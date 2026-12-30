@@ -1,6 +1,7 @@
 GlyphTween • offline SVG motion
 Start with a checked SVG
   glyphtween morph a.svg b.svg --duration 300 --strict -o icon.svg --json
+For Android use -o icon.xml. Try spec avd, spec assets or spec formats.
 For editable motion
   glyphtween animate a.svg b.svg --auto --project work.json
   glyphtween describe work.json

@@ -29,6 +29,20 @@ glyphtween spec timeline scale_time set_key
 glyphtween mcp --compact
 ```
 
+## Direct export in 1.1.1
+
+Build this branch for these examples. The published v1.1.0 download supports the two-step project workflow.
+
+```sh
+glyphtween spec avd
+glyphtween morph examples/play.svg examples/pause.svg -o icon.xml --strict --json
+glyphtween animate examples/plus.svg examples/minus.svg -o icons.zip
+```
+
+Both commands export directly without saving a project. With `-o`, use .xml for an Android Animated Vector Drawable or .zip for a frame archive. Other names default to SVG. An explicit `--format` wins. For compatible paths, `animate` keeps the input path commands. `morph` automatically prepares the pair.
+
+Agents can [request multiple formats](docs/agents.md#direct-and-multiple-exports) in one call or [reuse artwork](docs/agents.md#reuse-artwork-in-compact-mcp) across calls without resending SVG text.
+
 ## Morph and validate in one command
 
 ![Seven frames from a golden sun to an indigo crescent](docs/sun-moon.png)

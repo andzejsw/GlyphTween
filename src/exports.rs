@@ -4,7 +4,7 @@ use lexopt::prelude::*;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Format {
+pub(crate) enum Format {
     Svg,
     Sheet,
     SvgFrames,
@@ -16,7 +16,7 @@ enum Format {
 }
 
 impl Format {
-    fn parse(name: &str) -> Result<Self, Error> {
+    pub(crate) fn parse(name: &str) -> Result<Self, Error> {
         match name {
             "svg" => Ok(Self::Svg),
             "sheet" => Ok(Self::Sheet),
@@ -29,10 +29,31 @@ impl Format {
             _ => Err(usage("Unknown --format.")),
         }
     }
+    pub(crate) fn infer(path: &Path) -> Self {
+        match path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
+            Some("xml") => Self::Avd,
+            Some("zip") => Self::Zip,
+            _ => Self::Svg,
+        }
+    }
+
+    pub(crate) fn fidelity(self) -> &'static str {
+        match self {
+            Self::Svg => "svg",
+            Self::Avd => "avd",
+            _ => "",
+        }
+    }
 }
 
 #[derive(Default)]
 struct Options {
+    strict_fidelity: bool,
     format: Option<Format>,
     size: Option<u32>,
     frames: Option<u32>,
@@ -92,7 +113,6 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let mut out = None;
     let mut file = None;
     let mut opts = Options::default();
-    let mut strict_fidelity = false;
     while let Some(arg) = args.next()? {
         match arg {
             Value(value) if out.is_none() => out = Some(PathBuf::from(value)),
@@ -102,7 +122,7 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             }
             Long("frames") if opts.frames.is_none() => opts.frames = Some(args.value()?.parse()?),
             Long("fps") if opts.fps.is_none() => opts.fps = Some(args.value()?.parse()?),
-            Long("strict-fidelity") if !strict_fidelity => strict_fidelity = true,
+            Long("strict-fidelity") if !opts.strict_fidelity => opts.strict_fidelity = true,
             Long("json") if !opts.json => opts.json = true,
             Long("columns") if opts.columns.is_none() => {
                 opts.columns = Some(args.value()?.parse()?)
@@ -121,43 +141,8 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let format = opts.validate()?;
     let input = file.unwrap_or_else(|| PathBuf::from("animation.glyphtween.json"));
     let project = project::load(&input)?;
-    project.require_fidelity(
-        strict_fidelity,
-        match format {
-            Format::Svg => "svg",
-            Format::Avd => "avd",
-            _ => "",
-        },
-    )?;
-    let count = match opts.fps {
-        Some(rate) => web::frame_count(&project, rate)?,
-        None => opts.frames.unwrap_or(12),
-    };
-    let data = match format {
-        Format::Svg => project.animate().into_bytes(),
-        Format::Vector => project.android(Some(opts.at.unwrap_or(0.)))?.into_bytes(),
-        Format::Avd => project.android(None)?.into_bytes(),
-        Format::Web | Format::Zip => web::bundle(
-            &project,
-            if format == Format::Web { "web" } else { "zip" },
-            opts.fps,
-        )?,
-        Format::Sheet => sprites::sheet(
-            count,
-            opts.columns.unwrap_or(count.min(4)),
-            64 * 1024 * 1024,
-            |i| frame(&project, opts.fps, i, count),
-        )?
-        .0
-        .into_bytes(),
-        Format::SvgFrames | Format::PngFrames => {
-            sequence(
-                &project,
-                &destination,
-                count,
-                format == Format::PngFrames,
-                &opts,
-            )?;
+    match write(&destination, &project, format, &opts, None)? {
+        Written::Frames(count) => {
             if opts.json {
                 println!(
                     "{}",
@@ -166,19 +151,88 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
             } else {
                 eprintln!("Wrote {count} frames in {}", destination.display());
             }
-            return Ok(());
         }
-    };
-    project::write_bytes(&destination, &data, opts.force)?;
-    if opts.json {
-        println!(
-            "{}",
-            serde_json::json!({"ok":true,"version":1,"output":destination.to_string_lossy(),"bytes":data.len()})
-        );
-    } else {
-        eprintln!("Wrote {}", destination.display());
+        Written::Bytes(bytes) => {
+            if opts.json {
+                println!(
+                    "{}",
+                    serde_json::json!({"ok":true,"version":1,"output":destination.to_string_lossy(),"bytes":bytes})
+                );
+            } else {
+                eprintln!("Wrote {}", destination.display());
+            }
+        }
     }
     Ok(())
+}
+
+pub(crate) fn direct(
+    destination: &Path,
+    animation: &project::Animation,
+    format: Option<Format>,
+    force: bool,
+    strict_fidelity: bool,
+    svg: Option<String>,
+) -> Result<(), Error> {
+    let format = format.unwrap_or_else(|| Format::infer(destination));
+    let opts = Options {
+        force,
+        strict_fidelity,
+        ..Options::default()
+    };
+    write(destination, animation, format, &opts, svg).map(|_| ())
+}
+
+enum Written {
+    Bytes(usize),
+    Frames(u32),
+}
+
+fn write(
+    destination: &Path,
+    project: &project::Animation,
+    format: Format,
+    opts: &Options,
+    prepared_svg: Option<String>,
+) -> Result<Written, Error> {
+    project.require_fidelity(opts.strict_fidelity, format.fidelity())?;
+    let count = match opts.fps {
+        Some(rate) => web::frame_count(project, rate)?,
+        None => opts.frames.unwrap_or(12),
+    };
+    let data = match format {
+        Format::Svg => match prepared_svg {
+            Some(svg) => svg.into_bytes(),
+            None => project.animate().into_bytes(),
+        },
+        Format::Vector => project.android(Some(opts.at.unwrap_or(0.)))?.into_bytes(),
+        Format::Avd => project.android(None)?.into_bytes(),
+        Format::Web | Format::Zip => web::bundle(
+            project,
+            if format == Format::Web { "web" } else { "zip" },
+            opts.fps,
+        )?,
+        Format::Sheet => sprites::sheet(
+            count,
+            opts.columns.unwrap_or(count.min(4)),
+            64 * 1024 * 1024,
+            |i| frame(project, opts.fps, i, count),
+        )?
+        .0
+        .into_bytes(),
+        Format::SvgFrames | Format::PngFrames => {
+            sequence(
+                project,
+                destination,
+                count,
+                format == Format::PngFrames,
+                opts,
+            )?;
+            return Ok(Written::Frames(count));
+        }
+    };
+    project::write_bytes(destination, &data, opts.force)?;
+    Ok(Written::Bytes(data.len()))
 }
 
 pub(crate) fn frame(project: &project::Animation, fps: Option<u32>, i: u32, count: u32) -> String {

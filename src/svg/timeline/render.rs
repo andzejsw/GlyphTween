@@ -380,8 +380,23 @@ impl Samples {
         let fill_alpha = motion.poses.iter().any(|p| p.fill_opacity != 1.);
         let stroke_alpha = motion.poses.iter().any(|p| p.stroke_opacity != 1.);
         for (i, p) in motion.intervals[0].paths.iter().enumerate() {
-            let mut geometry = Vec::new();
-            let mut styles = Vec::new();
+            // A sampled path with unchanged paint can use the existing style.
+            if let [key] = self.keys.as_slice()
+                && self.channels.is_empty()
+                && motion.lengths.get(i).is_none()
+                && !fill_alpha
+                && !stroke_alpha
+                && key.pose.fill.is_none()
+                && key.pose.stroke.is_none()
+                && key.pose.stroke_width.is_none()
+            {
+                let path = &motion.intervals[key.interval].paths[i];
+                write_path(out, &path.from.sample(&path.to, key.fraction), &p.style);
+                out.push_str("/>\n");
+                continue;
+            }
+            let mut geometry = Vec::with_capacity(self.keys.len());
+            let mut styles = Vec::with_capacity(self.keys.len());
             let mut independent = if self.channels.is_empty() {
                 Paint::new()
             } else {

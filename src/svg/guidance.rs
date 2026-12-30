@@ -1,7 +1,7 @@
 //! Hard constraints refer to the first normalized icon. Indices start at 1.
 use super::{Error, MAX_PATHS};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
@@ -95,15 +95,16 @@ impl Guidance {
         self.0.iter().find(|r| r.path == path)
     }
     pub fn schema() -> Value {
-        let index = json!({"type":"integer","minimum":1});
-        json!({"type":"array","minItems":1,"maxItems":MAX_PATHS,"items":{
+        let mut schema: Value = serde_json::from_str(r#"{"type":"array","minItems":1,"items":{
             "type":"object","additionalProperties":false,
             "anyOf":[{"required":["subpaths"]},{"required":["pins"]}],
-            "properties":{"path":index,
-                "subpaths":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":index},
-                "pins":{"type":"array","minItems":1,"maxItems":16384,"items":{"type":"array","minItems":3,"maxItems":3,"items":index}}
+            "properties":{"path":{"type":"integer","minimum":1},
+                "subpaths":{"type":"array","minItems":1,"maxItems":128,"uniqueItems":true,"items":{"type":"integer","minimum":1}},
+                "pins":{"type":"array","minItems":1,"maxItems":16384,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"integer","minimum":1}}}
             }
-        }})
+        }}"#).expect("built-in alignment schema");
+        schema["maxItems"] = MAX_PATHS.into();
+        schema
     }
 }
 
@@ -200,7 +201,8 @@ impl States {
     }
 
     pub fn schema() -> Value {
-        json!({"type":"array","minItems":1,"maxItems":255,"items":{
+        serde_json::from_str(
+            r##"{"type":"array","minItems":1,"maxItems":255,"items":{
             "type":"object","additionalProperties":false,"required":["input"],
             "anyOf":[{"required":["map"]},{"required":["align"]}],
             "properties":{
@@ -209,7 +211,9 @@ impl States {
                     "items":{"type":"integer","minimum":1,"maximum":128}},
                 "align":{"$ref":"#/$defs/align"}
             }
-        }})
+        }}"##,
+        )
+        .expect("built-in states schema")
     }
 
     // Merge constraints before matching, so a pin on the second key of a hold

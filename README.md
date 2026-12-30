@@ -79,7 +79,7 @@ For [layer operations](docs/project-artwork.md), select existing track IDs to mo
 
 ## Try it locally
 
-Download the ZIP for Windows or the tarball for Linux. Extract the archive and open a terminal in the extracted folder. Run `./glyphtween --version` on Linux or `.\glyphtween.exe --version` in PowerShell. Use that same local path in the examples below, or put the executable on your PATH. See [verification](docs/verification.md) for checksums and a smoke test.
+Download the ZIP for Windows or the tarball for Linux. Extract the archive and open a terminal in the extracted folder. Run `./glyphtween --version` on Linux or `.\glyphtween.exe --version` in PowerShell. Use that same local path or put the executable on your PATH. The example icons and project files below live in the source checkout. Binary downloads include a short agent guide, the executable, a checksum and license notices. See [verification](docs/verification.md) for checksums and a smoke test.
 
 ### Build from source
 

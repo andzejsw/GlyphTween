@@ -12,11 +12,11 @@ To check the whole release archive, download `SHA256SUMS` from the same release.
 
 | Platform | Checksum command | Test command |
 |---|---|---|
-| Linux | `sha256sum -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
-| macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween run docs/inspect.json` |
-| Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe run docs/inspect.json` |
+| Linux | `sha256sum -c SHA256SUMS` | `./glyphtween capabilities` |
+| macOS | `shasum -a 256 -c SHA256SUMS` | `./glyphtween capabilities` |
+| Windows PowerShell | `(Get-FileHash .\glyphtween.exe).Hash -eq (Get-Content .\SHA256SUMS).Split(' ')[0]` | `.\glyphtween.exe capabilities` |
 
-Expect one path and `"ok":true`. Run `glyphtween capabilities` and check for `"mcp":true` before connecting an agent. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the executable checksum, compares a real MCP morph with the CLI result and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.json). Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
+Check for `"ok":true` and `"mcp":true` before connecting an agent. Each platform job reports both executable sizes, extracts the archive into an empty directory, verifies the executable checksum, compares a real MCP morph with the CLI result and uses the packaged binary to edit and validate the [chevrons](two-tracks.json) and preview [Orbit](orbit.json). CI supplies those examples from the checkout after extraction. Binary archives contain the executable, agent guide, checksum and notices. Size reports are informational. The checksum detects corruption. Use a trusted build when installing.
 
 ## Reproduce the agent workflow
 

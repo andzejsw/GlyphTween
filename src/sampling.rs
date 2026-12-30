@@ -113,12 +113,22 @@ pub fn sample(svg: &str, t: f64) -> Result<String, Error> {
     if !(0.0..=1.0).contains(&t) {
         return Err(invalid("Sample time must be between 0 and 1."));
     }
+    sample_doc(&parse(svg)?, t)
+}
+
+pub(crate) fn parse(svg: &str) -> Result<Document<'_>, Error> {
     let options = ParsingOptions {
         nodes_limit: 131072,
         ..Default::default()
     };
-    let doc = Document::parse_with_options(svg, options)
-        .map_err(|e| Error::invalid("INVALID_XML", format!("Check the input XML. {e}")))?;
+    Document::parse_with_options(svg, options)
+        .map_err(|e| Error::invalid("INVALID_XML", format!("Check the input XML. {e}")))
+}
+
+pub(crate) fn sample_doc(doc: &Document<'_>, t: f64) -> Result<String, Error> {
+    if !(0.0..=1.0).contains(&t) {
+        return Err(invalid("Sample time must be between 0 and 1."));
+    }
     let root = doc.root_element();
     let ns = root.tag_name().namespace();
     if !root.has_tag_name("svg") || !matches!(ns, None | Some(NS)) || !root.has_attribute("viewBox")

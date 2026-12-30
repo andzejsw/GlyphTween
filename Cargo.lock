@@ -139,6 +139,7 @@ dependencies = [
  "i_overlay",
  "kurbo",
  "lexopt",
+ "png",
  "resvg",
  "roxmltree",
  "serde",

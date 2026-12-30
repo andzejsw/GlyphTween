@@ -99,6 +99,7 @@ jobs:
           python=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
           "$python" .github/scripts/package.py "$host" target/distribution
+          checkout="$PWD"
           cd target/distribution/unpacked/glyphtween-*/
           if [[ "$RUNNER_OS" == macOS ]]; then
             shasum -a 256 -c SHA256SUMS
@@ -106,6 +107,8 @@ jobs:
             sha256sum -c SHA256SUMS
           fi
           "./$name" --version
+          # Only the CI test directory needs the original sample inputs.
+          cp -r "$checkout/docs" "$checkout/examples" .
           "./$name" run docs/inspect.json
           "./$name" run docs/morph.json
           "./$name" points examples/play-unsplit.svg --json

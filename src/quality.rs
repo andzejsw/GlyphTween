@@ -29,6 +29,17 @@ impl Source {
         }
     }
 
+    pub fn sampler(&self) -> Result<impl Fn(f64) -> Result<String, Error> + '_, Error> {
+        let doc = match self {
+            Self::Svg(s) => Some(sampling::parse(s)?),
+            Self::Project(_) => None,
+        };
+        Ok(move |t| match &doc {
+            Some(doc) => sampling::sample_doc(doc, t),
+            None => self.frame(t),
+        })
+    }
+
     pub fn frame(&self, t: f64) -> Result<String, Error> {
         match self {
             Self::Project(p) => Ok(p.frame(t)),
@@ -226,10 +237,28 @@ fn inspect(
     })
 }
 
-pub fn png(image: &Pixmap) -> Result<Vec<u8>, Error> {
-    image
-        .encode_png()
-        .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))
+pub fn png(mut image: Pixmap) -> Result<Vec<u8>, Error> {
+    // The encoder needs straight alpha. Convert only translucent pixels
+    // and consume the owned buffer instead of copying a complete sheet.
+    for pixel in image.data_mut().as_chunks_mut::<4>().0 {
+        if pixel[3] != 255 && pixel[3] != 0 {
+            let c = resvg::tiny_skia::PremultipliedColorU8::from_rgba(
+                pixel[0], pixel[1], pixel[2], pixel[3],
+            )
+            .ok_or_else(|| Error::invalid("RENDER_ERROR", "Invalid premultiplied pixel."))?
+            .demultiply();
+            pixel.copy_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+        }
+    }
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width(), image.height());
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder
+        .write_header()
+        .and_then(|mut writer| writer.write_image_data(image.data()))
+        .map_err(|e| Error::invalid("RENDER_ERROR", e.to_string()))?;
+    Ok(bytes)
 }
 
 pub fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<Vec<u8>, Error> {
@@ -243,9 +272,10 @@ pub fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<
     let mut image =
         Pixmap::new(width, height).ok_or_else(|| usage("Invalid preview dimensions."))?;
     image.fill(resvg::tiny_skia::Color::from_rgba8(247, 248, 252, 255));
+    let render = source.sampler()?;
     for i in 0..frames {
         let t = f64::from(i) / f64::from(frames - 1);
-        let (_, tile) = raster(&source.frame(t)?, size)?;
+        let (_, tile) = raster(&render(t)?, size)?;
         image.draw_pixmap(
             ((i % columns) * size) as i32,
             ((i / columns) * size) as i32,
@@ -255,7 +285,7 @@ pub fn preview(source: &Source, frames: u32, size: u32, columns: u32) -> Result<
             None,
         );
     }
-    png(&image)
+    png(image)
 }
 
 pub fn run(cmd: &str, mut args: lexopt::Parser) -> Result<(), Error> {

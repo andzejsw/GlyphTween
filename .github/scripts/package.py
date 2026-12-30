@@ -53,7 +53,7 @@ def verify(folder, name, version):
     caps = json.loads(output(exe, "capabilities"))
     if caps["package_version"] != version or caps["mcp"] is not True:
         raise ValueError("Expected the MCP build for the current package version")
-    example = folder / "docs" / "morph.json"
+    example = Path("docs/morph.json")
     request = json.loads(example.read_bytes())
     messages = [
         {"id": 1, "method": "initialize", "params": {
@@ -88,10 +88,27 @@ def package(host, destination):
     with tempfile.TemporaryDirectory() as root:
         folder = Path(root) / stem
         folder.mkdir()
-        for src in [Path(meta["target_directory"]) / "release" / name, "LICENSE", "README.md", "AGENTS.md"]:
+        for src in [Path(meta["target_directory"]) / "release" / name, "LICENSE"]:
             shutil.copy2(src, folder)
-        for src in ("docs", "examples"):
-            shutil.copytree(src, folder / src)
+        guide = f"""# GlyphTween for coding agents
+
+Use this folder’s executable with the single argument `mcp` for MCP over stdio.
+The server exposes one tool, `glyphtween`. Supply SVG strings or project objects.
+Run `glyphtween capabilities` once. Use `glyphtween schema --command morph` for a focused schema.
+
+When you have workspace access, save assets directly and keep replies small.
+
+```sh
+glyphtween morph a.svg b.svg --duration 300 --validate --json -o result.svg
+glyphtween validate result.svg --frames 31 --strict --json
+```
+
+Check `ok`, `valid` and warnings before using output. Request only needed JSON fields.
+Use `glyphtween batch requests.json --jobs 4` for independent requests.
+
+[Agent guide](https://github.com/andzejsw/GlyphTween/blob/v{version}/docs/agents.md)
+"""
+        (folder / "AGENTS.md").write_text(guide, encoding="utf-8")
         (folder / "THIRD_PARTY_LICENSES.txt").write_text(notices(meta["packages"]), encoding="utf-8")
         std = Path(output("rustc", "--print", "sysroot")) / "share/doc/rust/COPYRIGHT-library.html"
         shutil.copy2(std, folder)
@@ -101,6 +118,9 @@ def package(host, destination):
     extracted = destination / "unpacked"
     extracted.mkdir()
     shutil.unpack_archive(archive, extracted)
+    expected = {name, "LICENSE", "SHA256SUMS", "THIRD_PARTY_LICENSES.txt", "AGENTS.md", std.name}
+    if {p.name for p in (extracted / stem).iterdir()} != expected:
+        raise ValueError("Unexpected archive contents")
     verify(extracted / stem, name, version)
     print(f"Verified {Path(archive).name}")
 

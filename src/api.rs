@@ -519,7 +519,7 @@ impl Request {
                 for i in 0..count {
                     let frame = frame(i);
                     let value = if format == "png-frames" {
-                        STANDARD.encode(quality::png(&quality::raster(&frame, size)?.1)?)
+                        STANDARD.encode(quality::png(quality::raster(&frame, size)?.1)?)
                     } else {
                         frame
                     };

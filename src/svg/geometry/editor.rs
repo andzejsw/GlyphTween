@@ -338,18 +338,26 @@ pub(crate) fn edit_schema() -> Value {
     let fields = &mut schema["items"]["properties"];
     fields["delta"] = fields["to"].clone();
     fields["points"] = json!({"type":"array","minItems":2,"maxItems":4096,"items":fields["to"]});
-    schema["items"]["allOf"] = json!([
+    schema["items"]["allOf"] = serde_json::from_str(
+        r#"[
         {
             "if":{"properties":{"op":{"const":"add_contour"}}},
-            "then":{"properties":{"points":{"maxItems":MAX_CURVES+1}}}
+            "then":{"properties":{"points":{}}}
         },
         {
             "if":{"properties":{"op":{"const":"fit"}}},
             "then":{"properties":{"points":{"items":{"items":{"minimum":-1e9,"maximum":1e9}}}}}
         }
-    ]);
-    schema["items"]["if"] = json!({"required":["closed"],"properties":{"closed":{"const":true}}});
-    schema["items"]["then"] = json!({"properties":{"points":{"minItems":3,"maxItems":MAX_CURVES}}});
+    ]"#,
+    )
+    .expect("contour limits");
+    schema["items"]["allOf"][0]["then"]["properties"]["points"]["maxItems"] =
+        (MAX_CURVES + 1).into();
+    schema["items"]["if"] =
+        serde_json::from_str(r#"{"required":["closed"],"properties":{"closed":{"const":true}}}"#)
+            .expect("closed contour rule");
+    schema["items"]["then"]["properties"]["points"]["minItems"] = 3.into();
+    schema["items"]["then"]["properties"]["points"]["maxItems"] = MAX_CURVES.into();
     schema["maxItems"] = MAX_EDITS.into();
     schema["items"]["oneOf"] = RECIPE.variants();
     schema

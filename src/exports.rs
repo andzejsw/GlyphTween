@@ -215,7 +215,7 @@ fn sequence(
         let frame = frame(project, opts.fps, i, count);
         let data = if png {
             let (_, image) = quality::raster(&frame, opts.size.unwrap_or(128))?;
-            quality::png(&image)?
+            quality::png(image)?
         } else {
             frame.into_bytes()
         };

@@ -134,10 +134,11 @@ pub(crate) fn inspect(
         reference_at: reference.map(|(_, at)| at),
         ..Report::default()
     };
+    let render = source.sampler()?;
     for (i, &(at, ref context)) in plan.samples.iter().enumerate() {
         let frame = i as u32 + 1;
         let at_ms = plan.duration_ms.map(|d| at * f64::from(d));
-        let (tree, pixels) = raster(&source.frame(at)?, size)?;
+        let (tree, pixels) = raster(&render(at)?, size)?;
         let stats = analysis::analyze_paths(&tree, &pixels, &mut |issue| {
             if issue.clipped {
                 report.record(|| Finding {
@@ -202,7 +203,7 @@ pub(crate) fn inspect(
     if let Some((image, time)) = reference
         && report.reference_error.is_none()
     {
-        let (_, pixels) = raster(&source.frame(time)?, size)?;
+        let (_, pixels) = raster(&render(time)?, size)?;
         report.reference_error = Some(difference(&pixels, image));
     }
     report.finish();

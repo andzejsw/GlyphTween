@@ -19,6 +19,8 @@ pub struct Error {
 }
 
 impl Error {
+    #[cold]
+    #[inline(never)]
     pub fn invalid(code: &'static str, hint: impl Into<String>) -> Self {
         Self {
             exit: 2,
@@ -32,6 +34,8 @@ impl Error {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     pub fn unsupported(code: &'static str, hint: impl Into<String>) -> Self {
         Self {
             exit: 3,
@@ -39,6 +43,8 @@ impl Error {
         }
     }
 
+    #[cold]
+    #[inline(never)]
     pub fn file(path: &std::path::Path, err: std::io::Error) -> Self {
         let (code, detail) = if err.kind() == std::io::ErrorKind::AlreadyExists {
             (

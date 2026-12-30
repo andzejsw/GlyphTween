@@ -19,6 +19,36 @@ The [result](docs/play-pause.svg) contains a path and an SVG `<animate>` element
 
 [Agent API](docs/agents.md) · [Point editing](docs/geometry.md) · [Timelines](docs/timeline.md) · [Android and clipped SVG](docs/xml.md) · [Release checks and limitations](docs/verification.md)
 
+## Benchmark against ShapeShifter
+
+From launch to a saved Android Animated Vector Drawable, the GlyphTween CLI took **17.405 ms** versus **2,109.049 ms** for [ShapeShifter](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) in a fresh, automated Chrome session. That's a **121.17× speedup** and **99.17% less application time** in this workflow. Both timings exclude AI time.
+
+![Application benchmark showing median times, time saved and speedup for each stage. GlyphTween saved 2,091.644 ms per export. Full results follow in the expandable table.](docs/benchmark.svg)
+
+Most of the difference came from browser startup and UI automation. Importing the SVGs and building the animation took **1.176 ms** in GlyphTween and **14.000 ms** in ShapeShifter, an **11.90× speedup**. GlyphTween animated the three test icons and the bars, which fill in real time.
+
+<details>
+<summary>Full timing table, test setup and AI token usage</summary>
+
+| Stage | GlyphTween | ShapeShifter | Time saved | Speedup |
+|---|---:|---:|---:|---:|
+| Application startup | 13.759 ms | 485.750 ms | 471.991 ms | 35.30× |
+| Animation processing | 1.176 ms | 14.000 ms | 12.824 ms | 11.90× |
+| XML serialization | 0.057 ms | 0.600 ms | 0.543 ms | 10.53× |
+| File saving | 0.844 ms | 92.580 ms | 91.736 ms | 109.69× |
+| Other execution and UI overhead | 1.408 ms | 1,510.584 ms | 1,509.176 ms | 1,072.86× |
+| **Total application time** | **17.405 ms** | **2,109.049 ms** | **2,091.644 ms** | **121.17×** |
+
+Time saved is ShapeShifter time minus GlyphTween time. Speedup is ShapeShifter time divided by GlyphTween time. Both use the displayed medians. We measured total time separately for each run, so the median total can differ from the sum of the stage medians.
+
+On Windows x64, we ran three icon transitions three times per tool using the same SVG pairs and task instructions. The tasks were play to pause (300 ms, linear), plus to minus (300 ms, fast-out-slow-in) and square to diamond (200 ms, accelerate). All 18 exports passed endpoint checks and compiled with Android's resource tools.
+
+The application timings come from instrumented replays of the same actions. Each replay launched GlyphTween 1.1.1 or opened a local build of ShapeShifter 2.0.0 in headless Chrome and reproduced the original XML byte for byte. Browser overhead includes Playwright interactions and two 100 ms waits after pasting the SVGs. File saving includes the browser download.
+
+Across the nine live runs per tool, DeepSeek Flash with high reasoning used **4,331 tokens** with GlyphTween and **18,163 tokens** with ShapeShifter. Including model and harness time, the runs took **27.09 s** and **99.59 s** respectively.
+
+</details>
+
 ## Agent workflows in 1.1
 
 Use `glyphtween spec` for short command references. The `pipeline` command lets an agent [edit, validate and export](docs/agents.md#edit-and-export-in-one-request). Use [compact MCP](docs/agents.md#compact-mcp-in-11) to keep projects in memory across calls and receive PNG previews as images. Plain `glyphtween mcp` keeps the original stateless interface.

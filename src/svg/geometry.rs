@@ -82,6 +82,25 @@ impl Segment {
 pub(super) struct Geometry(Vec<Segment>);
 
 impl Geometry {
+    pub(super) fn as_bez_path(&self) -> kurbo::BezPath {
+        let mut path = kurbo::BezPath::new();
+        for segment in &self.0 {
+            match *segment {
+                Segment::Move([x, y]) => path.move_to((x, y)),
+                Segment::Line([x, y]) => path.line_to((x, y)),
+                Segment::Quad([u, v, x, y]) => path.quad_to((u, v), (x, y)),
+                Segment::Cubic([a, b, c, d, x, y]) => path.curve_to((a, b), (c, d), (x, y)),
+                Segment::Close
+                    if !matches!(path.elements().last(), Some(kurbo::PathEl::ClosePath)) =>
+                {
+                    path.close_path()
+                }
+                Segment::Close => {}
+            }
+        }
+        path
+    }
+
     pub(super) fn append(&mut self, other: Self) {
         self.0.extend(other.0);
     }

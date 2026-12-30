@@ -82,6 +82,27 @@ fn normalized(p: CubicBez) -> Option<String> {
 }
 
 impl Curve {
+    // Fit the half-cosine with cubic Hermite intervals. The maximum error is
+    // bounded by (pi^4 / 2) * (1/8)^4 / 384, below 0.000031 progress.
+    pub fn cosine() -> Self {
+        use std::f64::consts::PI;
+        let mut parts = Vec::with_capacity(8);
+        let (mut value, mut handle) = (0., 0.);
+        for i in 1..=8 {
+            let t = f64::from(i) / 8.;
+            let (s, c) = (PI * t).sin_cos();
+            let next = if i == 4 { 0.5 } else { (1. - c) * 0.5 };
+            let slope = if i == 8 { 0. } else { s * PI / 48. };
+            parts.push(polynomial(
+                t - 0.125,
+                t,
+                [value, value + handle, next - slope, next],
+            ));
+            (value, handle) = (next, slope);
+        }
+        Self(parts)
+    }
+
     pub fn parse(preset: &str) -> Result<Self, Error> {
         match preset {
             // t²(3t−2), its time reverse, and the two half-duration
@@ -199,17 +220,32 @@ fn custom(path: &str) -> Result<Curve, Error> {
     let bad = || {
         Error::invalid(
             "INVALID_INTERPOLATOR",
-            "Use one open easing path from M0 0 to 1 1 with 1–32 line, quadratic or cubic segments and strictly increasing anchor x values.",
+            "Use an open easing path from M0 0 to 1 1 with 1–32 segments after arc conversion and strictly increasing anchor x values.",
         )
     };
-    if path.contains(['A', 'a'])
-        && svgtypes::PathParser::from(path)
-            .any(|s| matches!(s, Ok(svgtypes::PathSegment::EllipticalArc { .. })))
-    {
-        return Err(Error::unsupported(
-            "UNSUPPORTED_INTERPOLATOR",
-            "Convert easing arcs to cubic Béziers.",
-        ));
+    // The simplifying parser buffers all cubics of an arc up front. Bound
+    // radii and endpoint magnitudes before any eccentricity correction.
+    if path.contains(['A', 'a']) {
+        for command in svgtypes::PathParser::from(path) {
+            if let svgtypes::PathSegment::EllipticalArc {
+                rx,
+                ry,
+                x_axis_rotation,
+                x,
+                y,
+                ..
+            } = command.map_err(|_| bad())?
+                && (![rx, ry]
+                    .iter()
+                    .all(|v| *v == 0. || (1e-4..=100.).contains(&v.abs()))
+                    || ![x, y, x_axis_rotation].iter().all(|v| v.abs() <= 1e4))
+            {
+                return Err(Error::invalid(
+                    "INVALID_INTERPOLATOR",
+                    "Use local easing arcs with radii from 0.0001 to 100 and coordinates and rotation within ±10000.",
+                ));
+            }
+        }
     }
     let mut parser = SimplifyingPathParser::from(path);
     let Some(Ok(Segment::MoveTo { x, y })) = parser.next() else {
@@ -298,7 +334,7 @@ mod tests {
     }
 
     #[test]
-    fn limits_custom_curve_segments_and_diagnoses_arcs() {
+    fn limits_custom_curve_segments_and_bounds_arcs() {
         let path = |segments| {
             let mut s = "M0 0".to_owned();
             for i in 1..=segments {
@@ -309,8 +345,9 @@ mod tests {
         };
         assert!(Curve::parse(&path(32)).is_ok());
         assert!(Curve::parse(&path(33)).is_err());
-        let err = Curve::parse("M0 0 A1 1 0 0 1 1 1").err().unwrap();
-        assert_eq!(err.code, "UNSUPPORTED_INTERPOLATOR");
-        assert!(err.hint.contains("arcs"));
+        let arc = Curve::parse("M0 0 A1 1 0 0 1 1 1").unwrap();
+        assert!((arc.sample(0.5) - (1. - 0.75f64.sqrt())).abs() < 0.001);
+        assert!(Curve::parse("M0 0 A1e100 1 0 0 1 1 1").is_err());
+        assert!(Curve::parse("M0 0 A1 1 0 0 1 1 0.8").is_err());
     }
 }

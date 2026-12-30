@@ -345,3 +345,9 @@ pub struct Timeline {
     delay: u32,
     repeat: bool,
 }
+
+impl Timeline {
+    pub(crate) fn timing(&self) -> (u32, u32, bool) {
+        (self.duration, self.delay, self.repeat)
+    }
+}

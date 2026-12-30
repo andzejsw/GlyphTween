@@ -124,6 +124,28 @@ jobs:
           "./$name" validate untwisted.json --frames 13 --strict --json
           "./$name" preview docs/orbit.json --frames 9 --columns 3 -o preview.png
           test -s preview.png
+          "./$name" boolean docs/lenses.svg --operation subtract -o crescent.svg --json
+          "./$name" outline docs/route.svg -o outline.svg --json
+          "./$name" inspect outline.svg --json
+          "./$name" animate examples/play.svg examples/pause.svg --easing accelerate-decelerate --duration 350 --project eased.json
+          "./$name" export web.zip --format web --project eased.json --json
+          "./$name" export frames.zip --format zip --project eased.json --fps 24 --json
+          python=python3
+          if [[ "$RUNNER_OS" == Windows ]]; then python=python; fi
+          "$python" - <<'PY'
+          import json
+          from zipfile import ZipFile
+          with ZipFile('web.zip') as archive:
+              assert archive.testzip() is None
+              assert set(archive.namelist()) == {
+                  'index.html', 'sprites.css', 'manifest.json', '30fps/sheet.svg', '60fps/sheet.svg'
+              }
+          with ZipFile('frames.zip') as archive:
+              assert archive.testzip() is None
+              variant = json.loads(archive.read('manifest.json'))['variants'][0]
+              assert variant['fps'] == 24 and variant['frame_count'] == 10
+              assert set(archive.namelist()) == {'manifest.json', *variant['frames']}
+          PY
           echo "host=$host" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

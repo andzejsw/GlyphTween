@@ -62,6 +62,18 @@ The optional viewBox centers the artwork and fits it uniformly. Use the same tar
 
 Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
 
+## Work with overlapping paths and strokes
+
+The [two lenses](docs/lenses.svg) use local CSS classes. Compute their shared area or cut the second lens out of the first. Convert the [route](docs/route.svg) into a filled silhouette for a morph or a nonuniform scale.
+
+```sh
+glyphtween boolean docs/lenses.svg --operation intersect -o overlap.svg --json
+glyphtween boolean docs/lenses.svg --operation subtract -o crescent.svg --json
+glyphtween outline docs/route.svg -o silhouette.svg --json
+```
+
+Choose `union`, `subtract`, `intersect` or `exclude`. Operand order follows the document. The result uses the first shape's fill. [Path operations](docs/path-ops.md) explain curve precision, limits and paint handling. [Embedded styles](docs/styles.md) work with SVG normalization and import without network access.
+
 ## Import a clipped SVG or Android drawable
 
 <img src="examples/horizon.svg" width="72" alt="Sunset clipped to a circle">
@@ -167,6 +179,8 @@ glyphtween animate examples/play.svg examples/pause.svg --project icon.json
 glyphtween export sprites.svg --project icon.json --format sheet --frames 12 --columns 4
 glyphtween export frames --project icon.json --format png-frames --size 96
 glyphtween export play_pause.xml --project icon.json --format avd
+glyphtween export web.zip --project icon.json --format web --json
+glyphtween export frames.zip --project icon.json --format zip --fps 60
 ```
 
 | Format | Destination |
@@ -176,8 +190,12 @@ glyphtween export play_pause.xml --project icon.json --format avd
 | `svg-frames` or `png-frames` | A directory with `frame-000`, `frame-001`, etc. PNG tiles are square with a transparent background. |
 | `vector` | Android VectorDrawable XML. Use `--at 0.5` for the midpoint or omit it for the initial frame. |
 | `avd` | Android AnimatedVectorDrawable XML with the vector and animators in one drawable resource. |
+| `web` | A ZIP with HTML, CSS, SVG spritesheets and a JSON manifest. |
+| `zip` | A ZIP with numbered SVG frames and a JSON manifest. |
 
 Frame sequences and sheets include both endpoints. Choose 2–120 samples with `--frames` (default 12). PNG size is 16–1,024 pixels. The exporter checks destinations before writing the sequence. Use `--force` to replace existing frame files.
+
+For time-based sampling, use `--fps 1` through `--fps 120` in place of `--frames`. The time grid includes the exact endpoint, even for a shorter final interval. Both [ZIP formats](docs/web.md) default to 30 and 60 fps in one file. Generation works offline without opening a browser. Use `--json` on file exports for a compact receipt.
 
 For Android, place the generated XML in `res/drawable`. The exporter supports static and animated clip paths, stroke trims, miter limits, cubic timing and whole-vector opacity. It converts fractional key times to whole milliseconds while preserving total duration. Use explicit colors. Clip unions, even-odd clipping, some group fades and multi-interval loops have [conversion limits](docs/xml.md#android-output).
 

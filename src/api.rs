@@ -17,6 +17,8 @@ const COMMANDS: &[Command] = &[
     Command("edit", "svg ops", ""),
     Command("timeline", "project ops", ""),
     Command("normalize", "svg", "viewBox cubic"),
+    Command("boolean", "svg operation", ""),
+    Command("outline", "svg", ""),
     Command("check", "from to", ""),
     Command("fix", "from to", "map align"),
     Command(
@@ -39,7 +41,7 @@ const COMMANDS: &[Command] = &[
         "project svg frames size allow_empty_ends retries reference_png at",
     ),
     Command("preview", "", "project svg frames size columns"),
-    Command("export", "project", "format at frames size columns"),
+    Command("export", "project", "format at frames fps size columns"),
     Command("migrate", "project", ""),
     Command("import", "source", ""),
 ];
@@ -51,6 +53,7 @@ const EXPORT_OPTIONS: &[(&str, &[&str])] = &[
     ("size", &["png-frames"]),
     ("columns", &["sheet"]),
     ("frames", &["sheet", "svg-frames", "png-frames"]),
+    ("fps", &["sheet", "svg-frames", "png-frames", "web", "zip"]),
 ];
 
 fn issue(msg: impl Into<String>) -> Error {
@@ -130,7 +133,11 @@ fn shape(name: &str) -> Value {
         }
         "size" => r#"{"type":"integer","minimum":16,"maximum":1024}"#,
         "columns" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
-        "format" => r#"{"enum":["svg","png-frames","svg-frames","sheet","vector","avd"]}"#,
+        "fps" => r#"{"type":"integer","minimum":1,"maximum":120}"#,
+        "operation" => r#"{"enum":["union","subtract","intersect","exclude"]}"#,
+        "format" => {
+            r#"{"enum":["svg","png-frames","svg-frames","sheet","vector","avd","web","zip"]}"#
+        }
         _ => r#"{"type":"string"}"#,
     })
 }
@@ -205,6 +212,7 @@ fn describe(command: Option<&str>) -> Value {
             );
         }
         if name == "export" {
+            variant["not"] = fragment(r#"{"required":["frames","fps"]}"#);
             for &(option, formats) in EXPORT_OPTIONS {
                 variant["dependentSchemas"][option] = json!({
                     "required":["format"],"properties":{"format":{"enum":formats}}
@@ -362,7 +370,7 @@ impl Request {
 
     fn export(&self) -> Result<Value, Error> {
         let project = self.project()?;
-        let (count, size, columns) = self.resolution()?;
+        let (mut count, size, mut columns) = self.resolution()?;
         let format = self
             .0
             .get("format")
@@ -375,15 +383,38 @@ impl Request {
         {
             return Err(issue("An export option does not apply to this format."));
         }
+        let fps = self.opt::<u32>("fps")?;
+        if let Some(rate) = fps {
+            if self.has("frames") {
+                return Err(issue("Choose either frames or fps."));
+            }
+            count = crate::web::frame_count(&project, rate)?;
+            if !self.has("columns") {
+                columns = count.min(4);
+            }
+        }
+        let frame = |i| crate::exports::frame(&project, fps, i, count);
         match format {
             "svg" => Ok(payload("svg", project.animate().into())),
+            "web" | "zip" => Ok(payload(
+                "zip_base64",
+                STANDARD
+                    .encode(crate::web::bundle(&project, format, fps)?)
+                    .into(),
+            )),
             "avd" => Ok(payload("xml", project.android(None)?.into())),
             "vector" => Ok(payload("xml", project.android(Some(self.at()?))?.into())),
-            "svg-frames" | "png-frames" | "sheet" => {
+            "sheet" => Ok(payload(
+                "svg",
+                sprites::sheet(count, columns, 32 * 1024 * 1024, frame)?
+                    .0
+                    .into(),
+            )),
+            "svg-frames" | "png-frames" => {
                 let mut data = Vec::new();
                 let mut bytes = 0;
                 for i in 0..count {
-                    let frame = project.frame(f64::from(i) / f64::from(count - 1));
+                    let frame = frame(i);
                     let value = if format == "png-frames" {
                         STANDARD.encode(quality::png(&quality::raster(&frame, size)?.1)?)
                     } else {
@@ -397,13 +428,9 @@ impl Request {
                     }
                     data.push(value);
                 }
-                if format == "sheet" {
-                    Ok(payload("svg", sprites::sheet(&data, columns)?.into()))
-                } else {
-                    let mut result = json!({"format":format});
-                    result["frames"] = Value::from(data);
-                    Ok(result)
-                }
+                let mut result = json!({"format":format});
+                result["frames"] = Value::from(data);
+                Ok(result)
             }
             _ => Err(issue("Unknown export format.")),
         }
@@ -475,6 +502,11 @@ pub fn execute(mut request: Value) -> Result<Value, Error> {
     }
     let mut result = match name {
         "inspect" => Icon::normalize(r.text("svg")?, None, false)?.inspect(),
+        "boolean" => payload(
+            "svg",
+            svg::path_ops::boolean(r.text("svg")?, r.text("operation")?)?.into(),
+        ),
+        "outline" => payload("svg", svg::path_ops::outline(r.text("svg")?)?.into()),
         "points" => Icon::normalize(r.text("svg")?, None, true)?
             .points(r.opt("path")?.unwrap_or(1), r.opt("subpath")?.unwrap_or(1))?,
         "edit" => Icon::normalize(r.text("svg")?, None, true)?
@@ -665,6 +697,11 @@ mod tests {
             ("size", 16, json!(["png-frames"])),
             ("columns", 1, json!(["sheet"])),
             ("frames", 2, json!(["sheet", "svg-frames", "png-frames"])),
+            (
+                "fps",
+                30,
+                json!(["sheet", "svg-frames", "png-frames", "web", "zip"]),
+            ),
         ] {
             let rule = &spec["dependentSchemas"][key];
             assert_eq!(rule["required"], json!(["format"]));

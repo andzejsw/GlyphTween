@@ -1,5 +1,5 @@
 //! File and directory exporters share a single source of sampled frames.
-use crate::{Error, HELP, project, quality, sprites, usage};
+use crate::{Error, HELP, project, quality, sprites, usage, web};
 use lexopt::prelude::*;
 use std::path::{Path, PathBuf};
 
@@ -11,6 +11,8 @@ enum Format {
     PngFrames,
     Vector,
     Avd,
+    Web,
+    Zip,
 }
 
 impl Format {
@@ -22,6 +24,8 @@ impl Format {
             "png-frames" => Ok(Self::PngFrames),
             "vector" => Ok(Self::Vector),
             "avd" => Ok(Self::Avd),
+            "web" => Ok(Self::Web),
+            "zip" => Ok(Self::Zip),
             _ => Err(usage("Unknown --format.")),
         }
     }
@@ -32,14 +36,31 @@ struct Options {
     format: Option<Format>,
     size: Option<u32>,
     frames: Option<u32>,
+    fps: Option<u32>,
     columns: Option<u32>,
     at: Option<f64>,
     force: bool,
+    json: bool,
 }
 
 impl Options {
     fn validate(&self) -> Result<Format, Error> {
         let f = self.format.unwrap_or(Format::Svg);
+        if self.fps.is_some()
+            && (self.frames.is_some()
+                || !matches!(
+                    f,
+                    Format::Sheet
+                        | Format::SvgFrames
+                        | Format::PngFrames
+                        | Format::Web
+                        | Format::Zip
+                ))
+        {
+            return Err(usage(
+                "Use --fps without --frames for sheets, frame sequences or bundles.",
+            ));
+        }
         if self
             .size
             .is_some_and(|x| f != Format::PngFrames || !(16..=1024).contains(&x))
@@ -79,6 +100,8 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
                 opts.format = Some(Format::parse(&args.value()?.string()?)?)
             }
             Long("frames") if opts.frames.is_none() => opts.frames = Some(args.value()?.parse()?),
+            Long("fps") if opts.fps.is_none() => opts.fps = Some(args.value()?.parse()?),
+            Long("json") if !opts.json => opts.json = true,
             Long("columns") if opts.columns.is_none() => {
                 opts.columns = Some(args.value()?.parse()?)
             }
@@ -96,27 +119,27 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
     let format = opts.validate()?;
     let input = file.unwrap_or_else(|| PathBuf::from("animation.glyphtween.json"));
     let project = project::load(&input)?;
-    let count = opts.frames.unwrap_or(12);
+    let count = match opts.fps {
+        Some(rate) => web::frame_count(&project, rate)?,
+        None => opts.frames.unwrap_or(12),
+    };
     let data = match format {
-        Format::Svg => project.animate(),
-        Format::Vector => project.android(Some(opts.at.unwrap_or(0.)))?,
-        Format::Avd => project.android(None)?,
-        Format::Sheet => {
-            let mut frames = Vec::new();
-            let mut bytes = 0;
-            for i in 0..count {
-                let frame = project.frame(fraction(i, count));
-                bytes += frame.len();
-                if bytes > 64 * 1024 * 1024 {
-                    return Err(Error::invalid(
-                        "SHEET_LIMIT",
-                        "The combined SVG frames exceed 64 MiB. Reduce --frames or simplify the artwork.",
-                    ));
-                }
-                frames.push(frame);
-            }
-            sprites::sheet(&frames, opts.columns.unwrap_or(count.min(4)))?
-        }
+        Format::Svg => project.animate().into_bytes(),
+        Format::Vector => project.android(Some(opts.at.unwrap_or(0.)))?.into_bytes(),
+        Format::Avd => project.android(None)?.into_bytes(),
+        Format::Web | Format::Zip => web::bundle(
+            &project,
+            if format == Format::Web { "web" } else { "zip" },
+            opts.fps,
+        )?,
+        Format::Sheet => sprites::sheet(
+            count,
+            opts.columns.unwrap_or(count.min(4)),
+            64 * 1024 * 1024,
+            |i| frame(&project, opts.fps, i, count),
+        )?
+        .0
+        .into_bytes(),
         Format::SvgFrames | Format::PngFrames => {
             sequence(
                 &project,
@@ -125,17 +148,34 @@ pub fn run(mut args: lexopt::Parser) -> Result<(), Error> {
                 format == Format::PngFrames,
                 &opts,
             )?;
-            eprintln!("Wrote {count} frames in {}", destination.display());
+            if opts.json {
+                println!(
+                    "{}",
+                    serde_json::json!({"ok":true,"version":1,"output":destination.to_string_lossy(),"frames":count})
+                );
+            } else {
+                eprintln!("Wrote {count} frames in {}", destination.display());
+            }
             return Ok(());
         }
     };
-    project::write(&destination, &data, opts.force)?;
-    eprintln!("Wrote {}", destination.display());
+    project::write_bytes(&destination, &data, opts.force)?;
+    if opts.json {
+        println!(
+            "{}",
+            serde_json::json!({"ok":true,"version":1,"output":destination.to_string_lossy(),"bytes":data.len()})
+        );
+    } else {
+        eprintln!("Wrote {}", destination.display());
+    }
     Ok(())
 }
 
-fn fraction(i: u32, count: u32) -> f64 {
-    f64::from(i) / f64::from(count - 1)
+pub(crate) fn frame(project: &project::Animation, fps: Option<u32>, i: u32, count: u32) -> String {
+    project.frame(match fps {
+        Some(rate) => web::at(project, rate, i),
+        None => f64::from(i) / f64::from(count - 1),
+    })
 }
 
 fn sequence(
@@ -146,8 +186,9 @@ fn sequence(
     opts: &Options,
 ) -> Result<(), Error> {
     let ext = if png { "png" } else { "svg" };
+    let width = if count > 1000 { 4 } else { 3 };
     let paths: Vec<_> = (0..count)
-        .map(|i| dir.join(format!("frame-{i:03}.{ext}")))
+        .map(|i| dir.join(format!("frame-{i:0width$}.{ext}")))
         .collect();
     // Check every destination before writing, including collisions late in a sequence.
     for path in &paths {
@@ -161,7 +202,7 @@ fn sequence(
     // Stage on the destination volume. Large frame sets don't have to live in RAM.
     let mut staged = Vec::new();
     for i in 0..count {
-        let frame = project.frame(fraction(i, count));
+        let frame = frame(project, opts.fps, i, count);
         let data = if png {
             let (_, image) = quality::raster(&frame, opts.size.unwrap_or(128))?;
             quality::png(&image)?

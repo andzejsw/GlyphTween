@@ -6,6 +6,8 @@ mod guidance;
 pub(crate) use guidance::Guidance;
 pub(crate) mod morph;
 mod normalize;
+mod overlap;
+pub(crate) mod path_ops;
 pub(crate) mod pose;
 mod repair;
 pub(crate) mod retry;

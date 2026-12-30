@@ -17,6 +17,8 @@ Usage:
   glyphtween inspect INPUT.svg [--json]
   glyphtween points INPUT.svg [--path N] [--subpath N] [--json]
   glyphtween edit INPUT.svg --ops FILE.json|- -o OUT.svg [--json]
+  glyphtween boolean INPUT.svg --operation union|subtract|intersect|exclude -o OUT.svg [--json]
+  glyphtween outline INPUT.svg -o OUT.svg [--json]
   glyphtween timeline PROJECT.json --ops FILE.json|- -o OUT.json [--json]
   glyphtween score PROJECT.json|ICON.svg [--reference IMAGE.png [--at FRACTION]]
                    [--frames N] [--size PX] [--allow-empty-ends] [--summary]
@@ -30,7 +32,7 @@ Usage:
   glyphtween fix FROM.svg TO.svg --output-dir DIR [--map 2,1] [--align FILE]
   glyphtween reverse INPUT.svg --path N [--subpath N] -o OUT.svg
   glyphtween shift INPUT.svg --path N [--subpath N] --points N -o OUT.svg
-  glyphtween export OUT [--project FILE] [--format FORMAT]
+  glyphtween export OUT [--project FILE] [--format FORMAT] [--frames N | --fps N] [--json]
   glyphtween frame --at FRACTION -o OUT.svg [--project FILE]
   glyphtween validate INPUT [--frames N] [--json] [--strict] [--allow-empty-ends]
   glyphtween preview INPUT -o sheet.png [--frames N] [--size PX] [--columns N]
@@ -39,10 +41,13 @@ Options:
   -o, --output FILE   Write the command's output to a file
   --delay MS          Delay before the first interval
   --easing CURVE      linear, ease, ease-in, ease-out, ease-in-out, cubic-bezier(...),
-                      bounce, anticipate, overshoot, anticipate-overshoot or an easing path
+                      bounce, anticipate, overshoot, anticipate-overshoot, accelerate,
+                      decelerate, accelerate-decelerate, fast-out-slow-in, fast-out-linear-in,
+                      linear-out-slow-in or an easing path
   --loop              Repeat the animation
   --reverse           Play keyframes and easing curves backwards
-  --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector or avd
+  --format FORMAT     svg (default), sheet, svg-frames, png-frames, vector, avd, web or zip
+  --fps N             1–120 fps for sheets, frames and ZIPs (web and zip default to 30 and 60)
   --frames N          2–120 samples including endpoints (13 for score and morph, otherwise 12)
   --columns N         Columns in a preview or sprite sheet (default 4)
   --size PX           Square PNG dimensions per frame (default 128)
@@ -50,10 +55,11 @@ Options:
   --project FILE      Project file (default animation.glyphtween.json)
   --at FRACTION       Sample from 0 (start) through 1 (end)
   --force             Allow replacing an existing output
-  --json              Machine-readable inspect, edit, check, morph, import or validate result
+  --json              Machine-readable result for supported commands
   --ops FILE          Ordered JSON edits from a file, stdin (-), or an inline array
   --view-box X Y W H  Fit the icon into a quoted viewBox, keeping its aspect ratio
   --cubic             Convert line and quadratic segments to cubic curves
+  Embedded CSS        import and normalize support local SVG styles and class selectors
   --auto              Align geometry across 2–256 input icons
   --align FILE        Pair subpaths or pin anchors via a JSON array, file or -
                       for two inputs with fix, morph or animate --auto
@@ -74,6 +80,7 @@ pub(crate) fn usage(message: &str) -> Error {
 
 fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     let inspect = command == "inspect";
+    let mut operation = None;
     let mut input = None;
     let mut out = None;
     let mut json = false;
@@ -83,9 +90,12 @@ fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
     while let Some(arg) = args.next()? {
         match arg {
             Value(s) if input.is_none() => input = Some(PathBuf::from(s)),
-            Long("json") if inspect && !json => json = true,
-            Long("cubic") if !inspect && !cubic => cubic = true,
-            Long("view-box") if !inspect && target.is_none() => {
+            Long("json") if command != "normalize" && !json => json = true,
+            Long("operation") if command == "boolean" && operation.is_none() => {
+                operation = Some(args.value()?.string()?);
+            }
+            Long("cubic") if command == "normalize" && !cubic => cubic = true,
+            Long("view-box") if command == "normalize" && target.is_none() => {
                 target = Some(svg::view_box(&args.value()?.string()?)?)
             }
             Long("force") if !inspect && !force => force = true,
@@ -100,9 +110,9 @@ fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
         }
     }
     let file = input.ok_or_else(|| usage("Missing SVG input."))?;
-    let icon = svg::Icon::normalize(&project::svg(&file)?, target, cubic)?;
+    let source = project::svg(&file)?;
     if inspect {
-        let report = icon.inspect();
+        let report = svg::Icon::normalize(&source, None, false)?.inspect();
         if json {
             println!("{report}");
         } else {
@@ -113,8 +123,25 @@ fn prepare(command: &str, mut args: lexopt::Parser) -> Result<(), Error> {
         }
     } else {
         let output = out.ok_or_else(|| usage("Missing --output."))?;
-        project::write(&output, &icon.render(), force)?;
-        eprintln!("Wrote {}", output.display());
+        let data = match command {
+            "boolean" => svg::path_ops::boolean(
+                &source,
+                operation
+                    .as_deref()
+                    .ok_or_else(|| usage("Provide --operation."))?,
+            )?,
+            "outline" => svg::path_ops::outline(&source)?,
+            _ => svg::Icon::normalize(&source, target, cubic)?.render(),
+        };
+        project::write(&output, &data, force)?;
+        if json {
+            println!(
+                "{}",
+                json!({"ok":true,"version":1,"output":output.to_string_lossy()})
+            );
+        } else {
+            eprintln!("Wrote {}", output.display());
+        }
     }
     Ok(())
 }
@@ -163,7 +190,7 @@ fn run() -> Result<(), Error> {
     if matches!(command, "validate" | "preview") {
         return quality::run(command, args);
     }
-    if matches!(command, "inspect" | "normalize") {
+    if matches!(command, "inspect" | "normalize" | "boolean" | "outline") {
         return prepare(command, args);
     }
     if matches!(
@@ -347,6 +374,9 @@ pub fn run_cli() -> ExitCode {
         || cmd == "schema"
         || cmd == "points"
         || ((cmd == "check"
+            || cmd == "boolean"
+            || cmd == "outline"
+            || cmd == "export"
             || cmd == "edit"
             || cmd == "timeline"
             || cmd == "inspect"

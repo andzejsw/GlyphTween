@@ -4,19 +4,36 @@ use crate::{Error, svg};
 use roxmltree::{Document, Node};
 use std::fmt::Write;
 
-pub fn sheet(frames: &[String], columns: u32) -> Result<String, Error> {
-    if frames.is_empty() || columns == 0 {
+/// Keep only one sampled frame alongside the sheet, even at high frame rates.
+/// Return the per-tile viewBox so CSS playback preserves the aspect ratio.
+pub fn sheet(
+    count: u32,
+    columns: u32,
+    byte_limit: usize,
+    mut sample: impl FnMut(u32) -> String,
+) -> Result<(String, [f64; 4]), Error> {
+    if count == 0 || columns == 0 {
         return Err(Error::invalid(
             "INVALID_SHEET",
             "Provide at least one frame and one column.",
         ));
     }
-    let columns = (columns as usize).min(frames.len());
-    let rows = frames.len().div_ceil(columns);
+    let columns = columns.min(count);
+    let rows = count.div_ceil(columns);
     let mut out = String::new();
     let mut viewport = None;
-    for (i, frame) in frames.iter().enumerate() {
-        let doc = Document::parse(frame)
+    let too_large = || {
+        Error::invalid(
+            "SHEET_LIMIT",
+            "The SVG sheet exceeds the output budget. Reduce the frame count or simplify the artwork.",
+        )
+    };
+    for i in 0..count {
+        let frame = sample(i);
+        if frame.len() > byte_limit.saturating_sub(out.len()) {
+            return Err(too_large());
+        }
+        let doc = Document::parse(&frame)
             .map_err(|e| Error::invalid("INVALID_XML", format!("Check frame {}. {e}", i + 1)))?;
         let root = doc.root_element();
         if !root.has_tag_name("svg") {
@@ -36,8 +53,8 @@ pub fn sheet(frames: &[String], columns: u32) -> Result<String, Error> {
             }
         } else {
             viewport = Some(view);
-            let width = w * columns as f64;
-            let height = h * rows as f64;
+            let width = w * f64::from(columns);
+            let height = h * f64::from(rows);
             writeln!(
                 out,
                 r#"<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" viewBox="0 0 {width} {height}">"#
@@ -46,8 +63,8 @@ pub fn sheet(frames: &[String], columns: u32) -> Result<String, Error> {
 
         // A nested viewport preserves the original origin and clips overshoot
         // from strokes and transformed layers at the exact cell boundary.
-        let x = w * (i % columns) as f64;
-        let y = h * (i / columns) as f64;
+        let x = w * f64::from(i % columns);
+        let y = h * f64::from(i / columns);
         writeln!(
             out,
             r#"<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{left} {top} {w} {h}" overflow="hidden">"#
@@ -58,12 +75,15 @@ pub fn sheet(frames: &[String], columns: u32) -> Result<String, Error> {
         out.push_str("</svg>\n");
     }
     out.push_str("</svg>\n");
-    Ok(out)
+    if out.len() > byte_limit {
+        return Err(too_large());
+    }
+    Ok((out, viewport.unwrap()))
 }
 
 // SVG IDs are document-wide even inside nested viewports. Insert the same
 // prefix at each generated definition and URL without rewriting path data.
-fn copy_element(out: &mut String, node: Node<'_, '_>, index: usize) {
+fn copy_element(out: &mut String, node: Node<'_, '_>, index: u32) {
     let frame = node.document().input_text();
     let range = node.range();
     let mut cursor = range.start;
@@ -87,6 +107,13 @@ fn copy_element(out: &mut String, node: Node<'_, '_>, index: usize) {
 mod tests {
     use super::*;
     use resvg::{tiny_skia, usvg};
+
+    fn sheet(frames: &[String], columns: u32) -> Result<String, Error> {
+        super::sheet(frames.len() as u32, columns, usize::MAX, |i| {
+            frames[i as usize].clone()
+        })
+        .map(|(svg, _)| svg)
+    }
 
     fn render(svg: &str) -> tiny_skia::Pixmap {
         let tree = usvg::Tree::from_str(svg, &usvg::Options::default()).unwrap();
@@ -166,5 +193,17 @@ mod tests {
         assert!(sheet(&[], 1).is_err());
         assert!(sheet(std::slice::from_ref(&a), 0).is_err());
         assert_eq!(sheet(&[a, b], 2).unwrap_err().code, "VIEWBOX_MISMATCH");
+    }
+
+    #[test]
+    fn sheet_budget_includes_the_generated_grid_and_wrappers() {
+        let tile = "<svg viewBox='0 0 1 1'/>";
+        let exact = super::sheet(2, 1, 4096, |_| tile.to_owned())
+            .unwrap()
+            .0
+            .len();
+        assert!(super::sheet(2, 1, exact, |_| tile.to_owned()).is_ok());
+        let error = super::sheet(2, 1, exact - 1, |_| tile.to_owned()).unwrap_err();
+        assert_eq!(error.code, "SHEET_LIMIT");
     }
 }

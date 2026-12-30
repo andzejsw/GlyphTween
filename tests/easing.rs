@@ -29,6 +29,44 @@ fn x(data: &Value, at: f64) -> f64 {
 }
 
 #[test]
+fn android_presets_agree_with_their_curves_in_both_directions() {
+    for (name, equivalent) in [
+        ("fast-out-slow-in", "cubic-bezier(.4,0,.2,1)"),
+        ("fast-out-linear-in", "cubic-bezier(.4,0,1,1)"),
+        ("linear-out-slow-in", "cubic-bezier(0,0,.2,1)"),
+    ] {
+        assert_eq!(motion(name, false)["svg"], motion(equivalent, false)["svg"]);
+    }
+    for name in [
+        "accelerate",
+        "decelerate",
+        "accelerate-decelerate",
+        "M0 0 A1 1 0 0 1 1 1",
+    ] {
+        let forward = motion(name, false);
+        let reverse = motion(name, true);
+        for i in 0..=48 {
+            let t = f64::from(i) / 48.;
+            let (expected, tolerance) = match name {
+                "accelerate" => (t * t, 1e-8),
+                "decelerate" => (t * (2. - t), 1e-8),
+                "accelerate-decelerate" => ((1. - (std::f64::consts::PI * t).cos()) / 2., 0.000031),
+                _ => (1. - (1. - t * t).sqrt(), 0.002),
+            };
+            let at = x(&forward, t);
+            assert!(
+                ((at - 6.) / 8. - expected).abs() < tolerance,
+                "{name} at {t}: {at}"
+            );
+            assert!(
+                (at - x(&reverse, 1. - t)).abs() < 1e-7,
+                "{name} reversed at {t}"
+            );
+        }
+    }
+}
+
+#[test]
 fn native_easing_presets_keep_excursions_and_reverse_with_the_motion() {
     for name in ["bounce", "anticipate", "overshoot", "anticipate-overshoot"] {
         let forward = motion(name, false);

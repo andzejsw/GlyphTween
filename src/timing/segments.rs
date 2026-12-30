@@ -64,6 +64,7 @@ fn clamp_joints(curve: &Curve, a: &Pose, b: &Pose, times: &mut Vec<f64>) {
 
 fn build(name: &str, reverse: bool, poses: Option<(&Pose, &Pose)>) -> Result<Vec<Segment>, Error> {
     let curve = match name.trim() {
+        "accelerate-decelerate" => Curve::cosine(),
         "anticipate" => Curve::parse("ANTICIPATE")?,
         "overshoot" => Curve::parse("OVERSHOOT")?,
         "anticipate-overshoot" => Curve::parse("ANTICIPATE_OVERSHOOT")?,

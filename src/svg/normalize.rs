@@ -8,6 +8,7 @@ use svgtypes::Transform;
 
 mod artwork;
 mod instances;
+mod styles;
 
 pub struct Icon {
     pub(super) viewport: [f64; 4],
@@ -123,6 +124,15 @@ fn compose(p: Transform, s: Transform) -> Result<Transform, Error> {
 }
 
 fn scale_stroke(style: &mut Style, t: Transform) -> Result<(), Error> {
+    // Keep currentColor symbolic while traversing groups and instances.
+    // A descendant can supply its own color even for inherited paint.
+    if let Some(color) = style.remove("color") {
+        for key in ["fill", "stroke"] {
+            if style.get(key).is_some_and(|v| v == "currentColor") {
+                property(style, "path", key, &color)?;
+            }
+        }
+    }
     if style.get("stroke").is_none_or(|s| s == "none") {
         return Ok(());
     }
@@ -180,10 +190,10 @@ impl<'a, 'input> Builder<'a, 'input> {
         let tag = node.tag_name().name();
         instances::check_depth(depth)?;
         let target = self.instances.target(node)?;
-        if matches!(tag, "defs" | "title" | "desc" | "clipPath") {
+        if matches!(tag, "defs" | "title" | "desc" | "clipPath" | "style") {
             return Ok(());
         }
-        let (mut style, transform) = presentation(node, inherited, purpose != Purpose::Artwork)?;
+        let (mut style, transform) = presentation(node, inherited, &self.instances.styles)?;
         if purpose == Purpose::Clip && style.remove("clip-path").is_some_and(|s| s != "none") {
             return Err(artwork::nested());
         }
@@ -230,7 +240,7 @@ impl<'a, 'input> Builder<'a, 'input> {
 fn presentation(
     node: Node<'_, '_>,
     inherited: &Style,
-    layered: bool,
+    styles: &styles::Cascade,
 ) -> Result<(Style, Transform), Error> {
     let tag = node.tag_name().name();
     if node.tag_name().namespace() != node.document().root_element().tag_name().namespace() {
@@ -239,16 +249,14 @@ fn presentation(
             "Remove foreign namespaces.",
         ));
     }
-    if matches!(tag, "title" | "desc") && !node.children().any(|n| n.is_element()) {
-        return Ok((Style::new(), Transform::default()));
-    }
-    if node
-        .children()
-        .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
+    if !matches!(tag, "title" | "desc")
+        && node
+            .children()
+            .any(|n| n.is_text() && !n.text().unwrap_or("").trim().is_empty())
     {
         return Err(Error::unsupported(
             "UNSUPPORTED_CONTENT",
-            "Convert text to paths and inline styles.",
+            "Convert text to paths.",
         ));
     }
     let transform = node
@@ -263,30 +271,7 @@ fn presentation(
     } else {
         transform
     };
-    // Opacity on a use composites the whole instance, just as on a group.
-    let style_tag = if matches!(tag, "use" | "defs") {
-        "g"
-    } else {
-        tag
-    };
     let mut style = inherited.clone();
-    let apply = |s: &mut Style, key: &str, v: &str| -> Result<(), Error> {
-        if layered {
-            match key {
-                "clip-path" => {
-                    s.insert("clip-path", v.into());
-                    return Ok(());
-                }
-                "clip-rule" if matches!(v, "evenodd" | "nonzero") => {
-                    s.insert("clip-rule", v.into());
-                    return Ok(());
-                }
-                "opacity" => return property(s, "path", key, v),
-                _ => {}
-            }
-        }
-        property(s, style_tag, key, v)
-    };
     for attr in node.attributes() {
         let name = attr.name();
         if tag == "use"
@@ -301,8 +286,8 @@ fn presentation(
                 format!("Remove namespaced attribute {name}."),
             ));
         }
-        if matches!(name, "id" | "transform" | "style")
-            || (layered && tag == "clipPath" && name == "clipPathUnits")
+        if matches!(name, "id" | "class" | "transform" | "style")
+            || (styles.layered && tag == "clipPath" && name == "clipPathUnits")
             || (tag == "use" && matches!(name, "x" | "y"))
             || (node == node.document().root_element()
                 && matches!(name, "width" | "height" | "viewBox"))
@@ -310,20 +295,25 @@ fn presentation(
         {
             continue;
         }
-        apply(&mut style, name, attr.value().trim())?;
+        styles::apply(
+            &mut style,
+            inherited,
+            name,
+            attr.value().trim(),
+            styles.layered,
+        )?;
     }
-    // Inline CSS declarations take precedence over presentation attributes.
-    for rule in node
-        .attribute("style")
-        .unwrap_or("")
-        .split(';')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    styles.apply_winners(node, &mut style, inherited)?;
+    // Test the winning opacity. An overridden presentation attribute does
+    // not require a separate compositing layer.
+    if !styles.layered
+        && matches!(tag, "svg" | "g" | "use" | "defs")
+        && style.contains_key("opacity")
     {
-        let (key, value) = rule
-            .split_once(':')
-            .ok_or_else(|| Error::invalid("INVALID_STYLE", "Use name: value pairs in style."))?;
-        apply(&mut style, key.trim(), value.trim())?;
+        return Err(Error::unsupported(
+            "UNSUPPORTED_ATTRIBUTE",
+            "Run glyphtween import to preserve opacity on a whole group or instance.",
+        ));
     }
     Ok((style, transform))
 }

@@ -236,7 +236,7 @@ fn overlap<'a>(
     for (part, other) in parts {
         if let Some(p) = part {
             joins |= p.data.stats().0 > 2;
-            bounds.push((p.data.curve_bounds()?, other.is_none()));
+            bounds.push((p.data.curve_bounds()?, other.is_none(), &p.data));
         }
     }
     // Include cap radius and the actual miter limit in the separation test.
@@ -256,10 +256,16 @@ fn overlap<'a>(
             };
     }
     let mut result = Overlap::None;
-    for (i, &(r, gap)) in bounds.iter().enumerate() {
-        for &(s, other_gap) in &bounds[..i] {
+    let mut budget = 8192;
+    for (i, &(r, gap, a)) in bounds.iter().enumerate() {
+        for &(s, other_gap, b) in &bounds[..i] {
             if !disjoint(r, s, padding) {
                 if gap || other_gap {
+                    if style.get("fill").is_some_and(|s| s == "none")
+                        && super::overlap::proved(a, b, padding, &mut budget)
+                    {
+                        continue;
+                    }
                     return Ok(Overlap::Unmatched);
                 }
                 result = Overlap::Matched;

@@ -157,7 +157,7 @@ fn inspect_counts_paths_and_subpaths_and_cubic_mode_is_opt_in() {
 #[test]
 fn unsupported_styles_and_distorted_strokes_fail_without_emitting_artwork() {
     for body in [
-        r#"<style>path { fill: red }</style><path d="M1 1 L2 2"/>"#,
+        r#"<style>path:hover { fill: red }</style><path d="M1 1 L2 2"/>"#,
         r#"<path style="filter:blur(1px)" d="M1 1 L2 2"/>"#,
         r#"<g stroke="red" transform="scale(2 1)"><path d="M1 1 L8 9"/></g>"#,
     ] {

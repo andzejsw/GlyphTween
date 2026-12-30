@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <style>
+    .lens { fill: #4f46e5 }
+    .lens.right { fill: #0891b2 }
+  </style>
+  <circle class="lens" cx="9" cy="12" r="7"/>
+  <circle class="lens right" cx="15" cy="12" r="7"/>
+</svg>

@@ -109,6 +109,13 @@ pub enum Animation {
 }
 
 impl Animation {
+    pub(crate) fn timing(&self) -> (u32, u32, bool) {
+        match self {
+            Self::Simple(_, duration) => (duration.get(), 0, false),
+            Self::Multi(timeline) => timeline.timing(),
+        }
+    }
+
     pub fn android(&self, at: Option<f64>) -> Result<String, Error> {
         let xml = match self {
             Self::Multi(timeline) => timeline.for_android(at),

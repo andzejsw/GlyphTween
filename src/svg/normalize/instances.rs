@@ -1,11 +1,12 @@
 //! Resolve same-document references without copying XML or loading resources.
-use super::{Error, Style, presentation};
+use super::{Error, Style, presentation, styles::Cascade};
 use roxmltree::Node;
 use std::collections::BTreeMap;
 
 pub(super) const XLINK: &str = "http://www.w3.org/1999/xlink";
 
 pub(super) struct Instances<'a, 'input> {
+    pub(super) styles: Cascade,
     ids: BTreeMap<&'a str, Node<'a, 'input>>,
     targets: Vec<Option<Node<'a, 'input>>>,
     visits: usize,
@@ -60,7 +61,7 @@ impl<'a, 'input> Instances<'a, 'input> {
             })?;
             if matches!(
                 target.tag_name().name(),
-                "svg" | "defs" | "title" | "desc" | "clipPath"
+                "svg" | "defs" | "title" | "desc" | "clipPath" | "style"
             ) {
                 return Err(Error::unsupported(
                     "UNSUPPORTED_REFERENCE",
@@ -72,11 +73,13 @@ impl<'a, 'input> Instances<'a, 'input> {
 
         // Check every definition, including unused ones. A defs subtree is not
         // part of its parent's drawing, so start a separate walk for each one.
+        let styles = Cascade::resolve(root, layered)?;
         let mut marks = vec![Mark::New; targets.len()];
         for node in elements.filter(|n| *n == root || n.has_tag_name("defs")) {
-            check(node, &targets, &mut marks, 0, node != root, layered)?;
+            check(node, &targets, &mut marks, 0, node != root, &styles)?;
         }
         Ok(Self {
+            styles,
             ids,
             targets,
             visits: 0,
@@ -145,7 +148,7 @@ fn check<'a, 'input>(
     marks: &mut [Mark],
     depth: usize,
     hidden: bool,
-    layered: bool,
+    styles: &Cascade,
 ) -> Result<(), Error> {
     let index = node.id().get_usize();
     match marks[index] {
@@ -160,7 +163,7 @@ fn check<'a, 'input>(
     }
     check_depth(depth)?;
     let tag = node.tag_name().name();
-    if tag == "clipPath" && !layered {
+    if tag == "clipPath" && !styles.layered {
         return Err(Error::unsupported(
             "UNSUPPORTED_ELEMENT",
             "Run glyphtween import to preserve SVG clipping as editable tracks.",
@@ -170,6 +173,7 @@ fn check<'a, 'input>(
         && !matches!(
             tag,
             "defs"
+                | "style"
                 | "clipPath"
                 | "g"
                 | "title"
@@ -190,8 +194,8 @@ fn check<'a, 'input>(
         ));
     }
     // Visible nodes will be validated with their actual inherited style.
-    if hidden || matches!(tag, "title" | "desc") {
-        presentation(node, &Style::new(), layered)?;
+    if tag != "style" && (hidden || matches!(tag, "title" | "desc")) {
+        presentation(node, &Style::new(), styles)?;
     }
     for child in node.children().filter(Node::is_element) {
         if !matches!(tag, "svg" | "g" | "defs" | "clipPath") {
@@ -207,12 +211,12 @@ fn check<'a, 'input>(
                 marks,
                 depth + 1,
                 hidden || tag == "clipPath",
-                layered,
+                styles,
             )?;
         }
     }
     if let Some(target) = targets[index] {
-        check(target, targets, marks, depth + 1, hidden, layered)?;
+        check(target, targets, marks, depth + 1, hidden, styles)?;
     }
     marks[index] = Mark::Done;
     Ok(())

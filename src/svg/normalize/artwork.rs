@@ -17,6 +17,31 @@ pub(super) fn nested() -> Error {
     )
 }
 
+pub(super) fn clip_id(reference: &str) -> Result<&str, Error> {
+    reference
+        .strip_prefix("url(")
+        .and_then(|v| v.strip_suffix(')'))
+        .map(str::trim)
+        .map(|s| {
+            s.strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                .unwrap_or(s)
+        })
+        .and_then(|s| s.strip_prefix('#'))
+        .filter(|s| {
+            !s.is_empty()
+                && !s.contains(char::is_whitespace)
+                && !s.contains(['"', '\'', '(', ')', '\\', '#', '%'])
+        })
+        .ok_or_else(|| {
+            Error::unsupported(
+                "UNSUPPORTED_REFERENCE",
+                "Reference a clipPath with url(#id) in this SVG.",
+            )
+        })
+}
+
 impl Icon {
     pub(crate) fn import_svg(root: Node<'_, '_>) -> Result<Spec, Error> {
         if !matches!(root.tag_name().namespace(), None | Some(SVG_NS)) {
@@ -143,24 +168,7 @@ impl<'a, 'input> Artwork<'a, 'input> {
         matrix: Transform,
         depth: usize,
     ) -> Result<String, Error> {
-        let id = reference
-            .strip_prefix("url(")
-            .and_then(|v| v.strip_suffix(')'))
-            .map(str::trim)
-            .map(|s| {
-                s.strip_prefix('"')
-                    .and_then(|s| s.strip_suffix('"'))
-                    .or_else(|| s.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-                    .unwrap_or(s)
-            })
-            .and_then(|s| s.strip_prefix('#'))
-            .filter(|s| !s.is_empty() && !s.contains(char::is_whitespace))
-            .ok_or_else(|| {
-                Error::unsupported(
-                    "UNSUPPORTED_REFERENCE",
-                    "Reference a clipPath with url(#id) in this SVG.",
-                )
-            })?;
+        let id = clip_id(reference)?;
         let clip = self.builder.instances.clip(id)?;
         let matrix = match clip.attribute("clipPathUnits").unwrap_or("userSpaceOnUse") {
             "userSpaceOnUse" => matrix,
@@ -172,7 +180,8 @@ impl<'a, 'input> Artwork<'a, 'input> {
                 ));
             }
         };
-        let (mut style, transform) = presentation(clip, &Style::new(), true)?;
+        let styles = &self.builder.instances.styles;
+        let (mut style, transform) = presentation(clip, &styles.clip_inherited(clip), styles)?;
         if style.remove("clip-path").is_some_and(|s| s != "none") {
             return Err(nested());
         }
@@ -205,10 +214,10 @@ impl<'a, 'input> Artwork<'a, 'input> {
         instances::check_depth(depth)?;
         let target = self.builder.instances.target(node)?;
         let tag = node.tag_name().name();
-        if matches!(tag, "title" | "desc" | "defs" | "clipPath") {
+        if matches!(tag, "title" | "desc" | "defs" | "clipPath" | "style") {
             return Ok(());
         }
-        let (mut style, transform) = presentation(node, inherited, true)?;
+        let (mut style, transform) = presentation(node, inherited, &self.builder.instances.styles)?;
         let matrix = compose(parent, transform)?;
         // Both properties apply once to the whole subtree, unlike fill and stroke.
         let clip = style.remove("clip-path").filter(|s| s != "none");

@@ -26,7 +26,7 @@ Use `import` when clips or group opacity affect the picture. The flat `normalize
 ### SVG coverage
 
 - Basic shapes, paths, local instances and transforms follow [normalization](../README.md#prepare-ordinary-svg-icons). Each shape becomes a track. Named groups, group opacity and clipping can create additional parent tracks. Input IDs are reused when unique, with generated names for anonymous or repeated instances. Group transforms are applied to geometry.
-- Supply local `clip-path="url(#id)"` references as attributes or inline style. The default `userSpaceOnUse` uses the target’s coordinates. `objectBoundingBox` scales numeric coordinates to its local geometric bounds, excluding stroke width. Use fractions such as `0.5` for half the width. The target must have positive width and height.
+- Supply local `clip-path="url(#id)"` references as attributes, inline style or [embedded CSS](styles.md). The default `userSpaceOnUse` uses the target’s coordinates. `objectBoundingBox` scales numeric coordinates to its local geometric bounds, excluding stroke width. Use fractions such as `0.5` for half the width. The target must have positive width and height.
 - Clip shapes support `clip-rule="evenodd"` and `nonzero`. Multiple children form a union in SVG. Clipping a child inside a clipped group gives an intersection. Clipping inside the clip definition itself, external URLs, filters, scripts, raster images and embedded animations are unsupported.
 - Each project has up to 128 tracks. Reduce nesting, combine simple paths or remove unnecessary named groups if the input exceeds the limit.
 

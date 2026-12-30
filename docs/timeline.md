@@ -32,6 +32,15 @@ glyphtween frame --project docs/two-tracks.json --at 0.6 -o lower-peak.svg
 - Within each track, list keyframes in increasing order from `"at": 0` to `"at": 1`. These fractions refer to **that track's duration**. Set `svg` to the complete SVG string. Use the same `viewBox` throughout and keep path order, command structure and styles consistent within each track.
 - Set `easing` on the keyframe that starts each interval. Choose `linear`, `ease`, `ease-in`, `ease-out`, `ease-in-out` or `cubic-bezier(x1,y1,x2,y2)`. Keep all four control values between 0 and 1. Quote the Bézier expression when passing it to `--easing` in a shell.
 
+### Android timing presets
+
+Use `fast-out-slow-in`, `fast-out-linear-in` or `linear-out-slow-in` for the Material timing curves. `accelerate` and `decelerate` follow the default Android quadratics. `accelerate-decelerate` uses eight cubic intervals to follow the half-cosine, with normalized timing error below 0.000031 before component rounding. Each interval consumes one key in addition to the initial key.
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg --easing fast-out-slow-in --duration 350 --project play.json
+glyphtween export play.zip --format web --fps 60 --project play.json
+```
+
 ### Bounce, overshoot and multi-segment curves
 
 The CLI, JSON requests and project keyframes also accept `bounce`, `anticipate`, `overshoot`, `anticipate-overshoot` and [custom easing paths](#custom-easing-and-approximations).
@@ -115,6 +124,6 @@ A recipe accepts 1–256 operations. Each track keeps 2–256 distinct, increasi
 
 ## Custom easing and approximations
 
-Supply an open path from `M0 0` to `1 1` with 1–32 line, quadratic or cubic segments. Anchor x coordinates must increase strictly. GlyphTween rounds easing coordinates to three decimals and confines control points horizontally to their segment. Convert easing arcs to cubics first.
+Supply an open path from `M0 0` to `1 1` with 1–32 segments after arc conversion. Anchor x coordinates must increase strictly. GlyphTween rounds easing coordinates to three decimals and confines control points horizontally to their segment. Nonzero arc radii must be 0.0001–100 in magnitude. Arc endpoint arguments and rotation must be within ±10,000. For example, `M0 0 A1 1 0 0 1 1 1` starts slowly and finishes with a steep rise.
 
 For example, `M0 0 C.1 0 .4 .75 .5 .75 C.6 .75 .9 1 1 1` reaches 75% of the motion halfway through the interval. Use `frame` to inspect key times and `preview` to check rapid changes. The timing limits above also apply to custom curves.

@@ -40,7 +40,7 @@ We measured the [play triangle](../examples/play-unsplit.svg) to [pause](../exam
 | SVG and warnings | 1,223 | 559 |
 | Warnings only | 96 | 26 |
 
-The 1.7 focused schemas take 91 tokens for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,567 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
+The 1.8 focused schemas take 61 tokens for `outline`, 77 for `boolean`, 283 for `export`, 91 for `import`, 307 for `score`, 129 for `points`, 698 for `edit`, 283 for `fix`, 463 for `animate`, 353 for `morph` and 961 for `timeline`. The full schema takes 3,696 tokens. Cache it when you need several commands. GlyphTween runs without a tokenizer.
 
 ## Morph and check in one request
 
@@ -87,6 +87,8 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | [`edit`](geometry.md) | `svg`, `ops` array | `svg`, `edits`, `paths`, `warnings` |
 | [`timeline`](timeline.md#edit-a-project) | version 2 `project`, `ops` array | `project`, `edits`, `tracks` |
 | `normalize` | `svg`, optional `viewBox` array and `cubic` | `svg` |
+| [`boolean`](path-ops.md) | `svg`, `operation` as `union`, `subtract`, `intersect` or `exclude` | `svg` |
+| [`outline`](path-ops.md) | `svg` with at least one visible stroke | `svg` |
 | `check`, `fix` | `from`, `to` | `paths` for check, or `from`, `to`, `warnings` for fix |
 | `reverse`, `shift` | `svg`, `path`, optional `subpath`, plus `points` for shift | `svg` |
 | `animate` | `from` and `to`, or a `keyframes` array of SVG strings | `svg`, `project`, `warnings` |
@@ -95,11 +97,13 @@ Use `"auto": true` with 2 to 256 `keyframes` for shared geometry across a sequen
 | [`score`](score.md) | `project` or `svg`, optional `frames`, `size`, `allow_empty_ends`, `retries`, `reference_png`, `at` | `score`, `valid`, `frames`, `clipped_frames`, `unexpected_empty_frames`, `self_intersections`, `findings`, `total_findings`, `reference_error`, `reference_at`, `original_score`, `selected`, `repaired`, `attempts`, opt-in `project` |
 | `validate` | `project` or `svg`, optional `frames` | `valid`, counts and `warnings` |
 | `preview` | `project` or `svg` | `png_base64` |
-| `export` | `project`, optional `format` | `svg`, `xml` or `frames` (PNG frames use base64) |
+| `export` | `project`, optional `format` | `svg`, `xml`, `zip_base64` or `frames` (PNG frames use base64) |
 | `migrate` | v1 `project` | v2 `project` |
 | `import` | `source` as a [static SVG or VectorDrawable XML string](xml.md#agent-requests) | v2 `project`, `warnings` |
 
 Use `format: "vector"` with `at` for static Android output. Use `frames` with `sheet`, `svg-frames` or `png-frames`. Only `sheet` accepts `columns` on export, and only `png-frames` accepts `size`. JSON frame exports allow up to 32 MiB of combined frame data including base64 expansion. For larger sequences, use the CLI's file exporter.
+
+For time-based sampling use `fps` (1–120) in place of `frames`. [ZIP bundles](web.md) use `format` set to `web` or `zip` and an optional `fps`. The result contains `zip_base64`. To avoid sending archive data through an agent, use the file CLI with `--json` and read the output path and byte count.
 
 ## Use the Rust library
 

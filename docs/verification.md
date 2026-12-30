@@ -1,4 +1,4 @@
-# GlyphTween 1.7 verification
+# GlyphTween 1.8 verification
 
 ## Install or check a build
 
@@ -59,6 +59,18 @@ Run `cargo test --locked --test svg_import --test vector_import --test android` 
 
 The native [Orbit project](orbit.json) exercises rotation, changing color and opacity, and animated path data.
 
+## Geometry, styles and web bundles
+
+```sh
+cargo test --locked --all-features --lib path_ops
+cargo test --locked --all-features --test styles --test easing --test automation
+glyphtween boolean docs/lenses.svg --operation subtract -o crescent.svg --json
+glyphtween outline docs/route.svg -o outline.svg --json
+glyphtween export web.zip --format web --project docs/layers.json --json
+```
+
+The geometry tests compare holes, winding, cap styles, joins and overlapping strokes. Style tests compare styled and explicit paint using rasterized pixels. The [web bundles](web.md) include a manifest. CI checks the ZIP checksums, file list and frame count with an independent ZIP reader. The headless tests verify timing and sprite coordinates without opening a browser.
+
 ## Quality reports and retry safety
 
 Run `cargo test --locked --all-features --test automation` to check CLI, Rust, batch and MCP responses. The [twisted square](twist.json) regression compares PNGs at both endpoints before and after repair. It also checks that a conflicting midpoint reference prevents the repair and leaves an existing destination intact. The [scoring guide](score.md) describes the sampling assumptions.
@@ -89,16 +101,16 @@ We tested seven pairs from [Feather 4.29.2](https://github.com/feathericons/feat
 
 Use `cargo build --release --locked` in each checkout. Keep a copy of the binary before building again with `--features mcp`. Compare uncompressed executable bytes for matching toolchains, platforms and feature sets. Use `cargo tree -d` to check for duplicate dependency versions.
 
-From the v1.7 source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
+From the v1.8 source checkout, run `python tools/benchmark.py PATH_TO_OLD_CLI PATH_TO_NEW_CLI`. Python is optional and used only for the benchmark. The script runs identical single-worker batches, checks every output byte, alternates the order of the two executables and reports median elapsed time over 16 rounds. It includes startup and JSON transport. Run on an idle machine and repeat small differences before interpreting them.
 
-On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,609,216 to 1,646,592 bytes and the MCP build from 1,619,968 to 1,656,832 bytes. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
+On one Windows x64 machine with Rust 1.101.0, the default executable went from 1,646,592 to 1,860,096 bytes and the MCP build from 1,656,832 to 1,871,360 bytes. All five workloads produced identical responses. A separate comparison across 23 projects, including seven XML imports, matched all 207 exported PNG frames byte for byte.
 
-| Batch | v1.6 ms | v1.7 ms |
+| Batch | v1.7 ms | v1.8 ms |
 |---|---:|---:|
-| 256 play-to-pause repairs | 17.1 | 17.0 |
-| 160 sun-to-moon round trips | 57.8 | 57.5 |
-| 24 validated morphs | 151.4 | 150.7 |
-| 128 exports of 32 SVG frames | 34.5 | 35.2 |
-| 10 nine-frame previews | 89.2 | 89.4 |
+| 256 play-to-pause repairs | 37.9 | 38.7 |
+| 160 sun-to-moon round trips | 101.5 | 105.0 |
+| 24 validated morphs | 237.9 | 241.5 |
+| 128 exports of 32 SVG frames | 64.9 | 65.3 |
+| 10 nine-frame previews | 126.4 | 126.8 |
 
 Compact saved projects keep all keys and values. The [play cycle](alignment.md#align-a-sequence) went from 1,869 to 1,670 bytes with default timing in v1.6. Existing projects still load with or without indentation.

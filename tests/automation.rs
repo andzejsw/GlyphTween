@@ -10,6 +10,12 @@ use tempfile::TempDir;
 const PLAY: &str = include_str!("../examples/play.svg");
 const PAUSE: &str = include_str!("../examples/pause.svg");
 const TRIANGLE: &str = include_str!("../examples/play-unsplit.svg");
+const LENSES: &str = include_str!("../docs/lenses.svg");
+const ROUTE: &str = include_str!("../docs/route.svg");
+
+fn web_request() -> Value {
+    json!({"command":"export","format":"web","fps":30,"project":score_request()["project"]})
+}
 
 fn cli(dir: &TempDir, args: &[&str], input: &str, exit: i32) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_glyphtween"))
@@ -251,6 +257,9 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
     let sequence = sequence_request();
     let timeline = timeline_request();
     let score = score_request();
+    let boolean = json!({"command":"boolean","svg":LENSES,"operation":"subtract"});
+    let outline = json!({"command":"outline","svg":ROUTE});
+    let web = web_request();
     let messages = [
         json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
             "protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test","version":"1"}
@@ -278,6 +287,15 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{
             "name":"glyphtween","arguments":score
         }}),
+        json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":boolean
+        }}),
+        json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":outline
+        }}),
+        json!({"jsonrpc":"2.0","id":12,"method":"tools/call","params":{
+            "name":"glyphtween","arguments":web
+        }}),
     ];
     let input = messages.map(|m| m.to_string()).join("\n") + "\n";
     let output = cli(&dir, &["mcp"], &input, 0);
@@ -285,7 +303,7 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    assert_eq!(replies.len(), 9);
+    assert_eq!(replies.len(), 12);
     for (i, response) in replies.iter().enumerate() {
         assert_eq!(response["jsonrpc"], "2.0");
         assert_eq!(response["id"], i + 1);
@@ -310,7 +328,10 @@ fn mcp_initialization_discovery_and_tool_call_share_the_json_contract() {
         serde_json::from_str::<Value>(text).unwrap(),
         run(&dir, import, 0)
     );
-    for (reply, request) in replies[5..].iter().zip([guided, sequence, timeline, score]) {
+    for (reply, request) in replies[5..]
+        .iter()
+        .zip([guided, sequence, timeline, score, boolean, outline, web])
+    {
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         assert_eq!(
             serde_json::from_str::<Value>(text).unwrap(),
@@ -588,6 +609,158 @@ fn timeline_recipes_are_atomic_compact_and_available_in_parallel_batches() {
 fn score_request() -> Value {
     let project: Value = serde_json::from_str(include_str!("../docs/twist.json")).unwrap();
     json!({"command":"score","project":project,"retries":4,"fields":["score","repaired","attempts"]})
+}
+
+#[test]
+fn styled_geometry_and_archives_are_consistent_across_interfaces() {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let dir = tempfile::tempdir().unwrap();
+    let web = web_request();
+    let zip = json!({"format":"zip","command":"export","project":web["project"]});
+    let jobs = json!([{"command":"boolean","svg":LENSES,"operation":"subtract"},
+        {"command":"outline","svg":ROUTE},web,zip]);
+    fs::write(dir.path().join("input.json"), web["project"].to_string()).unwrap();
+    fs::write(dir.path().join("lenses.svg"), LENSES).unwrap();
+    fs::write(dir.path().join("route.svg"), ROUTE).unwrap();
+    let batch: Value = serde_json::from_str(&cli(
+        &dir,
+        &["batch", "-", "--jobs", "3"],
+        &jobs.to_string(),
+        0,
+    ))
+    .unwrap();
+    for (i, (mut args, filename)) in [
+        (
+            vec![
+                "boolean",
+                "lenses.svg",
+                "--operation",
+                "subtract",
+                "-o",
+                "lens.svg",
+            ],
+            "lens.svg",
+        ),
+        (
+            vec!["outline", "route.svg", "-o", "filled.svg"],
+            "filled.svg",
+        ),
+        (
+            vec![
+                "export",
+                "web.zip",
+                "--project",
+                "input.json",
+                "--format",
+                "web",
+                "--fps",
+                "30",
+            ],
+            "web.zip",
+        ),
+        (
+            vec![
+                "export",
+                "frames.zip",
+                "--project",
+                "input.json",
+                "--format",
+                "zip",
+            ],
+            "frames.zip",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        args.push("--json");
+        let report: Value = serde_json::from_str(&cli(&dir, &args, "", 0)).unwrap();
+        assert_eq!(report["output"], filename);
+        let expected = glyphtween::execute(jobs[i].clone()).unwrap();
+        assert_eq!(batch["results"][i], expected);
+        let bytes = if filename.ends_with(".zip") {
+            STANDARD
+                .decode(expected["zip_base64"].as_str().unwrap())
+                .unwrap()
+        } else {
+            expected["svg"].as_str().unwrap().as_bytes().to_owned()
+        };
+        assert_eq!(fs::read(dir.path().join(filename)).unwrap(), bytes);
+        assert!(cli(&dir, &args, "", 4).contains("OUTPUT_EXISTS"));
+    }
+    let out = dir.path().join("lens.svg");
+    let original = fs::read(&out).unwrap();
+    for args in [
+        vec![
+            "boolean",
+            "lenses.svg",
+            "--operation",
+            "bad",
+            "-o",
+            "lens.svg",
+            "--json",
+            "--force",
+        ],
+        vec![
+            "export",
+            "lens.svg",
+            "--project",
+            "input.json",
+            "--format",
+            "web",
+            "--fps",
+            "0",
+            "--json",
+            "--force",
+        ],
+        vec![
+            "export",
+            "lens.svg",
+            "--project",
+            "input.json",
+            "--format",
+            "sheet",
+            "--frames",
+            "3",
+            "--fps",
+            "60",
+            "--json",
+            "--force",
+        ],
+    ] {
+        let error: Value = serde_json::from_str(&cli(&dir, &args, "", 2)).unwrap();
+        assert_eq!(error["ok"], false);
+        assert_eq!(fs::read(&out).unwrap(), original);
+    }
+}
+
+#[test]
+fn fps_uses_real_ticks_with_a_short_final_interval() {
+    let mut project = score_request()["project"].take();
+    project["duration_ms"] = 350.into();
+    project["delay_ms"] = 250.into();
+    let mut job = json!({"command":"export","project":project,"format":"svg-frames","fps":10});
+    let result = glyphtween::execute(job.clone()).unwrap();
+    let frames = result["frames"].as_array().unwrap();
+    assert_eq!(frames.len(), 5);
+    for (i, t) in [0., 100. / 350., 200. / 350., 300. / 350., 1.]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            frames[i],
+            glyphtween::execute(json!({"command":"frame","project":project,"at":t})).unwrap()["svg"]
+        );
+    }
+    job["frames"] = 3.into();
+    assert!(glyphtween::execute(job).is_err());
+    for (duration, ok) in [(10000, true), (10001, false)] {
+        project["duration_ms"] = duration.into();
+        let output = glyphtween::execute(
+            json!({"command":"export","project":project,"format":"sheet","fps":120}),
+        );
+        assert_eq!(output.is_ok(), ok);
+    }
 }
 
 fn sample(project: &Value) -> Value {

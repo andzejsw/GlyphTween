@@ -21,6 +21,12 @@ impl Easing {
             "ease-in" => [0.42, 0.0, 1.0, 1.0],
             "ease-out" => [0.0, 0.0, 0.58, 1.0],
             "ease-in-out" => [0.42, 0.0, 0.58, 1.0],
+            "fast-out-slow-in" => [0.4, 0.0, 0.2, 1.0],
+            "fast-out-linear-in" => [0.4, 0.0, 1.0, 1.0],
+            "linear-out-slow-in" => [0.0, 0.0, 0.2, 1.0],
+            // Degree-elevated quadratics, with x(u) = u.
+            "accelerate" => [1. / 3., 0., 2. / 3., 1. / 3.],
+            "decelerate" => [1. / 3., 2. / 3., 2. / 3., 1.],
             custom => {
                 let args = custom
                     .strip_prefix("cubic-bezier(")

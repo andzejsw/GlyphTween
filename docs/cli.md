@@ -1,0 +1,354 @@
+# CLI examples
+
+Run these commands from the repository root with `glyphtween` on your PATH. The [example icons](../examples) and project files come with the source checkout. If you installed a release binary, you can also substitute your own paths. Choose a new output name when repeating an export. Use `--force` only to replace a file intentionally.
+
+[Quick start](../README.md#quick-start) · [Agent guide](agents.md) · [Troubleshooting](compatibility.md#troubleshooting)
+
+| Task | Examples |
+|---|---|
+| Prepare artwork | [SVG inputs](#which-svgs-work) · [Normalize](#prepare-ordinary-svg-icons) · [Overlapping paths](#work-with-overlapping-paths-and-strokes) · [Import](#import-a-clipped-svg-or-android-drawable) |
+| Animate icons | [Direct export](#direct-export) · [Validate a morph](#morph-and-validate-in-one-command) · [Repair paths](#repair-mismatched-paths) · [Point edits](#edit-a-shape-by-its-points) |
+| Edit motion | [Timelines and layers](#build-a-timeline) · [Property timing](#give-each-property-its-own-timing) · [Stroke animation](#draw-a-stroke-while-it-changes-shape) |
+| Check the result | [Inspect a frame](#inspect-a-transition-without-a-browser) · [Score and repair](#score-and-repair-a-morph-offline) · [Preview](#check-motion-and-generate-previews) · [Export](#export-for-an-app-or-game) |
+| Automate | [JSON requests](#integrate-a-coding-agent) · [Handle failures](#a-repair-loop-for-agents) |
+
+## Direct export
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg --duration 300 -o animation.svg
+glyphtween morph examples/play.svg examples/pause.svg -o icon.xml --strict --json
+glyphtween animate examples/plus.svg examples/minus.svg -o icons.zip
+```
+
+With `-o`, both commands write the requested file without saving a project. The suffix selects Android AnimatedVectorDrawable for `.xml`, a frame archive for `.zip` and animated SVG otherwise. An explicit `--format` overrides the suffix. Run `glyphtween spec avd` for an Android example.
+
+Use `animate` for compatible paths and `morph` to prepare a pair automatically. These examples use 300 ms of linear motion. A standalone animated SVG plays once and holds the last frame. Viewers without SVG animation support show the starting icon.
+
+| Transition | Source | Target | 300 ms export |
+|---|---|---|---|
+| Play → pause | [play.svg](../examples/play.svg) | [pause.svg](../examples/pause.svg) | [play-pause.svg](play-pause.svg) |
+| Menu → close | [menu.svg](../examples/menu.svg) | [close.svg](../examples/close.svg) | [menu-close.svg](menu-close.svg) |
+| Plus → minus | [plus.svg](../examples/plus.svg) | [minus.svg](../examples/minus.svg) | [plus-minus.svg](plus-minus.svg) |
+
+## Morph and validate in one command
+
+![Seven frames from a golden sun to an indigo crescent](sun-moon.png)
+
+```sh
+glyphtween morph examples/sun.svg examples/moon.svg --duration 400 --auto --validate -o day-night.svg --json
+```
+
+In this [animation](sun-moon.svg), the sun's disk changes shape and color while the eight rays fade out. The command writes the SVG to disk and sends a small JSON report to stdout. Check `valid` for sampling findings and read `warnings` for decisions worth reviewing.
+
+`morph` prepares the two icons automatically. The explicit `--auto` flag is optional. Add `--validate` to sample the exported SVG before writing it, or `--strict` to stop without writing if any sample has a finding. Both default to 13 samples at 128 px, including the midpoint. Adjust with `--frames` and `--size`. Select a timing curve with `--easing`, for example `--easing anticipate-overshoot`.
+
+## Which SVGs work?
+
+Strict mode pairs paths in document order and normalizes relative coordinates, repeated arguments and shorthand commands before comparing them. It preserves point order. Even compatible shapes can twist if their start points or winding directions differ. Inspect the midpoint to catch this.
+
+| Feature | Strict check and animation inputs |
+|---|---|
+| Document | Matching numeric `viewBox` values and direct `<path>` children. Output uses the viewBox. Dimensions and IDs are omitted. |
+| Path data | Absolute or relative `M L H V Q T C S Z`. After normalization each pair must have the same sequence of `M L Q C Z` commands. |
+| Appearance | Matching fill, stroke, stroke width, line caps and joins, fill rule and path, fill or stroke opacity. Supports named, RGB and hex colors, `none` and `currentColor`. Root presentation attributes are inherited. |
+| Prepare first | Use `normalize` to flatten transforms, groups, primitives, arcs and inline styles. Scripts, external references and embedded animations are rejected. |
+| Limits | UTF-8, 1 MiB per standalone source icon file, 16 MiB per project or CLI JSON request, 1,024 paths and 16,384 normalized commands per icon. |
+
+## Prepare ordinary SVG icons
+
+```sh
+glyphtween inspect examples/pin.svg --json
+glyphtween normalize examples/pin.svg --view-box "0 0 24 24" --cubic -o pin-24.svg
+```
+
+`inspect` counts paths, subpaths and commands after conversion without writing a file. `normalize` converts circles, ellipses, rectangles including rounded corners, lines, polygons, polylines and paths into absolute path data. It flattens nested groups, inherited presentation attributes, simple inline styles and affine transforms.
+
+Use `<defs>` and `<use href="#id">` to reuse a shape or group in the same file. Normalization expands nested and forward references, including `xlink:href`, with the instance's position, transforms and inherited paint. Each ID must be unique. External or circular references, `<symbol>`, instance sizing with `width` or `height`, and opacity on a whole instance are unsupported. The limits are 64 levels, 16,384 element visits and 16 MiB of referenced markup.
+
+The optional viewBox centers the artwork and fits it uniformly. Use the same target on both inputs to align different canvases. Arcs are approximated with cubic Bézier segments. Add `--cubic` to elevate lines and quadratic curves as well. A normalized pair can still need different point counts or ordering corrected.
+
+Use unitless or pixel lengths. If the viewBox is missing, provide positive pixel dimensions. Convert text to outlines and inline stylesheet rules first. For skewed or unevenly scaled strokes, convert the stroke to a filled outline first. GlyphTween rejects features it cannot flatten faithfully, including group opacity, masks, filters and external references.
+
+## Work with overlapping paths and strokes
+
+The [two lenses](lenses.svg) use local CSS classes. Compute their shared area or cut the second lens out of the first. Convert the [route](route.svg) into a filled silhouette for a morph or a nonuniform scale.
+
+```sh
+glyphtween boolean docs/lenses.svg --operation intersect -o overlap.svg --json
+glyphtween boolean docs/lenses.svg --operation subtract -o crescent.svg --json
+glyphtween outline docs/route.svg -o silhouette.svg --json
+```
+
+Choose `union`, `subtract`, `intersect` or `exclude`. Operand order follows the document. The result uses the first shape's fill. [Path operations](path-ops.md) explain curve precision, limits and paint handling. [Embedded styles](styles.md) work with SVG normalization and import without network access.
+
+## Import a clipped SVG or Android drawable
+
+<img src="../examples/horizon.svg" width="72" alt="Sunset clipped to a circle">
+
+```sh
+glyphtween import examples/horizon.svg -o horizon.json --json
+glyphtween export horizon.xml --project horizon.json --format vector
+glyphtween import examples/needle.xml -o compass.json --json
+glyphtween export compass.svg --project compass.json
+```
+
+Static imports produce an editable one-second timeline. In the [landscape](../examples/horizon.svg), the sky, sun and hills share a circular clip. Move the sun by editing one keyframe and the clip stays in place. The [XML guide](xml.md) covers this animation, Android attributes and supported conversions.
+
+## Repair mismatched paths
+
+```sh
+glyphtween animate examples/play-unsplit.svg examples/pause.svg --auto -o repaired.svg
+glyphtween fix examples/play-unsplit.svg examples/pause.svg --output-dir fixed
+glyphtween check fixed/from.svg fixed/to.svg --json
+```
+
+`--auto` fits icons to the first viewBox, converts shapes to cubic curves and matches outlines. For a pair it compares corners, positions and tangents before splitting curves to align commands. The `fix` command saves both repaired endpoints for inspection and reuse. Warnings on stderr flag ambiguous matches. Check an intermediate frame before shipping a complex morph.
+
+The `fix` command produces two strictly compatible paths. It can split a single convex filled polygon to match two separated convex polygons, as with the gap between the pause bars. Automatic alignment accepts up to 128 subpaths per path and 1,024 curves per subpath including closure.
+
+For pairs with changing paint or different path counts, use `morph` or `animate --auto`. They can interpolate fill and stroke colors, paint opacity, path opacity and stroke width. Extra paths fade in or out. Unmatched filled outlines can grow from or shrink to a point. Disjoint stroke components can fade separately. The layered fallback allows 128 tracks.
+
+Overlapping strokes stay in one path when an extra contour can shrink invisibly. A butt cap disappears at zero length. Round caps can hide inside existing strokes, including covered points along cubic curves, and square caps can hide on straight horizontal or vertical runs. If a cap could protrude or paints cannot interpolate, the tool warns and can crossfade the compound. Check the midpoint for changes in opacity.
+
+To keep an editable timeline instead of writing the animated SVG directly, use `glyphtween animate examples/sun.svg examples/moon.svg --auto --project day-night.json`. Plain `animate` and `check` retain strict compatibility checks. Use explicit colors when interpolating between `currentColor` and a fixed color. Match the fill rule, line cap and join on visible paints.
+
+For disjoint filled targets, GlyphTween matches paths with the same paint as a group. It minimizes total squared movement of the paths' bounding boxes, accounting for subpath counts and closure. An ambiguous assignment produces a warning. A group with more than 128 paths falls back to stable ordering by subpath count and closure. Strokes and overlaps retain document order.
+
+Use `--map 2,1` to swap target paths in a pair. This can affect paint order. For finer control, `--align docs/align.json` sets the target subpath order and pins specific anchors. Both options work with `fix`, `morph` and two-input `animate --auto`. For three or more inputs, `animate --auto --states rules.json` maps selected states and pins their anchors relative to the first icon. See [alignment and limits](alignment.md).
+
+```sh
+glyphtween reverse examples/play.svg --path 1 --subpath 2 -o reversed.svg
+glyphtween shift examples/pause.svg --path 1 --subpath 2 --points 2 -o shifted.svg
+```
+
+Edits address one path and one subpath, both indexed from 1. The default subpath is 1. Shifting rotates the starting vertex of a closed outline. Reversing changes direction and can change which regions are holes under the nonzero fill rule.
+
+## Edit a shape by its points
+
+Give the play triangle a two-unit gap before it turns into pause bars. Inspect its three anchors, then apply [five edits](edit.json) in one pass. Two new points mark the cut, a split makes two paths, and translations move the halves apart.
+
+```sh
+glyphtween points examples/play-unsplit.svg
+glyphtween edit examples/play-unsplit.svg --ops docs/edit.json -o split.svg --json
+glyphtween morph split.svg examples/pause.svg --strict -o split-pause.svg --json
+```
+
+Use `glyphtween measure examples/play.svg --nearest 12,12` to locate the closest point on the first contour. The [geometry guide](geometry.md) covers length, bounds, winding, bending a segment, Bézier handles, subdivision and contour edits. The JSON API, batch runner and MCP tool accept the same edit arrays. A failed operation identifies its index and leaves the destination untouched.
+
+### Edit a single animation key
+
+The [recipe](edit-key.json) inserts a point halfway along the checkmark’s second segment and moves it on key 2. The first key gets the same subdivision to keep the morph compatible. Preview the changes, save a new project and measure the result halfway through playback.
+
+```sh
+glyphtween timeline docs/trace.json --ops docs/edit-key.json --dry-run
+glyphtween timeline docs/trace.json --ops docs/edit-key.json --changes -o mark.json
+glyphtween measure mark.json --track mark --at 0.5 --nearest 10,10
+glyphtween validate mark.json --key-aware --frames 17 --json
+```
+
+[Previewing edits](agents.md#preview-an-edit) works in the CLI, Rust, batch JSON and MCP. You can also [import layers, outline a stroke or morph during a hold](project-artwork.md) in an existing project.
+
+## Build a timeline
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg examples/play.svg --duration 600 --easing ease-in-out --loop -o loop.svg
+glyphtween animate examples/play-unsplit.svg examples/pause.svg examples/play-unsplit.svg --auto --duration 700 --project cycle.json
+glyphtween export chevrons.svg --project docs/two-tracks.json
+```
+
+Provide 2 to 256 icons for an evenly spaced sequence. Add `--auto` to align the entire sequence and fade missing paths. Each intermediate icon has one set of points shared by both neighboring intervals. For explicit key times, parallel tracks, delays or custom easing, see the [timeline guide](timeline.md).
+
+### Animate layers
+
+Use a [timeline recipe](timeline.md#edit-a-project) to edit tracks, retime a keyframe or add independent property keys. This example lengthens the chevron animation and changes when the lower chevron starts.
+
+```sh
+glyphtween timeline docs/two-tracks.json --ops docs/retime.json -o retimed.json --json
+glyphtween validate retimed.json --frames 11 --strict --json
+glyphtween export retimed.svg --project retimed.json
+```
+
+| [Spinner](spinner.json) | [Draw a checkmark](checkmark.json) | [Layered sunrise](layers.json) |
+|:---:|:---:|:---:|
+| <img src="spinner.svg" width="92" alt="Indigo spinner"> | <img src="checkmark.svg" width="92" alt="Emerald checkmark"> | <img src="layers.svg" width="92" alt="Sun rising behind the mountains"> |
+
+```sh
+glyphtween export sunrise.svg --project docs/layers.json
+glyphtween frame --project docs/checkmark.json --at 0.6 -o drawing.svg
+```
+
+## Give each property its own timing
+
+![A looping badge at quarter speed, six stills and a chart showing when shape, color, rotation and opacity change](channel-demo.svg)
+
+The square turns teal by 200 ms and finishes rotating at 300 ms. It starts to fade at 350 ms as the shape continues toward a diamond. The commands below export the original 500 ms animation.
+
+```sh
+glyphtween timeline docs/motion.json --ops docs/channels.json -o badge.json --json
+glyphtween export badge.svg --project badge.json
+```
+
+Edit the [timing recipe](channels.json) to change a single property without adding keys to the [shape](motion.json). The timeline editor also supports [independent easing](timeline.md#independent-property-timing), [clipping paths and group flattening](layers.md).
+
+## Draw a stroke while it changes shape
+
+![Seven frames of an indigo dash growing into a teal checkmark](trace.png)
+
+In the [checkmark project](trace.json), the two ends of the stroke move at different rates. The line bends as it grows, and [each axis](axes.md) follows its own curve. Inspect the layer first, then check whether the Android exporter can represent it.
+
+```sh
+glyphtween describe docs/trace.json
+glyphtween describe docs/trace.json --track mark --channel trim_end
+glyphtween preflight docs/trace.json --format avd
+glyphtween export trace.xml --project docs/trace.json --format avd
+glyphtween preview docs/trace.json --frames 7 --size 96 --columns 7 -o trace.png
+```
+
+Check for `"compatible":true` before exporting. Use a [timing recipe](intervals.md) to move keys, reverse one property, insert a pause or stagger several layers.
+
+To change the last trim value without rewriting the other keys, use the [single-key recipe](trim-key.json). Check the edited project at its key times and ask the SVG encoder which timing curves require approximation.
+
+```sh
+glyphtween timeline docs/trace.json --ops docs/trim-key.json -o short-trace.json --json
+glyphtween validate short-trace.json --key-aware --json
+glyphtween preflight short-trace.json --format svg --fidelity
+```
+
+An agent can [request a repair proposal](agents.md#request-a-repair-proposal) before applying an edit. The example adds an anchor to one key and fades in the complete drawing. The proposal includes a compatible edit for the other key.
+
+```sh
+glyphtween points docs/trace.json --track mark --index 2
+glyphtween timeline docs/trace.json --ops docs/proposal.json --suggest
+```
+
+For [layer operations](project-artwork.md), select existing track IDs to morph two shapes, cut a hole, center artwork or distribute a selection. The [validation guide](key-quality.md) shows how to find a defect that falls between evenly spaced frames.
+
+## Inspect a transition without a browser
+
+Omit `-o` to save a self-contained project. Export or sample it later, even after moving the original SVGs.
+
+```sh
+glyphtween animate examples/menu.svg examples/close.svg --duration 300
+glyphtween frame --at 0.5 -o halfway.svg
+glyphtween export menu-to-close.svg
+```
+
+- `--at` is a fraction from 0 to 1. At 0.5 each coordinate and curve control point is halfway between its two values.
+- `--duration` takes a positive whole number of milliseconds and defaults to 300.
+- The default project is `animation.glyphtween.json` in the working directory. Use `--project FILE` with `animate`, `frame` and `export` to isolate concurrent jobs.
+- Direct export with `animate -o FILE` skips the project. Existing files are protected unless you pass `--force`.
+
+## Score and repair a morph offline
+
+The [twisted square](twist.json) collapses halfway through because the two outlines start at opposite corners. Find the affected frame and try up to four alternative point mappings.
+
+```sh
+glyphtween score docs/twist.json
+glyphtween score docs/twist.json --retries 4 -o fixed.json --summary
+glyphtween validate fixed.json --frames 13 --strict --json
+```
+
+The first report identifies frame 7 of 13. The repair raises the score from 92 to 100 and keeps both endpoint images intact. GlyphTween writes the new project only when a candidate improves the measured result. Add `--reference expected.png --at 0.5` to compare a target frame. The [scoring guide](score.md) covers the metrics, limits and compact JSON requests for agents.
+
+## Check motion and generate previews
+
+```sh
+glyphtween validate docs/layers.svg --frames 13 --json
+glyphtween preview docs/layers.json --frames 12 --columns 4 --size 128 -o sheet.png
+```
+
+Both commands accept a GlyphTween project or a standalone SVG exported by GlyphTween. They sample one cycle including both endpoints. An odd sample count includes the exact midpoint. The PNG sheet reads left to right, then top to bottom. Sizes range from 16 to 1,024 pixels per square tile, with 2 to 120 frames and a 16-megapixel sheet limit.
+
+Validation reports likely viewport clipping, transparent frames and crossings within individual outlines. These are review hints. A deliberate fade, overshoot or self-crossing can trigger them. Use `--allow-empty-ends` for intentional fades to or from a transparent endpoint. Intermediate frames are still checked. The default exit status indicates whether analysis ran. Check `valid` in JSON or add `--strict` to return exit 3 for findings. A clean sample cannot rule out problems between frames. The offline sampler supports the animation subset emitted by GlyphTween.
+
+## Preview a native project
+
+```sh
+glyphtween validate docs/orbit.json --frames 9 --strict --json
+glyphtween preview docs/orbit.json --frames 9 --columns 3 -o orbit.png
+glyphtween export orbit.svg --project docs/orbit.json
+```
+
+The [Orbit timeline](orbit.json) contains the complete animation. Open native projects directly. Use [`import`](#import-a-clipped-svg-or-android-drawable) for static SVG and Android VectorDrawable XML.
+
+## Export for an app or game
+
+```sh
+glyphtween animate examples/play.svg examples/pause.svg --project icon.json
+glyphtween export sprites.svg --project icon.json --format sheet --frames 12 --columns 4
+glyphtween export frames --project icon.json --format png-frames --size 96
+glyphtween export play_pause.xml --project icon.json --format avd
+glyphtween export web.zip --project icon.json --format web --json
+glyphtween export frames.zip --project icon.json --format zip --fps 60
+```
+
+| Format | Destination |
+|---|---|
+| `svg` | One standalone animated SVG. This is the default. |
+| `sheet` | One SVG grid of static frames in playback order. Each tile keeps its own viewport and clipping paths. |
+| `svg-frames` or `png-frames` | A directory with `frame-000`, `frame-001`, etc. PNG tiles are square with a transparent background. |
+| `vector` | Android VectorDrawable XML. Use `--at 0.5` for the midpoint or omit it for the initial frame. |
+| `avd` | Android AnimatedVectorDrawable XML with the vector and animators in one drawable resource. |
+| `web` | A ZIP with HTML, CSS, SVG spritesheets and a JSON manifest. |
+| `zip` | A ZIP with numbered SVG frames and a JSON manifest. |
+
+Frame sequences and sheets include both endpoints. Choose 2–120 samples with `--frames` (default 12). PNG size is 16–1,024 pixels. The exporter checks destinations before writing the sequence. Use `--force` to replace existing frame files.
+
+For time-based sampling, use `--fps 1` through `--fps 120` in place of `--frames`. The time grid includes the exact endpoint, even for a shorter final interval. Both [ZIP formats](web.md) default to 30 and 60 fps in one file. Generation works offline without opening a browser. Use `--json` on file exports for a compact receipt.
+
+For Android, place the generated XML in `res/drawable`. The exporter supports static and animated clip paths, stroke trims, miter limits, cubic timing and whole-vector opacity. It converts fractional key times to whole milliseconds while preserving total duration. Use explicit colors. Clip unions, even-odd clipping, some group fades and multi-interval loops have [conversion limits](xml.md#android-output).
+
+The Linux CI job compiles and links sample drawable resources with AAPT2. To run that check locally, set `AAPT2` and `ANDROID_JAR` to the corresponding Android SDK files and run `cargo test --locked --test android -- --ignored`.
+
+## Integrate a coding agent
+
+Start with [AGENTS.md](../AGENTS.md) for a short workflow. Use the [agent guide](agents.md) for inline requests, ordered batches, the Rust library and the optional MCP server. The same request works from stdin or a JSON file.
+
+```sh
+glyphtween capabilities
+glyphtween schema --project
+glyphtween run docs/inspect.json
+glyphtween schema --command animate
+glyphtween run docs/compact.json
+glyphtween run docs/morph.json
+```
+
+The [compact example](compact.json) builds two pause bars from one reusable rectangle. It requests `"fields": ["svg", "warnings"]` to leave the full project out of the reply. Omit `fields` for the default response.
+
+## A repair loop for agents
+
+Run `check --json` before generating an asset. For example, an ordinary play triangle has one outline, while a pause icon has two.
+
+```sh
+glyphtween check examples/play-unsplit.svg examples/pause.svg --json
+```
+
+```json
+{
+  "version": 1,
+  "ok": false,
+  "code": "SUBPATH_COUNT_MISMATCH",
+  "path": 1,
+  "from": 1,
+  "to": 2,
+  "hint": "examples/play-unsplit.svg -> examples/pause.svg: Found 1 versus 2 subpaths. Split or combine outlines to match the number and order of M commands."
+}
+```
+
+Use [`fix`](#repair-mismatched-paths), or split the triangle into two touching pieces, one for each bar. Repeat the triangle tip to give the right piece four vertices. Compare [the original triangle](../examples/play-unsplit.svg) with [the compatible version](../examples/play.svg). The two look identical at the start.
+
+```sh
+glyphtween check examples/play.svg examples/pause.svg --json
+# {"ok":true,"paths":1,"version":1}
+```
+
+Use the exit status to decide what to do next. Branch on `code` for specific repairs. The hint is for readers and may change. Path and command indices start at 1 and refer to normalized paths.
+
+| Exit | Meaning | Next action |
+|---|---|---|
+| 0 | Compatible or successfully written | Export the icon or inspect frames. |
+| 2 | Bad arguments, malformed input or invalid project | Correct the command or source file. |
+| 3 | Unsupported feature, incompatible paths or strict validation findings | Review the flagged frames or adjust the input and recheck. |
+| 4 | File error or existing destination | Check the path, permissions and overwrite policy. |
+
+`check`, `inspect`, `import` and `validate` support `--json`. These commands in JSON mode and the `run`, `batch` and `schema` commands write one JSON object to stdout. File-producing commands send human-readable status to stderr.

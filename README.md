@@ -11,7 +11,9 @@ Turn two SVGs into an animated icon from the command line or with a coding agent
 
 ## Benchmark against ShapeShifter
 
-We timed [GlyphTween v1.1.3](https://github.com/andzejsw/GlyphTween/tree/e9c534a4697880989d24399f2b622bac3ba4d243) and [ShapeShifter v2.0.0](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) on Windows x64. We instrumented both tools and replayed the same nine Android XML export tasks three times each, alternating which tool went first. These timings exclude AI model calls.
+DeepSeek Flash AI agents completed nine identical Android XML export tasks using [GlyphTween v1.1.3](https://github.com/andzejsw/GlyphTween/tree/e9c534a4697880989d24399f2b622bac3ba4d243) CLI, GlyphTween MCP and [ShapeShifter v2.0.0](https://github.com/alexjlockwood/ShapeShifter/tree/c6382eba84522b8a08fb5275e823cea920a6efa0) in Chrome on Windows x64.
+
+To isolate application performance, we replayed the recorded agent actions with timing instrumentation. Each CLI and browser task was repeated three times, alternating execution order. AI reasoning and model response times are excluded from the results.
 
 Across **27 pairs**, the CLI took **7.533 ms** at the median and the automated browser took **2,021.131 ms**. The resulting **268.30×** ratio includes startup, UI automation and file saving. For importing the artwork and building the animation alone, the ratio was **11.93×**.
 
@@ -40,7 +42,9 @@ The nine tasks used three transitions, each repeated three times. They were play
 </details>
 
 <details>
-<summary>Separate Windows launcher and persistent MCP tests without AI</summary>
+<summary>Windows launcher and persistent MCP performance</summary>
+
+These measurements use commands and actions recorded during the same DeepSeek agent sessions, isolating Windows startup performance and persistent MCP execution time.
 
 **Windows launcher.** For file inputs, Node.js used `windowsHide: true` and `stdio: ['inherit', 'pipe', 'pipe']`. In 60 paired tests per build, we changed only stdin and alternated the launch order. Both builds used GlyphTween 1.1.3. Keep stdin piped when passing requests through it.
 

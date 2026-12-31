@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 1254 1254" role="img" aria-labelledby="name">
+  <title id="name">GlyphTween — keyframe, play and pause</title>
+  <defs>
+    <linearGradient id="arc" gradientUnits="userSpaceOnUse" x1="684" y1="173" x2="540" y2="929">
+      <stop stop-color="#b58cfc"/><stop offset=".18" stop-color="#a170fc"/>
+      <stop offset=".39" stop-color="#8146fc"/><stop offset=".63" stop-color="#5a24fc"/>
+      <stop offset=".84" stop-color="#361afb"/><stop offset="1" stop-color="#2021fc"/>
+    </linearGradient>
+    <radialGradient id="blue" gradientUnits="userSpaceOnUse" cx="850" cy="1060" r="626">
+      <stop offset=".22" stop-color="#0267fd"/><stop offset=".44" stop-color="#0459fd"/>
+      <stop offset=".72" stop-color="#0439fc" stop-opacity=".8"/><stop offset="1" stop-color="#102afc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="759" y1="906" x2="950" y2="729">
+      <stop stop-color="#1742e4"/><stop offset="1" stop-color="#260f99"/>
+    </linearGradient>
+    <path id="ribbon" d="M982 354C900 237 772 169 626 169C375 169 169 367 169 622C169 875 377 1088 627 1088C748 1088 857 1040 936 964C963 932 975 883 972 843L723 891C692 897 664 900 632 900C481 900 355 776 355 628C355 474 476 349 632 349C714 349 790 390 840 453Z"/>
+  </defs>
+  <rect width="1254" height="1254" rx="268" fill="#060b25"/>
+  <path fill="url(#fold)" d="M722 892L896 704Q1007 724 969 862L736 903Z"/>
+  <use href="#ribbon" fill="url(#arc)"/>
+  <use href="#ribbon" fill="url(#blue)"/>
+  <style>
+    .rest { display: none }
+    @media (prefers-reduced-motion: reduce) { .rest { display: inline } .move { display: none } }
+  </style>
+  <g class="rest"><path fill="#3cfbb0" d="M594 590.5L915 590.5C1006 590.5 1065 639 1065 717C1065 794 999 899 936 964C958 931 969 893 969 850C969 790 939 732 896 705C869 686 836 681 797 680L594 673.5Z"/>
+  <path fill="#3cfbb0" d="M503 629L594 539L686 629L595 720Z"/></g>
+  <!-- Mint keyframe animation exported by GlyphTween. -->
+  <g class="move">
+    <path d="M594 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L594 673.5 Z" fill="#3cfbb0">
+    <animate attributeName="d" values="M594 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L594 673.5 Z;M594 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L594 673.5 Z;M783 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L783 679.5 Z;M783 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L783 679.5 Z;M783 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L783 679.5 Z;M783 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L783 679.5 Z;M594 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L594 673.5 Z;M594 590.5 L915 590.5 C1006 590.5 1065 639 1065 717 C1065 794 999 899 936 964 C958 931 969 893 969 850 C969 790 939 732 896 705 C869 686 836 681 797 680 L594 673.5 Z" keyTimes="0;0.25;0.33;0.48;0.55;0.7;0.78;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1" dur="5400ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  </path>
+    <path d="M503 629 L594 539 L594 720 L503 629 Z M594 539 L686 629 L686 629 L594 720 Z" fill="#3cfbb0">
+    <animate attributeName="d" values="M503 629 L594 539 L594 720 L503 629 Z M594 539 L686 629 L686 629 L594 720 Z;M503 629 L594 539 L594 720 L503 629 Z M594 539 L686 629 L686 629 L594 720 Z;M547 525 L638 577 L638 681 L547 733 Z M638 577 L729 629 L729 629 L638 681 Z;M547 525 L638 577 L638 681 L547 733 Z M638 577 L729 629 L729 629 L638 681 Z;M539 528 L594 528 L594 730 L539 730 Z M660 528 L715 528 L715 730 L660 730 Z;M539 528 L594 528 L594 730 L539 730 Z M660 528 L715 528 L715 730 L660 730 Z;M503 629 L594 539 L594 720 L503 629 Z M594 539 L686 629 L686 629 L594 720 Z;M503 629 L594 539 L594 720 L503 629 Z M594 539 L686 629 L686 629 L594 720 Z" keyTimes="0;0.25;0.33;0.48;0.55;0.7;0.78;1" calcMode="spline" keySplines="0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1;0.42 0 0.58 1" dur="5400ms" begin="0ms" fill="freeze" repeatCount="indefinite"/>
+  </path>
+  </g>
+</svg>

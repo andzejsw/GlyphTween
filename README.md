@@ -1,4 +1,4 @@
-# GlyphTween
+<h1><img src="brand/glyphtween-animated.svg" width="52" height="52" align="absmiddle" alt=""> GlyphTween</h1>
 
 [![Build and test](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml/badge.svg)](https://github.com/andzejsw/GlyphTween/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-4f46e5)](LICENSE)
